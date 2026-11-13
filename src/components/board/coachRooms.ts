@@ -38,59 +38,59 @@ const inside = (room: Box, bounds: Box) => room.x0 >= bounds.x0 && room.x1 <= bo
 const free = (room: Box, boxes: Box[]) => !boxes.some((b) => meets(room, { x0: b.x0 - CLEAR, x1: b.x1 + CLEAR, y0: b.y0 - CLEAR, y1: b.y1 + CLEAR }));
 /** A deck's room at a free room's top-left corner, at most the deck's size. */
 const deckAt = (room: Box): Rect => ({ x: room.x0, y: room.y0, w: Math.min(room.x1 - room.x0, DECK.w), h: Math.min(room.y1 - room.y0, DECK.h) });
-/** How much of the deck a room shows. */
-const shown = (room: Rect) => room.w * room.h;
+const whole = (deck: Rect) => deck.w >= DECK.w && deck.h >= DECK.h;
 
 /**
- * The deck's room in a corner of `bounds`, as near that corner as it can be while it keeps 6 px from every box, and in
- * that corner's quarter of the board (its middle on the corner's side of the board's middle). Null where none is.
+ * Every free room of the deck's size in `within` that keeps 6 px from every box, with its edges at `within`'s or 6 px
+ * past a box's, and its middle in one of `corners`' quarters of the board: by those corners in order, then the nearer
+ * the board's corner first (then the higher, then the further left).
  */
-function cornerRoom(layout: Layout, bounds: Box, boxes: Box[], corner: Corner): Rect | null {
-    const left = corner.endsWith('left');
-    const top = corner.startsWith('top');
-    const cornerX = left ? bounds.x0 : bounds.x1 - DECK.w;
-    const cornerY = top ? bounds.y0 : bounds.y1 - DECK.h;
-    // where its edges can be: at the corner, or 6 px past a box
-    const xs = [cornerX, ...boxes.map((b) => (left ? b.x1 + CLEAR : b.x0 - CLEAR - DECK.w))];
-    const ys = [cornerY, ...boxes.map((b) => (top ? b.y1 + CLEAR : b.y0 - CLEAR - DECK.h))];
-    let best: Rect | null = null;
-    let distance = Infinity;
+function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[]): Rect[] {
+    const { w: W, h: H } = layout.board;
+    const xs = new Set([within.x0, within.x1 - DECK.w, ...boxes.flatMap((b) => [b.x1 + CLEAR, b.x0 - CLEAR - DECK.w])]);
+    const ys = new Set([within.y0, within.y1 - DECK.h, ...boxes.flatMap((b) => [b.y1 + CLEAR, b.y0 - CLEAR - DECK.h])]);
+    const found: { room: Rect; corner: number; distance: number }[] = [];
     for (const x of xs) {
         for (const y of ys) {
             const room: Rect = { x, y, w: DECK.w, h: DECK.h };
             const box = boxOf(room);
-            if (!inside(box, bounds) || left !== x + DECK.w / 2 < layout.board.w / 2 || top !== y + DECK.h / 2 < layout.board.h / 2) continue;
-            if (!free(box, boxes)) continue;
-            const d = Math.abs(x - cornerX) + Math.abs(y - cornerY);
-            if (best === null || d < distance || (d === distance && (y < best.y || (y === best.y && x < best.x)))) {
-                best = room;
-                distance = d;
-            }
+            if (!inside(box, within) || !free(box, boxes)) continue;
+            const left = x + DECK.w / 2 < W / 2;
+            const top = y + DECK.h / 2 < H / 2;
+            const corner = corners.indexOf(`${top ? 'top' : 'bottom'}-${left ? 'left' : 'right'}`);
+            if (corner < 0) continue;
+            const distance = Math.abs(x - (left ? EDGE : W - EDGE - DECK.w)) + Math.abs(y - (top ? 0 : H - EDGE - DECK.h));
+            found.push({ room, corner, distance });
         }
     }
-    return best;
+    return found
+        .sort((a, b) => a.corner - b.corner || a.distance - b.distance || a.room.y - b.room.y || a.room.x - b.room.x)
+        .map(({ room }) => room);
 }
 
 /**
- * Where Škola bele's hand 1 draws (spec §7.3): the goal line's room, upright the lesson strip for bubbles under it, and the
- * deck's room with Exit, from the layout and `at` alone, so nothing moves during play. Each keeps 6 px from coachSpot's
- * obstacles (board-fit G1, G2) and from the others.
- * - The deck first, in a corner free at every moment of `at`: top-left, top-right, then bottom-left above my hand and
- *   bottom-right beside it; where no corner is, the biggest free room's corner. While someone else bids it stays where my
+ * Where Škola bele's hand 1 draws (spec §7.3): the goal line's room, upright the lesson strip for bubbles right under it,
+ * and the deck's room with Exit, from the layout and `at` alone, so nothing moves during play. Each keeps 6 px from
+ * coachSpot's obstacles (board-fit G1, G2) and from the others.
+ * - **The deck** is a free room of its size with its middle in a corner's quarter of the board (the middle lines count
+ *   with the right and the bottom): top-left, top-right, then bottom-left above my hand and bottom-right beside it, the
+ *   nearer the corner the better, every such room a candidate. While someone else bids it stays where my
  *   bid turn has it, so it doesn't move when my bid panel comes and goes; at the result where play had it, if that's a
- *   top corner. Where a deck's room leaves the goal none, the next one.
- * - Then the goal: the largest free room of at least 200 × 44 (upright with the strip's two bubble rows of 40 under it),
- *   beside the deck, preferring the band between my partner's column and the trick's slots, under the trick's middle
- *   first, then in play a room over the trick's slots (§5.7). As wide as coachSpot's panel at most and no taller than a
- *   goal line needs; centred over the trick where the room lets it, else as near it as the room lets it.
- * - Where none fits, coachSpot's fallback (Rulings 87/89/92), with `covers` set: in play upright my partner's place,
- *   sideways the right seat's, also while bidding. Upright the strip gives up a bubble row before the lesson takes a seat,
- *   then the other (no strip). Where the goal and the deck can't both have their least room (the smallest windows), the
- *   goal and its strip come first, at their least, and the deck takes the room that shows the most of it.
- * - `result`: the hand's result with its sheet docked (`sheet`, board coordinates, measured once docked; without it the
- *   rooms only keep off the board). The trick is swept and the declared cards are gone by then (Seats: until the first
- *   trick is down), so the rooms keep off what the board shows while bidding, and off the sheet; the deck, full by then,
- *   in a top corner.
+ *   top corner.
+ * - **The goal** takes the largest free room of at least 200 × 44 (upright with the strip's two bubble rows of 40 under
+ *   it) beside the deck, preferring the band between my partner's column and the trick's slots, under the trick's middle
+ *   first, then in play a room over the trick's slots (§5.7). It is as wide as coachSpot's panel at most and no taller
+ *   than a goal line needs, centred over the trick where the room lets it, else as near it as the room lets it.
+ * - **Where not everything fits** (Ruling R15), the arrangements are compared in this order, the first difference
+ *   deciding: (1) upright, at least one bubble row in the strip; (2) the lesson takes no seat (`covers` null); (3) the
+ *   deck at its full 110 × 72; (4) the strip's second row; (5) the larger deck. A seat is the spec's fallback (Rulings
+ *   87/89/92): upright my partner's place, in play and at the result only (never while bidding, Ruling 89); sideways the
+ *   right seat's place, from its fan's top. Where the deck can't be whole, the goal and its strip take their least room
+ *   and the deck the room that shows the most of it.
+ * - **`result`** (Ruling R16) is the hand's result with its sheet docked (`sheet`, board coordinates, measured once
+ *   docked; without it the rooms only keep off the board). The trick is swept and the declared cards are gone by then
+ *   (Seats: until the first trick is down), so the rooms keep off what the board shows while bidding, and off the sheet.
+ *   The deck, full by then, sits in a top corner. The same order decides.
  */
 export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect): LessonRooms {
     const { w: W, h: H } = layout.board;
@@ -101,9 +101,8 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect): LessonRo
     const rest = all.filter((b) => b.of !== seat);
     // sideways from the right seat's top (its fan's), as coachSpot's
     const area = seat === 'right' ? { ...bounds, y0: Math.min(...all.filter((b) => b.of === 'right').map((b) => b.y0)) } : bounds;
-    // a seat may be covered in play (Ruling 87) and at its result, and sideways while bidding too (Ruling 89)
+    // a seat may be covered in play (Ruling 87) and at its result (R16), and sideways while bidding too (Ruling 89)
     const mayCover = at === 'play' || result || layout.kind === 'landscape';
-    const covering = mayCover ? [false, true] : [false];
     const upright = layout.kind === 'portrait';
     const centre = trickCentre(layout);
 
@@ -115,75 +114,107 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect): LessonRo
     const under: Box | null = band && { ...band, x0: Math.max(band.x0, centre.x - GOAL.maxW / 2), x1: Math.min(band.x1, centre.x + GOAL.maxW / 2) };
     // in play over the trick's slots (§5.7); while bidding and at the result the trick's place is free and the goal may take it
     const above: Box | null = at === 'play' ? { ...bounds, y1: trickTop } : null;
+    const tiers = [under, band, above, bounds].filter((tier): tier is Box => tier !== null);
 
-    // the deck's rooms, best first: where it stays, the corners and the biggest room's corner free, then over the seat
+    // the deck's whole rooms, best first: where it stays, then free in the corners' quarters, then over the seat
     const corners: Corner[] = result ? ['top-left', 'top-right'] : ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
     const atTop = (room: Rect) => !result || room.y + room.h / 2 < H / 2;
-    const deckRooms = (within: Box, boxes: Box[]): Rect[] => {
-        const biggest = largest(within, boxes, DECK.w, DECK.h);
-        return [...corners.map((corner) => cornerRoom(layout, within, boxes, corner)), biggest && deckAt(biggest)]
-            .filter((room): room is Rect => room !== null && atTop(room));
-    };
     const stays = at === 'bidding' ? coachRooms(layout, 'myBid').deck : result ? coachRooms(layout, 'play').deck : null;
-    const steady = stays && stays.w >= DECK.w && stays.h >= DECK.h && inside(boxOf(stays), bounds) && free(boxOf(stays), all) && atTop(stays) ? [stays] : [];
-    const freeDecks = [...steady, ...deckRooms(bounds, all)];
-    const coverDecks = mayCover ? deckRooms(area, rest) : [];
+    const steady = stays && whole(stays) && inside(boxOf(stays), bounds) && free(boxOf(stays), all) && atTop(stays) ? [stays] : [];
+    const freeDecks = [...steady, ...deckSpots(layout, bounds, all, corners)];
+    const seen = new Set(freeDecks.map((d) => `${d.x},${d.y}`));
+    const coverDecks = mayCover ? [...freeDecks, ...deckSpots(layout, area, rest, corners).filter((d) => !seen.has(`${d.x},${d.y}`))] : [];
 
-    // the goal's room with `rows` bubble rows under it, off `taken`
+    // the goal's room with `rows` bubble rows under it, off `taken`; over the seat's place only with `cover`. Where no free
+    // room holds it with nothing taken, none does with something taken: only the seat's place is searched then
+    const freeAtAll = new Map<number, boolean>();
     const goalRoom = (taken: Box[], rows: number, cover: boolean): Box | null => {
         const tall = GOAL.h + rows * ROW;
+        if (!freeAtAll.has(rows)) freeAtAll.set(rows, largest(bounds, all, GOAL.w, tall) !== null);
         const boxes = [...all, ...taken];
-        return [under, band, above, bounds].reduce<Box | null>((found, within) => found ?? (within && largest(within, boxes, GOAL.w, tall)), null)
+        return (freeAtAll.get(rows) ? tiers.reduce<Box | null>((found, within) => found ?? largest(within, boxes, GOAL.w, tall), null) : null)
             ?? (cover ? largest(area, [...rest, ...taken], GOAL.w, tall) : null);
     };
 
-    const tried = upright ? [ROWS, 1, 0] : [0];
-    for (const rows of tried) {
-        for (const cover of covering) {
-            for (const deck of cover ? [...freeDecks, ...coverDecks] : freeDecks) {
+    // R15: by rows (upright: a strip row, then none), then free before over the seat; within each, a whole deck by the
+    // deck's order with the most rows first, else the goal at its least and the deck the most of it shows
+    const groups: { rows: number[]; cover: boolean }[] = (upright ? [[ROWS, 1], [0]] : [[0]])
+        .flatMap((rows) => (mayCover ? [false, true] : [false]).map((cover) => ({ rows, cover })));
+    for (const { rows: tried, cover } of groups) {
+        for (const rows of tried) {
+            if (!goalRoom([], rows, cover)) continue;
+            for (const deck of cover ? coverDecks : freeDecks) {
                 const room = goalRoom([boxOf(deck)], rows, cover);
-                if (room) return rooms(room, rows, deck, false);
+                if (room) return placed({ ...cut(room, rows), deck });
             }
         }
-    }
-    // the goal and the deck can't both have their least room: the goal and its strip first, at their least, as near the
-    // trick as the room lets them, and the deck where the most of it shows
-    for (const rows of tried) {
-        for (const cover of covering) {
-            const room = goalRoom([], rows, cover);
-            if (!room) continue;
-            const { goal, strip } = cut(room, rows, true);
-            const taken = [boxOf(goal), ...(strip ? [boxOf(strip)] : [])];
-            const spots = [{ within: bounds, boxes: all }, ...(mayCover ? [{ within: area, boxes: rest }] : [])]
-                .flatMap(({ within, boxes }) => [[DECK.w, 1], [1, DECK.h], [1, 1]].map(([w, h]) => largest(within, [...boxes, ...taken], w, h)))
-                .filter((one): one is Box => one !== null)
-                .map(deckAt);
-            const deck = spots.reduce<Rect | null>((best, one) => (best === null || shown(one) > shown(best) ? one : best), null);
-            if (deck) return rooms(room, rows, deck, true);
+        let best: { rooms: LessonRooms; rows: number } | null = null;
+        for (const rows of tried) {
+            for (const rooms of leastGoals(rows, cover)) {
+                if (best === null || rank(rooms, rows) > rank(best.rooms, best.rows)) best = { rooms, rows };
+            }
         }
+        if (best) return best.rooms;
     }
     // a window too small for the table (board-fit §7's known misses): under the HUD, whatever it meets
     const top = layout.hud + CLEAR;
-    return rooms({ x0: EDGE, x1: W - EDGE, y0: top, y1: top + GOAL.h }, 0, { x: EDGE, y: top + GOAL.h + CLEAR, w: DECK.w, h: DECK.h }, true);
+    return placed({ goal: { x: EDGE, y: top, w: W - 2 * EDGE, h: GOAL.h }, strip: null, deck: { x: EDGE, y: top + GOAL.h + CLEAR, w: DECK.w, h: DECK.h } });
+
+    /** Within a group: a seat left free, a whole deck, the second row, then the larger deck (R15's 2–5). */
+    function rank(rooms: LessonRooms, rows: number): number {
+        return (rooms.covers === null ? 8 : 0) + (whole(rooms.deck) ? 4 : 0) + (rows >= ROWS ? 2 : 0) + (rooms.deck.w * rooms.deck.h) / (DECK.w * DECK.h + 1);
+    }
 
     /**
-     * The goal and, upright, its strip of `rows` bubble rows right under it, cut from `room`: at their least, or as tall as
-     * a goal line needs; centred over the trick where the room lets them, else as near it as it lets them.
+     * The goal and its strip at their least (200 or the room's width, at most 420; 44 and the rows) in each goal room, as
+     * near the trick or as near a room's edge as it goes, each with the deck where the most of it shows.
      */
-    function cut(room: Box, rows: number, least: boolean): { goal: Rect; strip: Rect | null } {
+    function leastGoals(rows: number, cover: boolean): LessonRooms[] {
+        const tall = GOAL.h + rows * ROW;
+        const rooms = [...tiers.map((within) => largest(within, all, GOAL.w, tall)), cover ? largest(area, rest, GOAL.w, tall) : null]
+            .filter((room): room is Box => room !== null);
+        const out: LessonRooms[] = [];
+        const seenGoals = new Set<string>();
+        for (const room of rooms) {
+            for (const w of [Math.min(room.x1 - room.x0, GOAL.maxW), GOAL.w]) {
+                for (const x of [clamp(centre.x - w / 2, room.x0, room.x1 - w), room.x0, room.x1 - w]) {
+                    for (const y of [clamp(centre.y - tall / 2, room.y0, room.y1 - tall), room.y0, room.y1 - tall]) {
+                        if (seenGoals.has(`${x},${y},${w}`)) continue;
+                        seenGoals.add(`${x},${y},${w}`);
+                        const goal: Rect = { x, y, w, h: GOAL.h };
+                        const strip: Rect | null = rows > 0 ? { x, y: y + GOAL.h, w, h: rows * ROW } : null;
+                        const taken = [boxOf(goal), ...(strip ? [boxOf(strip)] : [])];
+                        const deck = [{ within: bounds, boxes: all }, ...(cover ? [{ within: area, boxes: rest }] : [])]
+                            .flatMap(({ within, boxes }) => [[DECK.w, 1], [1, DECK.h], [1, 1]].map(([dw, dh]) => largest(within, [...boxes, ...taken], dw, dh)))
+                            .filter((one): one is Box => one !== null)
+                            .map(deckAt)
+                            .filter(atTop)
+                            .reduce<Rect | null>((most, one) => (most === null || one.w * one.h > most.w * most.h ? one : most), null);
+                        if (deck) out.push(placed({ goal, strip, deck }));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The goal and, upright, its strip of `rows` bubble rows right under it, cut from `room`: as tall as a goal line needs
+     * at most, centred over the trick where the room lets them, else as near it as it lets them.
+     */
+    function cut(room: Box, rows: number): { goal: Rect; strip: Rect | null } {
         const stripH = upright ? rows * ROW : 0;
         const w = Math.min(room.x1 - room.x0, GOAL.maxW);
-        const h = least ? GOAL.h + stripH : Math.min(room.y1 - room.y0, GOAL.maxH + stripH);
+        const h = Math.min(room.y1 - room.y0, GOAL.maxH + stripH);
         const x = clamp(centre.x - w / 2, room.x0, room.x1 - w);
         const y = clamp(centre.y - h / 2, room.y0, room.y1 - h);
         return { goal: { x, y, w, h: h - stripH }, strip: stripH > 0 ? { x, y: y + (h - stripH), w, h: stripH } : null };
     }
 
     /** The rooms, and the seat any of them meets. */
-    function rooms(room: Box, rows: number, deck: Rect, least: boolean): LessonRooms {
-        const { goal, strip } = cut(room, rows, least);
-        const placed = [goal, strip, deck].filter((one): one is Rect => one !== null).map(boxOf);
-        const covers = all.some((b) => b.of === seat && placed.some((one) => meets(one, b))) ? seat : null;
-        return { goal, strip, deck, covers };
+    function placed(rooms: Omit<LessonRooms, 'covers'>): LessonRooms {
+        const boxes = [rooms.goal, rooms.strip, rooms.deck].filter((one): one is Rect => one !== null).map(boxOf);
+        const covers = all.some((b) => b.of === seat && boxes.some((one) => meets(one, b))) ? seat : null;
+        return { ...rooms, covers };
     }
 }
