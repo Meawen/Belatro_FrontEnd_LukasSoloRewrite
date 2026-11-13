@@ -632,6 +632,8 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
         expect(suitButtons()).toHaveLength(4)
         SUITS.forEach((name) => expect(card(name), name).toHaveAttribute('data-marked', 'true'))
         expect(card('Pass')).not.toHaveAttribute('data-marked')
+        // each keeps focus-inside's outline (the ringed one moved further in, below)
+        suitButtons().forEach((one) => expect(one).toHaveClass('focus-inside'))
         // the ring is all it adds: no hand card is marked, and a ringed suit still calls
         expect(document.querySelectorAll('[data-marked]')).toHaveLength(4)
         await user.click(card('Call Herc'))
@@ -652,6 +654,9 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
         // the marked ring's success green, drawn inside the notched button (its clip would cut a ring outside), with a
         // 1-px ink line inside it that parts it from the suit's fill (Ruling R12)
         expect(css).toMatch(/\.board-bid__suit\[data-marked\] \{[^}]*box-shadow: inset 0 0 0 3px var\(--success\), inset 0 0 0 4px var\(--ink\);/)
+        // keyboard focus stays visible on a ringed suit: focus-inside's 2-px outline (3–5 px in, ink on Karo and Tref)
+        // would sit on the ink line, so it moves in to 5–7 px, with 1 px of the fill between them
+        expect(css).toMatch(/\.board-bid__suit\[data-marked\]:focus-visible \{\s*outline-offset: -7px;\s*\}/)
     })
 
     test('liftChallenge rings Challenge in the HUD and in the hand-result sheet', () => {

@@ -913,6 +913,11 @@
 .board-bid__suit[data-marked] {
     box-shadow: inset 0 0 0 3px var(--success), inset 0 0 0 4px var(--ink);
 }
+/* focus-inside's 2-px outline (3–5 px in, ink on Karo and Tref) would only thicken the ink line: on a ringed suit it
+   moves in to 5–7 px, 1 px of the fill between them, so keyboard focus shows on every suit */
+.board-bid__suit[data-marked]:focus-visible {
+    outline-offset: -7px;
+}
 .board-challenge .ui-btn[data-marked] {
     --btn-edge: inset 0 0 0 3px var(--success), inset 0 0 0 4px var(--ink);
 }
