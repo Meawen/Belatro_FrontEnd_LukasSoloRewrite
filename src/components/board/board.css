@@ -237,6 +237,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* a plate the coach has named (Škola bele's "Stipe", Seats' PlateName): its old name fades out over the new one in one
+   cell, so neither moves; the plate takes the new width once the old name is gone */
+.board-seat__fade {
+    display: inline-grid;
+}
+.board-seat__fade > * {
+    grid-area: 1 / 1;
+}
 .board-seat__name[data-turn] {
     background: var(--accent);
     color: var(--ink);
@@ -900,12 +908,13 @@
 }
 /* The same ring on my suit buttons (the coach's liftedBids, hand 1's mus) and on Challenge (liftChallenge, the HUD's
    and the hand-result sheet's), drawn inside as every notched control's ring (§3.4): their notch would clip it
-   outside. On a suit button over its fill; on Challenge as the button's edge, on its notched ::before. */
+   outside. On a suit button over its fill; on Challenge as the button's edge, on its notched ::before. A 1-px ink line
+   inside the green parts it from the fill, so it reads at ≥ 3:1 on every suit, Karo's yellow too (Ruling R12). */
 .board-bid__suit[data-marked] {
-    box-shadow: inset 0 0 0 3px var(--success);
+    box-shadow: inset 0 0 0 3px var(--success), inset 0 0 0 4px var(--ink);
 }
 .board-challenge .ui-btn[data-marked] {
-    --btn-edge: inset 0 0 0 3px var(--success);
+    --btn-edge: inset 0 0 0 3px var(--success), inset 0 0 0 4px var(--ink);
 }
 /* Škola bele's lift and dim (redesign §5.4): a lifted card is marked and rests −12 px up on its pend layer (Hand.tsx);
    with a lifted set every other card's art dims, still pressable and named as ever. On the art, as the declarations'

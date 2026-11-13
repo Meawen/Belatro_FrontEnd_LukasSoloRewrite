@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { MotionConfig, m } from 'motion/react';
+import { AnimatePresence, MotionConfig, m } from 'motion/react';
 import { fade, spring } from '../../motion/tokens';
 import { useReducedMotion } from '../../motion/useReducedMotion';
 import { Tag } from '../ui/Chip';
@@ -49,6 +49,27 @@ function Pop({ instant, delay = 0, children }: { instant: boolean; delay?: numbe
         >
             {children}
         </m.span>
+    );
+}
+
+/**
+ * A plate's name. Once the coach has named the plate (`named`: Škola bele's "Stipe" on mine), each change of it
+ * cross-fades, the old name over the new in one cell (board.css): opacity only, spring.quick, a fade under reduced
+ * motion (redesign §5.3, Ruling R13). A plate never named is the plain text, as ever (G6).
+ */
+function PlateName({ name, named }: { name: string; named: boolean }) {
+    const reduced = useReducedMotion();
+    const [fades, setFades] = useState(named);
+    if (named && !fades) setFades(true);
+    if (!fades) return name;
+    return (
+        <span className="board-seat__fade">
+            <AnimatePresence initial={false}>
+                <m.span key={name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={reduced ? fade : spring.quick}>
+                    {name}
+                </m.span>
+            </AnimatePresence>
+        </span>
     );
 }
 
@@ -122,7 +143,8 @@ export function Seats({ model, targets, layout, instant, playOpen, names }: Seat
                 const turn = seat.current && model.turn?.playerId === seat.id ? model.turn : null;
                 const declared = showCards ? model.zvanja?.seats.find((one) => one.playerId === seat.id && one.declarations.length > 0)?.cards ?? [] : [];
                 const { under, aside, above, beside, cardsFrom, lift, ...spot } = seatSpot(seat, targets, layout);
-                const name = names?.[seat.id] ?? (seat.isMe ? t.common.you : seat.id);
+                const named = names?.[seat.id];
+                const name = named ?? (seat.isMe ? t.common.you : seat.id);
                 const step = declaredStep(cardWidth, declared.length, aside?.room ?? above ?? spot.maxWidth);
                 const chipRow = (
                     <span className="board-seat__chips" style={beside === undefined ? undefined : ({ '--chips-from': `${beside.from}px`, maxWidth: beside.room } as CSSProperties)}>
@@ -150,7 +172,7 @@ export function Seats({ model, targets, layout, instant, playOpen, names }: Seat
                             {/* a bot: the lobby's robot beside its name, and "(bot)" in its name (casual bots spec §7) */}
                             {seat.bot && <PixelIcon name="robot" className="board-seat__bot" />}
                             {/* on upright phones my plate's name reads "Your turn" on my turn, in place of the label over my hand (owner 2026-11-03) */}
-                            <span data-testid={seat.isMe && turnHere ? 'your-turn' : undefined} className="board-seat__label" title={seat.isMe ? undefined : seat.bot ? `${name} ${t.board.seat.bot}` : name}>{seat.isMe && turnHere ? <TurnText expiresAt={model.turn?.expiresAt ?? null} skew={model.skew} /> : name}</span>
+                            <span data-testid={seat.isMe && turnHere ? 'your-turn' : undefined} className="board-seat__label" title={seat.isMe ? undefined : seat.bot ? `${name} ${t.board.seat.bot}` : name}>{seat.isMe && turnHere ? <TurnText expiresAt={model.turn?.expiresAt ?? null} skew={model.skew} /> : <PlateName name={name} named={named !== undefined} />}</span>
                             {seat.bot && <span className="sr-only"> {t.board.seat.bot}</span>}
                             {seat.dealer && (
                                 <span data-testid="dealer-chip" className="board-seat__dealer font-pix">

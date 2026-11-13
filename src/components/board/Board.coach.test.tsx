@@ -611,6 +611,9 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
     beforeEach(async () => {
         await new Promise((done) => requestAnimationFrame(() => done(undefined)))
     })
+    afterEach(async () => {
+        if (vi.isFakeTimers()) await advance(2000)
+    })
 
     const SUITS = ['Call Herc', 'Call Karo', 'Call Pik', 'Call Tref']
     const suitButtons = () => screen.getAllByRole('button', { name: /^Call / })
@@ -646,8 +649,9 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
         expect(screen.queryByRole('group', { name: 'Your bid' })).toBeNull()
         expect(document.querySelector('[data-marked]')).toBeNull()
 
-        // the marked ring's success green, drawn inside the notched button (its clip would cut a ring outside)
-        expect(css).toMatch(/\.board-bid__suit\[data-marked\] \{[^}]*box-shadow: inset 0 0 0 3px var\(--success\);/)
+        // the marked ring's success green, drawn inside the notched button (its clip would cut a ring outside), with a
+        // 1-px ink line inside it that parts it from the suit's fill (Ruling R12)
+        expect(css).toMatch(/\.board-bid__suit\[data-marked\] \{[^}]*box-shadow: inset 0 0 0 3px var\(--success\), inset 0 0 0 4px var\(--ink\);/)
     })
 
     test('liftChallenge rings Challenge in the HUD and in the hand-result sheet', () => {
@@ -667,8 +671,10 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
         renderBoard({ state: inTheWindow(), coach: { allowed: () => true } })
         challenges().forEach((one) => expect(one).not.toHaveAttribute('data-marked'))
 
-        // the marked ring's success green, as the button's edge (drawn inside its notch, §3.4)
-        expect(css).toMatch(/\.board-challenge \.ui-btn\[data-marked\] \{[^}]*--btn-edge: inset 0 0 0 3px var\(--success\);/)
+        // the marked ring's success green, as the button's edge (drawn inside its notch, §3.4), with its ink line (R12)
+        expect(css).toMatch(/\.board-challenge \.ui-btn\[data-marked\] \{[^}]*--btn-edge: inset 0 0 0 3px var\(--success\), inset 0 0 0 4px var\(--ink\);/)
+        // the hand cards' marked ring stays as it was (hand 2 relies on it)
+        expect(css).toMatch(/\.board-hand-card\[data-marked\] \.board-card__ring \{\s*box-shadow: 0 0 0 3px var\(--success\);\s*opacity: 1;\s*\}/)
     })
 
     test('names replaces my plate\'s label', () => {
@@ -677,13 +683,58 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
             renderBoard({ state: opener(), me: 'ti', coach: { allowed: () => true, names: { ti: 'Stipe' } } })
             expect(label('ti')).toHaveTextContent(/^Stipe$/)
             expect(within(screen.getByTestId('seat-ti')).queryByText('Ti')).toBeNull()
-            // the others keep their own
+            // the others keep their own, as plain text
             expect(label('ivo')).toHaveTextContent(/^ivo$/)
+            expect(label('ivo').childElementCount).toBe(0)
             cleanup()
 
             renderBoard({ state: opener(), me: 'ti', coach: { allowed: () => true } })
             expect(label('ti')).toHaveTextContent(/^Ti$/)
             expect(within(screen.getByTestId('seat-ti')).queryByText('Stipe')).toBeNull()
+        } finally {
+            setLang('en')
+        }
+    })
+
+    test.each([
+        ['spring.quick', undefined],
+        ['reduced motion: a fade', 'always'],
+    ] as const)('names going away cross-fades my plate\'s label to Ti, opacity only (%s; Ruling R13)', async (_, reducedMotion) => {
+        vi.useFakeTimers()
+        setLang('hr')
+        try {
+            const { rerenderWith } = renderBoard({ state: opener(), me: 'ti', coach: { allowed: () => true, names: { ti: 'Stipe' } } }, { reducedMotion })
+            await advance(500)
+            expect(label('ti')).toHaveTextContent(/^Stipe$/)
+            const shown = (text: string) => [...label('ti').querySelectorAll<HTMLElement>('.board-seat__fade > span')].find((one) => one.textContent === text)
+            const opacity = (one: HTMLElement | undefined) => (one ? Number(one.style.opacity === '' ? 1 : one.style.opacity) : null)
+            const still = () => ['Ti', 'Stipe'].forEach((text) => expect(shown(text)?.style.transform ?? '', text).not.toMatch(/translate|scale|rotate/))
+
+            rerenderWith({ coach: { allowed: () => true } })
+            // the new name comes in at 0, in the same cell as the old one, which is still there
+            expect(opacity(shown('Ti'))).toBe(0)
+            expect(opacity(shown('Stipe'))).toBe(1)
+            const ti: number[] = []
+            const stipe: number[] = []
+            for (let t = 8; t <= 104; t += 8) {
+                await advance(8, 8)
+                ti.push(opacity(shown('Ti'))!)
+                stipe.push(opacity(shown('Stipe')) ?? 0)
+                still()
+            }
+            // both at once, part way: a cross-fade, not a swap
+            expect(ti.some((value, i) => value > 0.1 && value < 0.9 && stipe[i] > 0.1 && stipe[i] < 0.9), `Ti ${ti} / Stipe ${stipe}`).toBe(true)
+            ti.slice(1).forEach((value, i) => expect(value).toBeGreaterThanOrEqual(ti[i]))
+            stipe.slice(1).forEach((value, i) => expect(value).toBeLessThanOrEqual(stipe[i]))
+            // ~100 ms in: the 75-ms fade is done; spring.quick (0.2 s) is still on its way
+            if (reducedMotion) expect(ti.at(-1)).toBe(1)
+            else expect(ti.at(-1)).toBeLessThan(0.99)
+
+            await advance(1000)
+            expect(label('ti')).toHaveTextContent(/^Ti$/)
+            expect(shown('Stipe')).toBeUndefined()
+            expect(opacity(shown('Ti'))).toBe(1)
+            still()
         } finally {
             setLang('en')
         }
@@ -715,6 +766,9 @@ describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele
             renderBoard({ state: opener(), me: 'ti' })
             expect(label('ti')).toHaveTextContent(/^Ti$/)
             expect(label('mara')).toHaveTextContent(/^mara$/)
+            // the plain text, as ever: no cross-fade cell
+            expect(document.querySelector('.board-seat__fade')).toBeNull()
+            expect(label('ti').childElementCount).toBe(0)
         } finally {
             setLang('en')
         }
