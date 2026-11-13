@@ -499,21 +499,36 @@ describe('lift, dim and slide-back (Škola bele redesign §5.4)', () => {
         expect(document.querySelector('[data-slide]')).toBeNull()
     })
 
-    test('a second refused tap mid-slide re-targets and ends at rest', async () => {
+    test('a second refused tap while a dimmed card slides back re-targets from where it is and ends at rest', async () => {
         vi.useFakeTimers()
         const moves = actions()
-        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true }
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true, lifted: ['TREF-DEVETKA'] }
         renderBoard({ state: followSuit(), actions: moves, coach })
+        expect(handCard('KARA-AS')).toHaveAttribute('data-dimmed', 'true')
+        const y = () => shift('KARA-AS')[1]
         click(card('As Karo'))
-        await advance(60)
-        // on its way out, toward my trick slot (up the felt)
-        const out = shift('KARA-AS')
-        expect(out[1]).toBeLessThan(0)
+        // out toward my trick slot (up the felt), then on its way back: sample it once it is 25 px back from its turn
+        let turn = 0
+        let last = 0
+        for (let t = 0; t < 1000 && !(turn < 0 && y() > turn + 25); t += 16) {
+            last = y()
+            await advance(16, 16)
+            turn = Math.min(turn, y())
+        }
+        const sample = y()
+        expect(turn).toBeLessThan(-60)
+        expect(sample, 'heading back toward rest').toBeGreaterThan(last)
+        expect(sample, 'still well out').toBeLessThan(-30)
+
         click(card('As Karo'))
-        expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '2')
-        // re-targeted from where it is: no jump
-        expect(shift('KARA-AS')).toEqual(out)
-        await advance(1000)
+        // a frame or two later it is about where it was: re-targeted from the screen, not restarted from its place
+        await advance(20, 20)
+        expect(Math.abs(y() - sample)).toBeLessThan(8)
+        // then out again, past the sample: the second refusal played
+        await advance(60, 20)
+        expect(y()).toBeLessThan(sample - 10)
+
+        await advance(1500)
         expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '2')
         expect(coach.onRefused).toHaveBeenCalledTimes(2)
         Object.values(moves).forEach((move) => expect(move).not.toHaveBeenCalled())
@@ -542,21 +557,41 @@ describe('lift, dim and slide-back (Škola bele redesign §5.4)', () => {
         expect(shift('KARA-AS').map(Math.round)).toEqual([0, -12])
     })
 
-    test('reduced motion: no slide, a dim for 150 ms', async () => {
+    test.each([
+        ['a plain card', undefined],
+        ['a dimmed card (a lifted set present)', ['TREF-DEVETKA']],
+    ])('reduced motion: %s refused doesn\'t move; its art dips 1 → 0.4 → 1 in 150 ms (Ruling R10)', async (_, lifted) => {
         vi.useFakeTimers()
-        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true }
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true, lifted }
         renderBoard({ state: followSuit(), coach }, { reducedMotion: 'always' })
+        const dimmed = lifted ? 'true' : null
+        expect(handCard('KARA-AS').getAttribute('data-dimmed')).toBe(dimmed)
+        const art = () => handCard('KARA-AS').querySelector<HTMLElement>('.board-card__face .ui-card')!
+        const opacity = () => Number(art().style.opacity || 1)
+        expect(opacity()).toBe(1)
         click(card('As Karo'))
         expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '1')
         expect(handCard('KARA-AS')).toHaveAttribute('data-flash', 'dim')
-        await advance(60)
-        expect(pend('KARA-AS').style.transform).not.toMatch(/translate/)
-        await advance(89)
+        // in 8-ms steps to 144 ms: the art dips to 0.4 and is on its way back; the card never moves
+        const seen: number[] = []
+        for (let t = 8; t <= 144; t += 8) {
+            await advance(8, 8)
+            seen.push(opacity())
+            expect(pend('KARA-AS').style.transform).not.toMatch(/translate/)
+        }
+        expect(Math.min(...seen)).toBeCloseTo(0.4, 2)
+        expect(seen.at(-1)).toBeGreaterThan(Math.min(...seen))
+        await advance(5)
         expect(handCard('KARA-AS')).toHaveAttribute('data-flash', 'dim')
         await advance(1)
         expect(handCard('KARA-AS')).not.toHaveAttribute('data-flash')
+        // back to 1 by the next frame or two, still unmoved; a dimmed card stays dimmed (the filter is its state)
+        await advance(30)
+        expect(opacity()).toBe(1)
         expect(pend('KARA-AS').style.transform).not.toMatch(/translate/)
-        expect(css).toMatch(/\.board-hand-card\[data-flash="dim"\] \.ui-card[^{]*\{[^}]*filter: [^;]*brightness\(\.45\) saturate\(\.6\);/)
+        expect(handCard('KARA-AS').getAttribute('data-dimmed')).toBe(dimmed)
+        // the dip is Motion's, inline: nothing in CSS keys on it (no filter dim for a refusal)
+        expect(css).not.toMatch(/data-flash/)
     })
 
     test('no coach: no lift, dim or slide attributes (G6)', () => {

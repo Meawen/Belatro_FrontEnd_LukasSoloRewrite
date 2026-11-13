@@ -19,13 +19,17 @@ export interface Slide {
     dy: number;
 }
 
-/** Under reduced motion a refused card doesn't move: it dims this long (spec §5.4). */
-const FLASH_MS = 150;
+/**
+ * Under reduced motion a refused card doesn't move: its art dips to this opacity and back, a `fade` down and a `fade`
+ * up (Ruling R10), dimmed or not; `data-flash` marks the dip for its FLASH_MS.
+ */
+const DIP = 0.4;
+const FLASH_MS = 2 * fade.duration * 1000;
 
 /**
  * Plays each new refusal (a new `slide.n`) on the pend layer: out toward my trick slot (spring.quick), then back to
  * `rest` as it is by then (spring.ui), each leg from what is on screen, so a refusal mid-slide re-targets. Under
- * reduced motion it moves nothing and answers a dim for FLASH_MS instead. A card mounting with a slide plays nothing.
+ * reduced motion it moves nothing and dips the art's opacity instead (DIP). A card mounting with a slide plays nothing.
  */
 function useSlideBack(slide: Slide | null, rest: number, rotate: number, reduced: boolean) {
     const [scope, animate] = useAnimate<HTMLSpanElement>();
@@ -42,17 +46,25 @@ function useSlideBack(slide: Slide | null, rest: number, rotate: number, reduced
         if (n === seen.current) return;
         seen.current = n;
         if (!slide) return;
+        const run = ++runs.current;
         if (reduced) {
             setFlash(true);
             window.clearTimeout(flashTimer.current);
             flashTimer.current = window.setTimeout(() => setFlash(false), FLASH_MS);
+            // on the face's art, where the dim's filter is, not on a layer of the card's 3-D flip; a newer refusal
+            // dips again from what is on screen
+            const art = scope.current?.querySelector<HTMLElement>('.board-card__face .ui-card');
+            if (art) {
+                animate(art, { opacity: DIP }, fade).then(() => {
+                    if (runs.current === run && scope.current) animate(art, { opacity: 1 }, fade);
+                });
+            }
             return;
         }
         // the pend layer turns with the card: its own axes are the board's turned back by the card's tilt
         const a = (rotate * Math.PI) / 180;
         const x = slide.dx * Math.cos(a) + slide.dy * Math.sin(a);
         const y = -slide.dx * Math.sin(a) + slide.dy * Math.cos(a);
-        const run = ++runs.current;
         // each axis on its own: the lift's spring may take y over mid-slide (a new rest), and x still comes back; a
         // leg taken over never settles, so neither waits on the other
         const leg = (key: 'x' | 'y', out: number, back: () => number) =>
