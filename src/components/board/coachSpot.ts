@@ -15,7 +15,8 @@ export interface CoachSpot {
     covers: 'partner' | 'right' | null;
 }
 
-interface Box {
+/** A box by its edges, in board coordinates (coachRooms shares it). */
+export interface Box {
     x0: number;
     x1: number;
     y0: number;
@@ -25,8 +26,8 @@ interface Box {
 }
 
 /** The board's edge margin and the gap kept to everything (board-fit's 8 and 6: seatSpot EDGE/CLEAR). */
-const EDGE = 8;
-const CLEAR = 6;
+export const EDGE = 8;
+export const CLEAR = 6;
 /**
  * The panel at most 420 wide (as before board-fit); a room narrower than 220 holds too few words a line, and one under 72
  * tall not even the title row with Exit and the do line (LessonPanel). A room taller than 240 scores no better (the panel
@@ -76,7 +77,7 @@ const seatAt = (position: SeatPosition): SeatModel => ({
  * - the three fans of eight backs, my full hand, "Your turn" over my hand where it shows;
  * - the trick's slots once play opens; while bidding none, and my bid panel while it is up.
  */
-function obstacles(layout: Layout, at: CoachAt): Box[] {
+export function obstacles(layout: Layout, at: CoachAt): Box[] {
     const bidding = at !== 'play';
     const targets = tableTargets(layout);
     const out: Box[] = hudBoxes(layout).map((r) => boxOf(r));
@@ -109,7 +110,7 @@ function obstacles(layout: Layout, at: CoachAt): Box[] {
  * The biggest room in `bounds` that keeps 6 px from every box, at least `minW` × `minH` (its width counted up to 420,
  * its height up to 240); the higher, then the further left, of equals. Null where there is none.
  */
-function largest(bounds: Box, boxes: Box[], minW: number, minH: number): Box | null {
+export function largest(bounds: Box, boxes: Box[], minW: number, minH: number): Box | null {
     const lefts = [bounds.x0, ...boxes.map((b) => b.x1 + CLEAR)].filter((x) => x >= bounds.x0 && x < bounds.x1);
     const rights = [bounds.x1, ...boxes.map((b) => b.x0 - CLEAR)].filter((x) => x > bounds.x0 && x <= bounds.x1);
     let best: Box | null = null;
