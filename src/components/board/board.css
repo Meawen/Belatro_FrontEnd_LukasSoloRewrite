@@ -898,6 +898,14 @@
     box-shadow: 0 0 0 3px var(--success);
     opacity: 1;
 }
+/* Škola bele's lift and dim (redesign §5.4): a lifted card is marked and rests −12 px up on its pend layer (Hand.tsx);
+   with a lifted set every other card's art dims, still pressable and named as ever. Under reduced motion a refused card
+   doesn't slide: its art dims for 150 ms (data-flash). On the art, as the declarations' dim, not the button, whose 3-D
+   flip layers a filter would flatten. */
+.board-hand-card[data-dimmed] .ui-card,
+.board-hand-card[data-flash="dim"] .ui-card {
+    filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.35)) brightness(.45) saturate(.6);
+}
 .board-coach {
     z-index: var(--z-chips);
 }

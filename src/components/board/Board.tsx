@@ -24,7 +24,7 @@ import { Piles } from './Piles';
 import { Seats, TurnText } from './Seats';
 import { Summary } from './Summary';
 import { announce, seatName } from './announce';
-import { cardTargets, type Layout, type Targets } from './model/cardTargets';
+import { cardTargets, trickSlots, type Layout, type Target, type Targets } from './model/cardTargets';
 import { layoutFor } from './model/fit';
 import { turnOnPlate } from './yourTurn';
 import { BELOT_HOLD_MS, momentKey, momentSrLine } from './model/declarationMoment';
@@ -41,6 +41,7 @@ import { useTableFocus } from './useTableFocus';
 import type { BoardState } from './model/accept';
 import type { Boja } from '../../types/game';
 import type { BoardModel, HandCardModel, Team } from './model/boardModel';
+import type { CardId } from './model/rules';
 import type { GameActions } from '../../hooks/useGameViews';
 import type { MatchHands } from '../../hooks/useMatchHands';
 import type { RematchState } from '../../hooks/useRematch';
@@ -82,6 +83,14 @@ function useStageTimers(stage: Stage, setStage: Dispatch<SetStateAction<Stage>>)
             running.clear();
         };
     }, []);
+}
+
+/** A third of the way from a hand card's place to `slot` (my trick slot), centre to centre, in board px: where a refused card turns back (Škola bele redesign §5.4). */
+function towardMySlot(card: Target, slot: Target): { dx: number; dy: number } {
+    return {
+        dx: (slot.left + slot.width / 2 - (card.left + card.width / 2)) / 3,
+        dy: (slot.top + slot.height / 2 - (card.top + card.height / 2)) / 3,
+    };
 }
 
 /** The trick region (spec §5.10): `trick-card` with `data-card` and `data-seat`, and the trick in words (§5.8). */
@@ -289,10 +298,17 @@ export function Board(props: BoardProps) {
         mounted.current = true;
         return () => { mounted.current = false; };
     }, []);
-    const coached = (coach: Coach, move: CoachMove | null, go: () => void) => {
+    // a refused card press under the coach's slideBack (Škola bele redesign §5.4): that card slides out and back; `n`
+    // counts its refusals while it is the last card refused, so each one plays again
+    const [slide, setSlide] = useState<{ id: CardId; n: number } | null>(null);
+    const refuse = (coach: Coach, move: CoachMove, card?: CardId) => {
+        if (card !== undefined && coach.slideBack) setSlide((was) => ({ id: card, n: was?.id === card ? was.n + 1 : 1 }));
+        coach.onRefused?.(move);
+    };
+    const coached = (coach: Coach, move: CoachMove | null, go: () => void, card?: CardId) => {
         if (asking.current) return;
         if (move === null) return go();
-        if (!coach.allowed(move)) return coach.onRefused?.(move);
+        if (!coach.allowed(move)) return refuse(coach, move, card);
         if (!coach.confirm) return go();
         asking.current = true;
         // a confirm that throws becomes a rejection, so the guard always clears
@@ -309,9 +325,9 @@ export function Board(props: BoardProps) {
         const bela = !tap.move && tap.input !== local.input ? newestModel!.hand.find((held) => held.id === tap.input.belaCardId) : undefined;
         if (bela && !asking.current) {
             const plain: CoachMove = { kind: 'play', card: bela.card, bela: false };
-            if (!coach.allowed(plain) && !coach.allowed({ ...plain, bela: true })) return coach.onRefused?.(plain);
+            if (!coach.allowed(plain) && !coach.allowed({ ...plain, bela: true })) return refuse(coach, plain, id);
         }
-        coached(coach, tap.move && coachMove(tap.move), () => newest.current.card(id));
+        coached(coach, tap.move && coachMove(tap.move), () => newest.current.card(id), id);
     };
     const onBela = (declareBela: boolean) => {
         if (!coach) return presses.bela(declareBela);
@@ -422,9 +438,20 @@ export function Board(props: BoardProps) {
         return () => window.clearTimeout(timer);
     }, [wakeAt, wakes]);
     const hand = waiting ? model.hand.map((card) => (card.enabled ? { ...card, enabled: false } : card)) : model.hand;
-    // the coach's marks (open beta §7.2, §7.3), by card id
+    // the coach's marks (open beta §7.2, §7.3) and lift (Škola bele redesign §5.4), by card id: a lifted card is marked
+    // too, and with a lifted set every other card dims; marks alone (hand 2) dim nothing
     const marks = coach?.marked;
-    const marked = marks ? hand.map((card) => (marks.includes(card.id) ? { ...card, marked: true } : card)) : hand;
+    const lifts = coach?.lifted;
+    const coachedHand = marks || lifts
+        ? hand.map((card) => {
+            const lifted = lifts?.includes(card.id) ?? false;
+            const marked = lifted || (marks?.includes(card.id) ?? false);
+            const dimmed = lifts !== undefined && !lifted;
+            return marked || dimmed ? { ...card, marked, lifted, dimmed } : card;
+        })
+        : hand;
+    // the slide-back's turn: a third of the way from the card's place to my trick slot, centre to centre
+    const slid = slide && targets.cards[slide.id] ? { ...slide, ...towardMySlot(targets.cards[slide.id], trickSlots(layout).me) } : null;
     // the moment's button goes with focus on it: focus moves to my first playable card, else to the table (never <body>)
     const focus = useTableFocus();
 
@@ -454,7 +481,8 @@ export function Board(props: BoardProps) {
                         <Backs stage={current} model={model} targets={targets} reduced={reduced} />
                         {piles && <Piles counts={piles} targets={targets} myTeam={model.myTeam ?? 'A'} onTap={onPile} />}
                         <TrickRegion stage={current} model={model} targets={targets} reduced={reduced} />
-                        <Hand cards={marked} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} onPress={onCard} />
+                        <Hand cards={coachedHand} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} slide={slid}
+                            onPress={onCard} />
                         <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} />
                         {coach?.panel && (
                             <div className="board-region board-coach">

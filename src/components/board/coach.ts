@@ -24,6 +24,10 @@ export interface Coach {
     panel?: ReactNode;
     /** The game menu's way out (Škola bele's Izađi, open beta §7.1): its button, the line under it, what it does. Without it, "Back to home" to Doma. */
     leave?: { label: string; note: string; onLeave: () => void };
+    /** Hand 1's allowed set: these cards are marked and lift −12 px; every other card in my hand dims. */
+    lifted?: CardId[];
+    /** A refused card press starts toward my trick slot and returns (spec §5.4). */
+    slideBack?: boolean;
 }
 
 /** The board's move (input.ts) as the coach sees it. */

@@ -2,6 +2,7 @@ import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest'
 import { act, cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { actions, privateFor, renderBoard, stateOf, tableState, view } from './testing'
+import { advance, click } from '../../guide/testing'
 import { find, playTable } from '../../test/fixtures/views/table'
 import type { CoachMove } from './coach'
 import type { GameCard } from '../../types/game'
@@ -401,5 +402,170 @@ describe('Board: the coach (open beta §7.2, §7.3)', () => {
         await challenge.settle(true)
         expect(moves.challenge).toHaveBeenCalledTimes(1)
         expect(card('Challenge')).toBeDisabled()
+    })
+})
+
+describe('lift, dim and slide-back (Škola bele redesign §5.4)', () => {
+    // Motion steps on jsdom's animation frames, a setInterval that the first outstanding frame request starts: a frame
+    // asked for on real time never comes on fake time, and one asked for on fake time is dropped with the fake timers,
+    // stalling Motion for the rest of the file. So each test starts with no frame outstanding (the last test's has
+    // come) and ends with Motion at rest.
+    beforeEach(async () => {
+        await new Promise((done) => requestAnimationFrame(() => done(undefined)))
+    })
+    afterEach(async () => {
+        if (vi.isFakeTimers()) await advance(2000)
+    })
+
+    // my playing turn, trump Herc: hand 1's followSuit, the 9 and the 10 Tref allowed
+    const TREFS: GameCard[] = [
+        { boja: 'TREF', rank: 'DEVETKA' },
+        { boja: 'TREF', rank: 'DESETKA' },
+        { boja: 'KARA', rank: 'AS' },
+        { boja: 'PIK', rank: 'BABA' },
+    ]
+    const followSuit = () => stateOf(privateFor(PLAY, true, TREFS))
+    const LIFTED = ['TREF-DEVETKA', 'TREF-DESETKA']
+    const handCard = (id: string) => handCards().find((one) => one.dataset.card === id)!
+    const pend = (id: string) => handCard(id).querySelector<HTMLElement>('.board-card__pend')!
+    /** The pend layer's translate, in px: [x, y] (0 where it has none). */
+    const shift = (id: string) => {
+        const transform = pend(id).style.transform
+        const x = /translateX\((-?[\d.]+)px\)/.exec(transform)
+        const y = /translateY\((-?[\d.]+)px\)/.exec(transform)
+        return [x ? Number(x[1]) : 0, y ? Number(y[1]) : 0]
+    }
+    const atRest = (id: string) => {
+        const transform = pend(id).style.transform
+        expect(transform === '' || transform === 'none' || shift(id).every((px) => Math.abs(px) < 0.5), `${id}: ${transform}`).toBe(true)
+    }
+
+    test('lifted cards are marked and lifted; the rest are dimmed', async () => {
+        vi.useFakeTimers()
+        renderBoard({ state: followSuit(), coach: { allowed: () => true, lifted: LIFTED } })
+        // the lift springs up (spring.quick)
+        await advance(500)
+        for (const id of LIFTED) {
+            expect(handCard(id)).toHaveAttribute('data-marked', 'true')
+            expect(handCard(id)).toHaveAttribute('data-lifted', 'true')
+            expect(handCard(id)).not.toHaveAttribute('data-dimmed')
+        }
+        expect(card('9 Tref, highlighted')).toBe(handCard('TREF-DEVETKA'))
+        expect(card('10 Tref, highlighted')).toBe(handCard('TREF-DESETKA'))
+        // the lift is the pend layer's −12 px
+        LIFTED.forEach((id) => expect(shift(id).map(Math.round)).toEqual([0, -12]))
+        for (const [id, name] of [['KARA-AS', 'As Karo'], ['PIK-BABA', 'Baba Pik']]) {
+            expect(handCard(id)).toHaveAttribute('data-dimmed', 'true')
+            expect(handCard(id)).not.toHaveAttribute('data-lifted')
+            expect(handCard(id)).not.toHaveAttribute('data-marked')
+            // the plain name, still pressable
+            expect(handCard(id)).toHaveAttribute('aria-label', name)
+            expect(handCard(id)).toBeEnabled()
+            atRest(id)
+        }
+        // the dim is the art's filter, under the hand card (as the declarations' dim, keeping the card's shadow)
+        expect(css).toMatch(/\.board-hand-card\[data-dimmed\] \.ui-card[^{]*\{[^}]*filter: [^;]*brightness\(\.45\) saturate\(\.6\);/)
+    })
+
+    test('without lifted nothing lifts or dims (hand 2\'s coach: marked only)', async () => {
+        vi.useFakeTimers()
+        renderBoard({ state: followSuit(), coach: { allowed: () => true, marked: LIFTED } })
+        await advance(500)
+        expect(handCard('TREF-DEVETKA')).toHaveAttribute('data-marked', 'true')
+        expect(document.querySelector('[data-dimmed]')).toBeNull()
+        expect(document.querySelector('[data-lifted]')).toBeNull()
+        LIFTED.forEach(atRest)
+    })
+
+    test('a refused card slides when slideBack is on', () => {
+        const moves = actions()
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true }
+        renderBoard({ state: followSuit(), actions: moves, coach })
+        click(card('As Karo'))
+        expect(coach.onRefused).toHaveBeenCalledTimes(1)
+        expect(coach.onRefused).toHaveBeenCalledWith(AS_KARO)
+        Object.values(moves).forEach((move) => expect(move).not.toHaveBeenCalled())
+        expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '1')
+        expect(document.querySelectorAll('[data-slide]')).toHaveLength(1)
+        expect(document.querySelector('[data-pending]')).toBeNull()
+        handCards().forEach((one) => expect(one).toBeEnabled())
+    })
+
+    test('a refused card without slideBack does not slide (as today)', () => {
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn() }
+        renderBoard({ state: followSuit(), coach })
+        click(card('As Karo'))
+        expect(coach.onRefused).toHaveBeenCalledTimes(1)
+        expect(document.querySelector('[data-slide]')).toBeNull()
+    })
+
+    test('a second refused tap mid-slide re-targets and ends at rest', async () => {
+        vi.useFakeTimers()
+        const moves = actions()
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true }
+        renderBoard({ state: followSuit(), actions: moves, coach })
+        click(card('As Karo'))
+        await advance(60)
+        // on its way out, toward my trick slot (up the felt)
+        const out = shift('KARA-AS')
+        expect(out[1]).toBeLessThan(0)
+        click(card('As Karo'))
+        expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '2')
+        // re-targeted from where it is: no jump
+        expect(shift('KARA-AS')).toEqual(out)
+        await advance(1000)
+        expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '2')
+        expect(coach.onRefused).toHaveBeenCalledTimes(2)
+        Object.values(moves).forEach((move) => expect(move).not.toHaveBeenCalled())
+        atRest('KARA-AS')
+    })
+
+    test('a slide goes back to the lift: a refused lifted card ends at −12 px', async () => {
+        vi.useFakeTimers()
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true, lifted: LIFTED }
+        renderBoard({ state: followSuit(), coach })
+        click(card('10 Tref, highlighted'))
+        expect(handCard('TREF-DESETKA')).toHaveAttribute('data-slide', '1')
+        await advance(1000)
+        expect(shift('TREF-DESETKA').map(Math.round)).toEqual([0, -12])
+    })
+
+    test('a card lifted mid-slide comes back to its lift, not where it started', async () => {
+        vi.useFakeTimers()
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true, lifted: ['TREF-DEVETKA'] }
+        const { rerenderWith } = renderBoard({ state: followSuit(), coach })
+        click(card('As Karo'))
+        await advance(60)
+        expect(shift('KARA-AS')[1]).toBeLessThan(0)
+        rerenderWith({ coach: { ...coach, lifted: ['KARA-AS'] } })
+        await advance(1000)
+        expect(shift('KARA-AS').map(Math.round)).toEqual([0, -12])
+    })
+
+    test('reduced motion: no slide, a dim for 150 ms', async () => {
+        vi.useFakeTimers()
+        const coach = { allowed: vi.fn(() => false), onRefused: vi.fn(), slideBack: true }
+        renderBoard({ state: followSuit(), coach }, { reducedMotion: 'always' })
+        click(card('As Karo'))
+        expect(handCard('KARA-AS')).toHaveAttribute('data-slide', '1')
+        expect(handCard('KARA-AS')).toHaveAttribute('data-flash', 'dim')
+        await advance(60)
+        expect(pend('KARA-AS').style.transform).not.toMatch(/translate/)
+        await advance(89)
+        expect(handCard('KARA-AS')).toHaveAttribute('data-flash', 'dim')
+        await advance(1)
+        expect(handCard('KARA-AS')).not.toHaveAttribute('data-flash')
+        expect(pend('KARA-AS').style.transform).not.toMatch(/translate/)
+        expect(css).toMatch(/\.board-hand-card\[data-flash="dim"\] \.ui-card[^{]*\{[^}]*filter: [^;]*brightness\(\.45\) saturate\(\.6\);/)
+    })
+
+    test('no coach: no lift, dim or slide attributes (G6)', () => {
+        const moves = actions()
+        renderBoard({ state: followSuit(), actions: moves })
+        click(card('As Karo'))
+        expect(moves.play).toHaveBeenCalledWith({ boja: 'KARA', rank: 'AS' }, false)
+        for (const attribute of ['data-lifted', 'data-dimmed', 'data-slide', 'data-flash', 'data-marked']) {
+            expect(document.querySelector(`[${attribute}]`), attribute).toBeNull()
+        }
     })
 })

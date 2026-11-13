@@ -1,12 +1,72 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { AnimatePresence, m, useIsPresent } from 'motion/react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { AnimatePresence, m, useAnimate, useIsPresent } from 'motion/react';
 import { fade, spring } from '../../motion/tokens';
 import { Faces } from './Cards';
 import { boxStyle, cardMotion, useArc, type Anchor } from './cardMotion';
 import type { HandCardModel } from './model/boardModel';
 import type { Target, Targets } from './model/cardTargets';
+import type { CardId } from './model/rules';
 import type { Entrance } from './stage';
 import { useT } from '../../i18n/t';
+
+/**
+ * A refused press's slide-back (Škola bele redesign §5.4): `n` counts this card's refusals; `dx`/`dy` are a third of
+ * the way from its place to my trick slot, in board px.
+ */
+export interface Slide {
+    n: number;
+    dx: number;
+    dy: number;
+}
+
+/** Under reduced motion a refused card doesn't move: it dims this long (spec §5.4). */
+const FLASH_MS = 150;
+
+/**
+ * Plays each new refusal (a new `slide.n`) on the pend layer: out toward my trick slot (spring.quick), then back to
+ * `rest` as it is by then (spring.ui), each leg from what is on screen, so a refusal mid-slide re-targets. Under
+ * reduced motion it moves nothing and answers a dim for FLASH_MS instead. A card mounting with a slide plays nothing.
+ */
+function useSlideBack(slide: Slide | null, rest: number, rotate: number, reduced: boolean) {
+    const [scope, animate] = useAnimate<HTMLSpanElement>();
+    const [flash, setFlash] = useState(false);
+    const seen = useRef(slide?.n);
+    const runs = useRef(0);
+    // the newest rest: a card that turns lifted or pending mid-slide comes back to its new place
+    const restNow = useRef(rest);
+    restNow.current = rest;
+    const flashTimer = useRef<number | undefined>(undefined);
+    useEffect(() => () => window.clearTimeout(flashTimer.current), []);
+    const n = slide?.n;
+    useEffect(() => {
+        if (n === seen.current) return;
+        seen.current = n;
+        if (!slide) return;
+        if (reduced) {
+            setFlash(true);
+            window.clearTimeout(flashTimer.current);
+            flashTimer.current = window.setTimeout(() => setFlash(false), FLASH_MS);
+            return;
+        }
+        // the pend layer turns with the card: its own axes are the board's turned back by the card's tilt
+        const a = (rotate * Math.PI) / 180;
+        const x = slide.dx * Math.cos(a) + slide.dy * Math.sin(a);
+        const y = -slide.dx * Math.sin(a) + slide.dy * Math.cos(a);
+        const run = ++runs.current;
+        // each axis on its own: the lift's spring may take y over mid-slide (a new rest), and x still comes back; a
+        // leg taken over never settles, so neither waits on the other
+        const leg = (key: 'x' | 'y', out: number, back: () => number) =>
+            animate(scope.current, { [key]: out }, spring.quick).then(() => {
+                // not after a newer refusal, nor once the card is gone
+                if (runs.current === run && scope.current) animate(scope.current, { [key]: back() }, spring.ui);
+            });
+        leg('x', x, () => 0);
+        leg('y', rest + y, () => restNow.current);
+        // once per refusal: the newest slide, rest and tilt are this render's
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [n]);
+    return { scope, flash };
+}
 
 interface HandCardProps {
     card: HandCardModel;
@@ -17,6 +77,8 @@ interface HandCardProps {
     instant: boolean;
     reduced: boolean;
     tabIndex: number;
+    /** This card's slide-back after a refused press (`data-slide`: its count); null for every other card. */
+    slide: Slide | null;
     onPress?: (id: string) => void;
     register: (id: string, element: HTMLButtonElement | null) => void;
 }
@@ -25,12 +87,15 @@ interface HandCardProps {
  * One of my cards (spec §5.10): a `hand-card` button, `data-card`, named by the card, natively
  * disabled with `aria-disabled` in step. The pending card lifts −20 px and 1.04 with a gold ring
  * (spring.quick); the hover lift and the bidding suit ring are CSS on inner layers (board.css, D-35).
+ * A coach's lifted card rests −12 px up on the same layer; a dimmed one dims its art (board.css).
  */
-function HandCard({ card, target, layoutId, entrance, from, instant, reduced, tabIndex, onPress, register }: HandCardProps) {
+function HandCard({ card, target, layoutId, entrance, from, instant, reduced, tabIndex, slide, onPress, register }: HandCardProps) {
     const t = useT();
     const arc = useArc();
     const present = useIsPresent();
     const off = !card.enabled || !present;
+    const rest = card.pending ? -20 : card.lifted ? -12 : 0;
+    const { scope, flash } = useSlideBack(slide, rest, target.rotate, reduced);
     return (
         <m.button
             ref={(element: HTMLButtonElement | null) => register(card.id, element)}
@@ -40,6 +105,10 @@ function HandCard({ card, target, layoutId, entrance, from, instant, reduced, ta
             data-card={card.id}
             data-suit={card.card.boja}
             data-marked={card.marked || undefined}
+            data-lifted={card.lifted || undefined}
+            data-dimmed={card.dimmed || undefined}
+            data-slide={slide?.n}
+            data-flash={flash ? 'dim' : undefined}
             aria-label={card.marked ? t.board.hand.marked(card.label) : card.label}
             disabled={off}
             aria-disabled={off}
@@ -51,9 +120,10 @@ function HandCard({ card, target, layoutId, entrance, from, instant, reduced, ta
             {...cardMotion({ target, entrance, from, instant, reduced, arc })}
         >
             <m.span
+                ref={scope}
                 className="board-card__pend"
                 data-pending={card.pending || undefined}
-                animate={{ y: card.pending ? -20 : 0, scale: card.pending ? 1.04 : 1 }}
+                animate={{ y: rest, scale: card.pending ? 1.04 : 1 }}
                 transition={reduced ? { duration: 0 } : spring.quick}
             >
                 <span className="board-card__lift">
@@ -73,6 +143,8 @@ export interface HandProps {
     entrances: Readonly<Record<string, Entrance>>;
     instant: boolean;
     reduced: boolean;
+    /** The card a coach last refused with `slideBack`, and its slide (Škola bele redesign §5.4). */
+    slide?: (Slide & { id: CardId }) | null;
     /** A click on a card (it acts only on what the newest model shows as mine and enabled). */
     onPress?: (id: string) => void;
 }
@@ -88,7 +160,7 @@ const MOVES: Record<string, (i: number, n: number) => number> = {
  * My hand (spec §5.3.5 #7, §5.10): a toolbar named "Your hand" that holds only the hand-card buttons.
  * ←/→, Home and End move between the playable cards (one tab stop); Enter and Space play.
  */
-export function Hand({ cards, targets, deal, entrances, instant, reduced, onPress }: HandProps) {
+export function Hand({ cards, targets, deal, entrances, instant, reduced, slide = null, onPress }: HandProps) {
     const t = useT();
     const elements = useRef(new Map<string, HTMLButtonElement>());
     const [active, setActive] = useState<string | null>(null);
@@ -124,6 +196,7 @@ export function Hand({ cards, targets, deal, entrances, instant, reduced, onPres
                 instant={instant}
                 reduced={reduced}
                 tabIndex={card.id === stop?.id ? 0 : -1}
+                slide={slide?.id === card.id ? slide : null}
                 onPress={onPress}
                 register={register}
             />
