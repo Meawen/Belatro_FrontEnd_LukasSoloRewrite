@@ -28,6 +28,12 @@ export interface Coach {
     lifted?: CardId[];
     /** A refused card press starts toward my trick slot and returns (spec §5.4). */
     slideBack?: boolean;
+    /** Suit buttons in my bid panel that carry the marked ring (hand 1's mus). */
+    liftedBids?: Boja[];
+    /** Challenge carries the marked ring wherever it shows (the HUD's or the hand-result sheet's). */
+    liftChallenge?: boolean;
+    /** Plate names by player id, over the board's own (the opener's "Stipe" on my seat). */
+    names?: Record<string, string>;
 }
 
 /** The board's move (input.ts) as the coach sees it. */

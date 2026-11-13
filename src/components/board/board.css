@@ -898,6 +898,15 @@
     box-shadow: 0 0 0 3px var(--success);
     opacity: 1;
 }
+/* The same ring on my suit buttons (the coach's liftedBids, hand 1's mus) and on Challenge (liftChallenge, the HUD's
+   and the hand-result sheet's), drawn inside as every notched control's ring (§3.4): their notch would clip it
+   outside. On a suit button over its fill; on Challenge as the button's edge, on its notched ::before. */
+.board-bid__suit[data-marked] {
+    box-shadow: inset 0 0 0 3px var(--success);
+}
+.board-challenge .ui-btn[data-marked] {
+    --btn-edge: inset 0 0 0 3px var(--success);
+}
 /* Škola bele's lift and dim (redesign §5.4): a lifted card is marked and rests −12 px up on its pend layer (Hand.tsx);
    with a lifted set every other card's art dims, still pressable and named as ever. On the art, as the declarations'
    dim, not the button, whose 3-D flip layers a filter would flatten. (Under reduced motion a refused card's art dips

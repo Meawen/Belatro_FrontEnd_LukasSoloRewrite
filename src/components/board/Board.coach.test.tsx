@@ -604,3 +604,119 @@ describe('lift, dim and slide-back (Škola bele redesign §5.4)', () => {
         }
     })
 })
+
+describe('rings on the suit buttons and Challenge; my plate\'s name (Škola bele redesign §5.3, §5.4)', () => {
+    // as in the block above: start with no animation frame outstanding (Motion stalls in jsdom when a file mixes fake
+    // and real timers); these tests run on real time and wait on no animation
+    beforeEach(async () => {
+        await new Promise((done) => requestAnimationFrame(() => done(undefined)))
+    })
+
+    const SUITS = ['Call Herc', 'Call Karo', 'Call Pik', 'Call Tref']
+    const suitButtons = () => screen.getAllByRole('button', { name: /^Call / })
+    // hand 1's table: me ('ti') with Mara across, Ivo and Ana beside; bidding, nobody to act yet (the deal)
+    const SKOLA = ['ti', 'ivo', 'mara', 'ana'].map((id) => ({ id, cardsLeft: 8 }))
+    const opener = () => stateOf(privateFor(view({ seatingOrder: SKOLA, teamA: [SKOLA[0], SKOLA[2]], teamB: [SKOLA[1], SKOLA[3]] }), false))
+    const label = (id: string) => screen.getByTestId(`seat-${id}`).querySelector('.board-seat__label')!
+    /** Every Challenge on the board: the HUD's, the hand-result sheet's, or both. */
+    const challenges = () => screen.getAllByRole('button', { name: 'Challenge' })
+    const sheetChallenge = () => within(screen.getByTestId('hand-result')).getByRole('button', { name: 'Challenge' })
+
+    test('liftedBids rings those suit buttons only', async () => {
+        const user = userEvent.setup()
+        const moves = actions()
+        const { rerenderWith } = renderBoard({ state: bidding(), actions: moves, coach: { allowed: () => true, liftedBids: ['HERC', 'KARA', 'PIK', 'TREF'] } })
+        expect(suitButtons()).toHaveLength(4)
+        SUITS.forEach((name) => expect(card(name), name).toHaveAttribute('data-marked', 'true'))
+        expect(card('Pass')).not.toHaveAttribute('data-marked')
+        // the ring is all it adds: no hand card is marked, and a ringed suit still calls
+        expect(document.querySelectorAll('[data-marked]')).toHaveLength(4)
+        await user.click(card('Call Herc'))
+        expect(moves.bidTrump).toHaveBeenCalledWith('HERC')
+
+        // only those named
+        rerenderWith({ state: bidding(), coach: { allowed: () => true, liftedBids: ['HERC'] } })
+        expect(card('Call Herc')).toHaveAttribute('data-marked', 'true')
+        for (const name of SUITS.slice(1)) expect(card(name), name).not.toHaveAttribute('data-marked')
+        expect(card('Pass')).not.toHaveAttribute('data-marked')
+        cleanup()
+
+        // only while my bid panel shows: someone else's bid turn rings nothing
+        renderBoard({ state: othersBid(), coach: { allowed: () => true, liftedBids: ['HERC', 'KARA', 'PIK', 'TREF'] } })
+        expect(screen.queryByRole('group', { name: 'Your bid' })).toBeNull()
+        expect(document.querySelector('[data-marked]')).toBeNull()
+
+        // the marked ring's success green, drawn inside the notched button (its clip would cut a ring outside)
+        expect(css).toMatch(/\.board-bid__suit\[data-marked\] \{[^}]*box-shadow: inset 0 0 0 3px var\(--success\);/)
+    })
+
+    test('liftChallenge rings Challenge in the HUD and in the hand-result sheet', () => {
+        renderBoard({ state: challenging(), coach: { allowed: () => true, liftChallenge: true } })
+        expect(card('Challenge')).toHaveAttribute('data-marked', 'true')
+        expect(card('Challenge').closest('.board-challenge--hud')).not.toBeNull()
+        // the button only: not its info button
+        expect(document.querySelectorAll('[data-marked]')).toHaveLength(1)
+        cleanup()
+
+        renderBoard({ state: inTheWindow(), coach: { allowed: () => true, liftChallenge: true } })
+        expect(sheetChallenge()).toHaveAttribute('data-marked', 'true')
+        challenges().forEach((one) => expect(one).toHaveAttribute('data-marked', 'true'))
+        cleanup()
+
+        // without it, Challenge has no ring
+        renderBoard({ state: inTheWindow(), coach: { allowed: () => true } })
+        challenges().forEach((one) => expect(one).not.toHaveAttribute('data-marked'))
+
+        // the marked ring's success green, as the button's edge (drawn inside its notch, §3.4)
+        expect(css).toMatch(/\.board-challenge \.ui-btn\[data-marked\] \{[^}]*--btn-edge: inset 0 0 0 3px var\(--success\);/)
+    })
+
+    test('names replaces my plate\'s label', () => {
+        setLang('hr')
+        try {
+            renderBoard({ state: opener(), me: 'ti', coach: { allowed: () => true, names: { ti: 'Stipe' } } })
+            expect(label('ti')).toHaveTextContent(/^Stipe$/)
+            expect(within(screen.getByTestId('seat-ti')).queryByText('Ti')).toBeNull()
+            // the others keep their own
+            expect(label('ivo')).toHaveTextContent(/^ivo$/)
+            cleanup()
+
+            renderBoard({ state: opener(), me: 'ti', coach: { allowed: () => true } })
+            expect(label('ti')).toHaveTextContent(/^Ti$/)
+            expect(within(screen.getByTestId('seat-ti')).queryByText('Stipe')).toBeNull()
+        } finally {
+            setLang('en')
+        }
+    })
+
+    test('no coach: no rings, names as before (G6)', () => {
+        renderBoard({ state: bidding() })
+        expect(suitButtons()).toHaveLength(4)
+        expect(document.querySelector('[data-marked]')).toBeNull()
+        cleanup()
+
+        renderBoard({ state: challenging() })
+        expect(document.querySelector('[data-marked]')).toBeNull()
+        cleanup()
+
+        renderBoard({ state: inTheWindow() })
+        expect(sheetChallenge()).toBeInTheDocument()
+        expect(document.querySelector('[data-marked]')).toBeNull()
+        cleanup()
+
+        // hand 2's coach (marks only) rings no button either
+        renderBoard({ state: bidding(), coach: { allowed: () => true, marked: ['HERC-AS'] } })
+        suitButtons().forEach((one) => expect(one).not.toHaveAttribute('data-marked'))
+        expect(card('Pass')).not.toHaveAttribute('data-marked')
+        cleanup()
+
+        setLang('hr')
+        try {
+            renderBoard({ state: opener(), me: 'ti' })
+            expect(label('ti')).toHaveTextContent(/^Ti$/)
+            expect(label('mara')).toHaveTextContent(/^mara$/)
+        } finally {
+            setLang('en')
+        }
+    })
+})

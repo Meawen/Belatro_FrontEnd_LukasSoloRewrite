@@ -13,6 +13,8 @@ const SUIT_FILL: Record<Boja, string> = { HERC: 'bg-suit-herc', KARA: 'bg-suit-k
 export interface BidPanelProps {
     model: BoardModel;
     onBid: (call: Boja | 'PASS') => void;
+    /** Škola bele's coach (`liftedBids`): these suit buttons carry the marked ring (`data-marked`); Pass never does. */
+    ringed?: readonly Boja[];
 }
 
 /**
@@ -20,7 +22,7 @@ export interface BidPanelProps {
  * three passes on record the dealer can't pass (`dealer-must-call`). One bid in flight: the buttons
  * wait for the server's answer. Hovering a suit rings my cards of that suit (board.css, D-35).
  */
-export function BidPanel({ model, onBid }: BidPanelProps) {
+export function BidPanel({ model, onBid, ringed }: BidPanelProps) {
     const reduced = useReducedMotion();
     const t = useT();
     if (!model.canBid) return null;
@@ -43,6 +45,7 @@ export function BidPanel({ model, onBid }: BidPanelProps) {
                         key={boja}
                         type="button"
                         data-suit={boja}
+                        data-marked={ringed?.includes(boja) || undefined}
                         aria-label={t.board.bid.call(SUIT_LABEL[boja])}
                         disabled={!model.bidsEnabled}
                         className={`board-bid__suit press focus-inside ${SUIT_FILL[boja]}`}

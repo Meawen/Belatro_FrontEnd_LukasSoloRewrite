@@ -483,14 +483,14 @@ export function Board(props: BoardProps) {
                         <TrickRegion stage={current} model={model} targets={targets} reduced={reduced} />
                         <Hand cards={coachedHand} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} slide={slid}
                             onPress={onCard} />
-                        <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} />
+                        <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} names={coach?.names} />
                         {coach?.panel && (
                             <div className="board-region board-coach">
                                 <div data-testid="coach-panel" className="board-coach__panel" style={coachAt}>{coach.panel}</div>
                             </div>
                         )}
                         <YourTurn shown={shown.yourTurn} hand={hand} targets={targets} layout={layout} expiresAt={shown.turn?.expiresAt ?? null} skew={shown.skew} />
-                        <BidPanel model={model} onBid={onBid} />
+                        <BidPanel model={model} onBid={onBid} ringed={coach?.liftedBids} />
                         {model.belaPrompt && targets.cards[model.belaPrompt.id] && (
                             <BelaPrompt card={model.belaPrompt} target={targets.cards[model.belaPrompt.id]} onAnswer={onBela} onDismiss={closeBela} />
                         )}
@@ -505,7 +505,7 @@ export function Board(props: BoardProps) {
                         )}
                         <Hud model={shown} instant={instant} calledBy={called?.type === 'TrumpCalled' ? called.playerId : null} calls={current.calls}
                             onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null}
-                            resultOpen={resultOpen} onMenu={() => setPanel('menu')} onBlok={layout.blok ? null : () => open('blok')} />
+                            resultOpen={resultOpen} challengeRinged={coach?.liftChallenge} onMenu={() => setPanel('menu')} onBlok={layout.blok ? null : () => open('blok')} />
                         {error && <div className="board-error"><ErrorAlert message={error} /></div>}
                     </div>
                     {layout.blok && <BlokColumn model={shown} hands={shownHands} />}
@@ -514,7 +514,7 @@ export function Board(props: BoardProps) {
                 {/* both rise once the last trick has left the table (spec §5.3.4 HandCompleted, Ended); the hand result also
                     waits for a right challenge's banner (resultOpen) */}
                 <HandResult model={sheet ? sheet.model : model} open={resultOpen} hands={sheet ? sheet.hands : hands} delta={sheet ? sheet.delta : current.handDelta}
-                    onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null} />
+                    onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null} challengeRinged={coach?.liftChallenge} />
                 <EndSheet model={model} open={model.end !== null && current.held === null && !holding} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} />
                 <GameMenu model={model} open={panel === 'menu'} onClose={() => setPanel(null)} onBlok={layout.blok ? null : () => open('blok')} leave={coach?.leave} guest={guest} />
                 <Sheet open={panel === 'blok' && !layout.blok} onClose={() => setPanel(null)} title={t.board.blok.title} showClose data-testid="bela-blok">

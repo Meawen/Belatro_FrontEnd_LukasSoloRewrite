@@ -77,6 +77,11 @@ export interface SeatsProps {
     instant: boolean;
     /** Play is open: no wait for the declarations, or it is over (gameplay rules §4, §6). */
     playOpen: boolean;
+    /**
+     * Škola bele's coach (`names`): plate names by player id, over the plate's own ("You", or the id). Only the plate's
+     * label: "Your turn" on my upright plate still says itself, and the announcements keep the board's names.
+     */
+    names?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -102,7 +107,7 @@ export interface SeatsProps {
  * reaches the trick or my hand (board-fit spec §4). Everything stays inside `seat-{id}`. The declared cards are half a
  * trick card (Layout.declared), 45 % under the next, closer where their room is narrower than they need (declaredStep).
  */
-export function Seats({ model, targets, layout, instant, playOpen }: SeatsProps) {
+export function Seats({ model, targets, layout, instant, playOpen, names }: SeatsProps) {
     const t = useT();
     const chips = playOpen ? summaryChips(model.zvanja) : {};
     const showCards = playOpen && model.playing && model.lastTrick === null;
@@ -117,6 +122,7 @@ export function Seats({ model, targets, layout, instant, playOpen }: SeatsProps)
                 const turn = seat.current && model.turn?.playerId === seat.id ? model.turn : null;
                 const declared = showCards ? model.zvanja?.seats.find((one) => one.playerId === seat.id && one.declarations.length > 0)?.cards ?? [] : [];
                 const { under, aside, above, beside, cardsFrom, lift, ...spot } = seatSpot(seat, targets, layout);
+                const name = names?.[seat.id] ?? (seat.isMe ? t.common.you : seat.id);
                 const step = declaredStep(cardWidth, declared.length, aside?.room ?? above ?? spot.maxWidth);
                 const chipRow = (
                     <span className="board-seat__chips" style={beside === undefined ? undefined : ({ '--chips-from': `${beside.from}px`, maxWidth: beside.room } as CSSProperties)}>
@@ -144,7 +150,7 @@ export function Seats({ model, targets, layout, instant, playOpen }: SeatsProps)
                             {/* a bot: the lobby's robot beside its name, and "(bot)" in its name (casual bots spec §7) */}
                             {seat.bot && <PixelIcon name="robot" className="board-seat__bot" />}
                             {/* on upright phones my plate's name reads "Your turn" on my turn, in place of the label over my hand (owner 2026-11-03) */}
-                            <span data-testid={seat.isMe && turnHere ? 'your-turn' : undefined} className="board-seat__label" title={seat.isMe ? undefined : seat.bot ? `${seat.id} ${t.board.seat.bot}` : seat.id}>{seat.isMe ? (turnHere ? <TurnText expiresAt={model.turn?.expiresAt ?? null} skew={model.skew} /> : t.common.you) : seat.id}</span>
+                            <span data-testid={seat.isMe && turnHere ? 'your-turn' : undefined} className="board-seat__label" title={seat.isMe ? undefined : seat.bot ? `${name} ${t.board.seat.bot}` : name}>{seat.isMe && turnHere ? <TurnText expiresAt={model.turn?.expiresAt ?? null} skew={model.skew} /> : name}</span>
                             {seat.bot && <span className="sr-only"> {t.board.seat.bot}</span>}
                             {seat.dealer && (
                                 <span data-testid="dealer-chip" className="board-seat__dealer font-pix">
