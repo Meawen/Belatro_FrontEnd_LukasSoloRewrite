@@ -1096,7 +1096,7 @@
 .board-lesson__tail[data-side="top-right"] { top: -4px; right: 10px; }
 .board-lesson__tail[data-side="bottom-left"] { bottom: -4px; left: 10px; }
 /* the lesson strip (upright, a seat the lesson takes or whose bubble would meet another piece, the declaration moment):
-   up to two rows of 40 under the goal, the newest on top; where there is none, in the goal room under the goal line, or
+   under the goal, the newest on top, two at most and as many as fit; where there is none, in the goal room under the goal line, or
    in the goal's place while the goal fades out (Ruling R19). Each row: the name leads its line, two lines at most */
 .board-lesson__strip {
     position: absolute;
@@ -1104,13 +1104,22 @@
     flex-direction: column;
     gap: 2px;
 }
+/* a strip bubble grows to its text, two lines at most (lines are ≤ 60 characters; past two, the clamp's ellipsis is the
+   last resort), never shrunk by the strip: the strip shows as many as fit (CoachLayer). The body's own type is the
+   footnote's, so each line box is 18.2 tall (the inherited strut made two lines 50) */
 .board-lesson__strip .board-lesson__bubble {
-    max-height: 40px;
-    overflow: hidden;
+    flex-shrink: 0;
 }
 .board-lesson__strip .board-lesson__body {
-    display: block;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     padding: 1px 8px;
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
 }
 .board-lesson__strip .board-lesson__name {
     margin-right: 6px;

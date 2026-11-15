@@ -129,8 +129,8 @@ describe('the lesson layer: goal line, seat bubbles, deck and Exit (Škola bele 
         expect(rect(strip()!)).toEqual(px(rooms.strip!))
         expect(bubbles().map((one) => [one.dataset.seat, one.dataset.place])).toEqual([['dave', 'strip'], ['bob', 'strip']])
         bubbles().forEach((one) => expect(strip()!.contains(one)).toBe(true))
-        // in the strip the name leads its line, so a bubble is one 40-px row
-        expect(css).toMatch(/\.board-lesson__strip \.board-lesson__bubble \{[^}]*max-height: 40px;/)
+        // in the strip the name leads its line; a bubble grows to its text, two lines at most (Task 4b), never clipped
+        expect(css).not.toMatch(/\.board-lesson__strip \.board-lesson__bubble \{[^}]*(max-height|overflow)/)
     }))
 
     test('one bubble per seat, newest wins', () => {
@@ -355,17 +355,20 @@ describe('the lesson layer: goal line, seat bubbles, deck and Exit (Škola bele 
     })
 
     test('at the result the rooms keep off the docked sheet, measured once by a ResizeObserver and then kept', async () => {
-        const observed: { callback: ResizeObserverCallback; disconnected: boolean }[] = []
+        // every observer the layer makes (the goal's too, Task 4b); the sheet's is the one that observes the docked sheet
+        const all: { callback: ResizeObserverCallback; disconnected: boolean; targets: Element[] }[] = []
         vi.stubGlobal('ResizeObserver', class {
-            entry: { callback: ResizeObserverCallback; disconnected: boolean }
+            entry: { callback: ResizeObserverCallback; disconnected: boolean; targets: Element[] }
             constructor(callback: ResizeObserverCallback) {
-                this.entry = { callback, disconnected: false }
-                observed.push(this.entry)
+                this.entry = { callback, disconnected: false, targets: [] }
+                all.push(this.entry)
             }
-            observe() {}
+            observe(target: Element) { this.entry.targets.push(target) }
             unobserve() {}
             disconnect() { this.entry.disconnected = true }
         })
+        const observed = { forEach: (run: (one: (typeof all)[number]) => void) => sheetObservers().forEach(run), every: (test: (one: (typeof all)[number]) => boolean) => sheetObservers().every(test) }
+        const sheetObservers = () => all.filter((one) => one.targets.some((target) => target.classList.contains('board-dock')))
         let sheetHeight = 300
         const docked = (element: HTMLElement) => element.classList.contains('board-dock')
         vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheetHeight : 0 })
@@ -382,6 +385,7 @@ describe('the lesson layer: goal line, seat bubbles, deck and Exit (Škola bele 
             expect(rect(goal())).toEqual(px(goalBox(coachRooms(layout, 'result', sheet))))
             expect(rect(deckRoom())).toEqual(px(coachRooms(layout, 'result', sheet).deck))
             // read once: the observer is gone, and a sheet that grows later moves nothing
+            expect(sheetObservers()).toHaveLength(1)
             expect(observed.every((one) => one.disconnected)).toBe(true)
             sheetHeight = 400
             await act(async () => observed.forEach(({ callback }) => callback([], {} as ResizeObserver)))
@@ -580,11 +584,11 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
     }))
 
     test('fix round 2: a goal that outgrows its box is marked data-truncated; "Zašto?"\'s hit-area padding past it isn\'t', () => {
-        // the goal's box from 100 (its clientHeight below); each part's line where the test puts it
+        // the goal's box from 100 to 144 (its rect: Task 4b reads it to the fraction); each part's line where the test puts it
         let bottoms: Record<string, number> = {}
         const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
         vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-            if (this.classList.contains('board-lesson__goal')) return at(100, 100)
+            if (this.classList.contains('board-lesson__goal')) return at(100, 144)
             const part = ['board-goal__title', 'board-goal__sub', 'board-goal__why'].find((one) => this.classList.contains(one))
             return part && bottoms[part] !== undefined ? at(bottoms[part] - 18, bottoms[part]) : at(0, 0)
         })
@@ -785,4 +789,132 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(pb).toBeLessThanOrEqual(6)
         expect(pr).toBe(0)
     })
+})
+
+describe('Task 4b: the goal\'s mark follows the layout; a strip bubble grows to its text and never clips', () => {
+    const GOAL = (
+        <div className="board-goal">
+            <p className="board-goal__title">Mus! Moraš zvati adut.</p>
+            <p className="board-goal__more">
+                <span className="board-goal__sub">Imaš tri Herca.</span>
+                <button type="button" className="board-goal__why">Zašto?</button>
+            </p>
+        </div>
+    )
+    /** A stand-in for document.fonts: fires `loadingdone` when the test says the fonts have loaded. */
+    function fakeFonts() {
+        const fonts = Object.assign(new EventTarget(), { ready: new Promise<void>(() => {}) })
+        const before = Object.getOwnPropertyDescriptor(document, 'fonts')
+        Object.defineProperty(document, 'fonts', { value: fonts, configurable: true })
+        return {
+            loaded: () => act(async () => { fonts.dispatchEvent(new Event('loadingdone')) }),
+            restore: () => (before ? Object.defineProperty(document, 'fonts', before) : delete (document as { fonts?: unknown }).fonts),
+        }
+    }
+    /** The title's text and its box, in px: cut where the text is wider. */
+    let title = { text: 0, box: 0 }
+    beforeEach(() => {
+        title = { text: 0, box: 0 }
+        vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? title.text : 0 })
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? title.box : 0 })
+    })
+
+    test('the mark clears once the pixel face has loaded and nothing is cut, with no render to measure it; and is set when a title is cut', async () => {
+        const fonts = fakeFonts()
+        try {
+            // before the pixel face loads, the fallback face is wider: the title runs past its box
+            title = { text: 315, box: 237 }
+            renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL }) })
+            expect(goal()).toHaveAttribute('data-truncated', 'true')
+            // Jersey 10 is in: the title fits; the fonts' loadingdone measures it again, no new render
+            title = { text: 225, box: 237 }
+            await fonts.loaded()
+            expect(goal()).not.toHaveAttribute('data-truncated')
+            // a title the room cuts all the same is marked
+            title = { text: 263, box: 237 }
+            await fonts.loaded()
+            expect(goal()).toHaveAttribute('data-truncated', 'true')
+        } finally {
+            fonts.restore()
+        }
+    })
+
+    test('the mark follows the goal\'s box and content as they resize (a ResizeObserver on both)', async () => {
+        const observers: { callback: ResizeObserverCallback; targets: Element[] }[] = []
+        vi.stubGlobal('ResizeObserver', class {
+            entry: { callback: ResizeObserverCallback; targets: Element[] }
+            constructor(callback: ResizeObserverCallback) {
+                this.entry = { callback, targets: [] }
+                observers.push(this.entry)
+            }
+            observe(target: Element) { this.entry.targets.push(target) }
+            unobserve() {}
+            disconnect() {}
+        })
+        try {
+            title = { text: 225, box: 237 }
+            renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL }) })
+            expect(goal()).not.toHaveAttribute('data-truncated')
+            const mine = observers.find((one) => one.targets.includes(goal()))!
+            expect(mine.targets).toContain(goal().querySelector('.board-goal'))
+            title = { text: 263, box: 237 }
+            await act(async () => mine.callback([], {} as ResizeObserver))
+            expect(goal()).toHaveAttribute('data-truncated', 'true')
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    /** Each strip bubble's height as laid out, by its key's line. */
+    function bubbleHeights(heights: Record<string, number>) {
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+            const line = this.classList.contains('board-lesson__bubble') ? this.querySelector('.board-lesson__line')?.textContent ?? '' : ''
+            const height = heights[line] ?? 0
+            return { top: 0, bottom: height, left: 0, right: 100, width: 100, height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+        })
+    }
+    // a 60-character line: two lines in the strip
+    const LONG = 'Može, ali Ivo nosi štih. Daj mu 9, ne vrijedi ništa, zaista.'
+
+    test('at 375x812 a two-line bubble shows in full: its box grows to its text (two lines at most), never clipped', () => atDpr(3, () => {
+        expect(LONG).toHaveLength(60)
+        const rooms = roomsOf(UPRIGHT, 3, 'play')
+        expect(rooms.strip!.h).toBe(80)
+        // the strip's type: a line is the footnote's 18.2 (the inherited strut made two lines 50); two lines and the
+        // 1-px padding each side, 38.4
+        const body = css.slice(css.indexOf('.board-lesson__strip .board-lesson__body {'))
+        const rules = body.slice(0, body.indexOf('}'))
+        expect(rules).toMatch(/font-size: 0\.8125rem;/)
+        expect(rules).toMatch(/line-height: 1\.4;/)
+        expect(rules).toMatch(/-webkit-line-clamp: 2;/)
+        expect(rules).toMatch(/padding: 1px 8px;/)
+        expect(css).not.toMatch(/\.board-lesson__strip \.board-lesson__bubble \{[^}]*(max-height|overflow)/)
+        expect(css).toMatch(/\.board-lesson__strip \.board-lesson__bubble \{[^}]*flex-shrink: 0;/)
+        bubbleHeights({ [LONG]: 38.4 })
+        renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG)] }) })
+        expect(bubbleOf('alice')).toHaveLength(1)
+        expect(bubbleOf('alice')[0]).toHaveTextContent(LONG)
+        expect(bubbleOf('alice')[0]).toHaveAttribute('data-place', 'strip')
+    }))
+
+    test('two bubbles that don\'t both fit the strip show only the newest; the older one comes back when the newest goes', () => atDpr(3, () => {
+        // each 50 tall: 50 + 2 + 50 > 80
+        bubbleHeights({ [LONG]: 50, 'Dalje, i to je to.': 50 })
+        renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG), say('2', 'bob', 'Dalje, i to je to.')] }) })
+        expect(bubbles().map((one) => one.dataset.seat)).toEqual(['bob'])
+        // both fit when they're lower: 38.4 + 2 + 38.4 ≤ 80, newest on top
+        cleanup()
+        vi.restoreAllMocks()
+        bubbleHeights({ [LONG]: 38.4, 'Dalje, i to je to.': 38.4 })
+        const two = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG), say('2', 'bob', 'Dalje, i to je to.')] }) })
+        expect(bubbles().map((one) => one.dataset.seat)).toEqual(['bob', 'alice'])
+        two.unmount()
+        // back to the 50s: the newest leaves, and the older one shows alone
+        vi.restoreAllMocks()
+        bubbleHeights({ [LONG]: 50, 'Dalje, i to je to.': 50 })
+        const again = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG), say('2', 'bob', 'Dalje, i to je to.')] }) })
+        expect(bubbles().map((one) => one.dataset.seat)).toEqual(['bob'])
+        again.rerenderWith({ coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG)] }) })
+        expect(bubbles().map((one) => one.dataset.seat)).toEqual(['alice'])
+    }))
 })

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { fade, spring, stagger } from '../../motion/tokens';
 import { cardPoints } from '../info/rulesData';
@@ -16,11 +16,15 @@ import type { CardId } from './model/rules';
 import type { Boja, Rank } from '../../types/game';
 import { useT } from '../../i18n/t';
 
-/** A bubble is gone 6 s after it shows (spec §5.6), at most 220 wide; a strip row is 40 tall (coachRooms' ROW), two at most. */
+/**
+ * A bubble is gone 6 s after it shows (spec §5.6), at most 220 wide. coachRooms gives the strip rows of 40; a strip shows
+ * two bubbles at most (§5.6), as many as its height holds (Task 4b), 2 px apart.
+ */
 const LIFE_MS = 6000;
 const BUBBLE_W = 220;
 const ROW = 40;
 const ROWS = 2;
+const STRIP_GAP = 2;
 /**
  * A seat's bubble at its tallest, to keep it off the other lesson pieces (R19): its padding (3 + 4), the name's caption
  * line (16.2) and its line wrapped at its width, ≤ 60 characters of footnote (330 px: 320.2 measured in Chromium for the
@@ -99,7 +103,6 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const under = rooms.goal.h - goalH;
     if (!rooms.strip && goal && under >= ROW) strip = { ...rooms.goal, y: rooms.goal.y + goalH, h: under };
     const replaced = !rooms.strip && goal && under < ROW && stripped.length > 0;
-    const inTheStrip = stripped.slice(0, Math.min(ROWS, Math.max(1, Math.floor((strip.h + 1) / ROW))));
 
     return (
         <div ref={root} className="board-region board-coach board-lesson">
@@ -118,12 +121,9 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                     })}
                 </AnimatePresence>
                 <AnimatePresence>
-                    {inTheStrip.length > 0 && (
-                        <Strip key="strip" room={strip} fallback={rooms.strip === null} reduced={reduced}>
-                            {(leaving) => inTheStrip.map((bubble) => (
-                                <Bubble key={bubble.key} bubble={bubble} team={seatOf(bubble)?.team ?? null} place="strip" leaving={leaving} reduced={reduced} />
-                            ))}
-                        </Strip>
+                    {stripped.length > 0 && (
+                        <Strip key="strip" room={strip} fallback={rooms.strip === null} bubbles={stripped} teamOf={(bubble) => seatOf(bubble)?.team ?? null}
+                            reduced={reduced} />
                     )}
                 </AnimatePresence>
             </div>
@@ -163,17 +163,48 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
     const present = useIsPresent();
     const box = useRef<HTMLDivElement>(null);
     const [truncated, setTruncated] = useState(false);
-    // after every layout, not only when the goal, its density or its room changes: the pixel face loads late (font-display:
-    // swap) and widens the title. setTruncated bails out when nothing changed, so it never loops
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    useLayoutEffect(() => {
+    const tight = density === 'tight';
+    const tightNow = useRef(tight);
+    tightNow.current = tight;
+    // the mark follows the layout as it is now (setTruncated bails out when nothing changed, so it never loops)
+    const measure = useCallback(() => {
         const frame = box.current;
         if (!frame) return;
         const parts = [...frame.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub')];
         const cut = (part: HTMLElement) => part.scrollWidth > part.clientWidth + 0.5 || part.scrollHeight > part.clientHeight + 0.5;
-        const dropped = density === 'tight' && parts.some((part) => part.classList.contains('board-goal__sub'));
+        const dropped = tightNow.current && parts.some((part) => part.classList.contains('board-goal__sub'));
         setTruncated(dropped || parts.some(cut) || spills(frame));
+    }, []);
+    // after every render (the goal, its density, its room), the goal's own content observed for what comes after
+    const observer = useRef<ResizeObserver | null>(null);
+    useLayoutEffect(() => {
+        measure();
+        const content = box.current?.querySelector('.board-goal');
+        if (content) observer.current?.observe(content);
     });
+    // and after it: when the fonts finish loading (the pixel face swaps in late and changes the title's width, Task 4b),
+    // and when the goal's box or content resizes, with no render to measure it
+    useEffect(() => {
+        const frame = box.current;
+        const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+        let live = true;
+        fonts?.addEventListener?.('loadingdone', measure);
+        fonts?.ready?.then(() => {
+            if (live) measure();
+        });
+        if (frame && typeof ResizeObserver !== 'undefined') {
+            observer.current = new ResizeObserver(() => measure());
+            observer.current.observe(frame);
+            const content = frame.querySelector('.board-goal');
+            if (content) observer.current.observe(content);
+        }
+        return () => {
+            live = false;
+            fonts?.removeEventListener?.('loadingdone', measure);
+            observer.current?.disconnect();
+            observer.current = null;
+        };
+    }, [measure]);
     return (
         <m.div
             ref={box}
@@ -200,8 +231,8 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
  * over the felt (its scrollHeight would count that); a part that isn't shown counts not at all.
  */
 function spills(frame: HTMLElement): boolean {
-    const top = frame.getBoundingClientRect().top;
-    const bottom = top + frame.clientHeight;
+    // its box as laid out, to the fraction (clientHeight rounds)
+    const { top, bottom } = frame.getBoundingClientRect();
     return [...frame.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub, .board-goal__why')].some((part) => {
         const line = part.getBoundingClientRect();
         if (line.width === 0 && line.height === 0) return false;
@@ -244,20 +275,53 @@ function bubbleBox(seat: SeatModel, model: BoardModel, targets: Targets, layout:
 }
 
 /**
- * The lesson strip (§5.6, §7.3), or under the goal line in the goal room (`fallback`): it fades out with its last bubble.
- * Its bubbles come and go on their own; while it leaves, so do they (`leaving`).
+ * The lesson strip (§5.6, §7.3), or under the goal line in the goal room (`fallback`): the newest bubbles, newest on top,
+ * two at most and as many as its height holds as they are laid out (Task 4b). A bubble grows to its text, two lines at
+ * most; one that doesn't fit under a newer one leaves (it fades out of the flow) rather than being cut. It fades out
+ * with its last bubble; while it leaves, so do they.
  */
-function Strip({ room, fallback, reduced, children }: { room: Rect; fallback: boolean; reduced: boolean; children: (leaving: boolean) => ReactNode }) {
+function Strip({ room, fallback, bubbles, teamOf, reduced }: {
+    room: Rect;
+    fallback: boolean;
+    /** Newest first. */
+    bubbles: CoachBubble[];
+    teamOf: (bubble: CoachBubble) => SeatModel['team'];
+    reduced: boolean;
+}) {
     const present = useIsPresent();
+    const stack = useRef<HTMLDivElement>(null);
+    // how many fit, measured for these bubbles in this room; tried afresh when either changes
+    const sig = `${bubbles.map((bubble) => bubble.key).join()}|${room.w}x${room.h}`;
+    const [fit, setFit] = useState<{ sig: string; n: number } | null>(null);
+    const n = Math.min(ROWS, bubbles.length, fit?.sig === sig ? fit.n : ROWS);
+    useLayoutEffect(() => {
+        const shown = [...(stack.current?.children ?? [])].filter((one) => one.classList.contains('board-lesson__bubble') && !one.hasAttribute('data-leaving'));
+        let used = 0;
+        let k = 0;
+        for (const one of shown) {
+            const next = used + (k > 0 ? STRIP_GAP : 0) + one.getBoundingClientRect().height;
+            if (k > 0 && next > room.h + 0.5) break;
+            used = next;
+            k += 1;
+        }
+        if (k < shown.length) setFit({ sig, n: Math.max(1, k) });
+        // a bubble's text is its key's: these bubbles, this room and how many show decide it
+    }, [sig, n, room.h]);
     return (
         <m.div
+            ref={stack}
             className="board-lesson__strip"
             data-fallback={fallback || undefined}
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             exit={{ opacity: 0, transition: reduced ? fade : spring.quick }}
         >
-            {/* the strip's first bubbles fade in too: a new strip's AnimatePresence lets them run their entrance */}
-            <AnimatePresence>{children(!present)}</AnimatePresence>
+            {/* the strip's first bubbles fade in too (a new strip's AnimatePresence lets them run their entrance); one that
+                goes leaves the flow at once (popLayout), so it never pushes the others past the strip */}
+            <AnimatePresence mode="popLayout">
+                {bubbles.slice(0, n).map((bubble) => (
+                    <Bubble key={bubble.key} bubble={bubble} team={teamOf(bubble)} place="strip" leaving={!present} reduced={reduced} />
+                ))}
+            </AnimatePresence>
         </m.div>
     );
 }
@@ -289,7 +353,7 @@ function SeatBubble({ bubble, seat, spot, reduced }: { bubble: CoachBubble; seat
  * (spring.quick, scale 0.96 → 1 with opacity) and leaves the way it came, a pixel tail toward the seat; in the strip the
  * name leads the line and it cross-fades (opacity only). Under reduced motion it only fades.
  */
-function Bubble({ bubble, team, place, side, leaving = false, reduced }: {
+function Bubble({ bubble, team, place, side, leaving = false, reduced, ref }: {
     bubble: CoachBubble;
     team: SeatModel['team'];
     place: 'seat' | 'strip';
@@ -297,6 +361,8 @@ function Bubble({ bubble, team, place, side, leaving = false, reduced }: {
     /** Its strip is leaving: so is it. */
     leaving?: boolean;
     reduced: boolean;
+    /** AnimatePresence's popLayout measures a leaving bubble by it. */
+    ref?: Ref<HTMLDivElement>;
 }) {
     const present = useIsPresent() && !leaving;
     // at a seat it grows from there; in the strip (and in the goal's place, R19) it cross-fades
@@ -305,7 +371,9 @@ function Bubble({ bubble, team, place, side, leaving = false, reduced }: {
         : { initial: { opacity: 0, scale: 0.96 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.96 }, transition: spring.quick };
     return (
         <m.div
+            ref={ref}
             data-testid={present ? 'coach-bubble' : undefined}
+            data-leaving={present ? undefined : true}
             data-seat={bubble.seat}
             data-place={place}
             className="board-lesson__bubble"
