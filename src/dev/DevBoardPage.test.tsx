@@ -116,4 +116,44 @@ describe('/dev/board (spec §4.17)', () => {
         expect(screen.getByRole('group', { name: 'Your bid' })).toBeInTheDocument()
         expect(document.querySelectorAll('[data-testid="hand-card"][data-marked]')).toHaveLength(3)
     })
+
+    test('coach=lesson: a stand-in lesson layer, for fit-check: lifted cards, the longest goal, two bubbles, a 12-card deck and Exit, no panel (Škola bele redesign §5.4–§5.8)', () => {
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&coach=lesson')
+        expect(screen.queryByTestId('coach-panel')).not.toBeInTheDocument()
+        // every other card of my hand lifts; the rest dims
+        const cards = screen.getAllByTestId('hand-card')
+        expect(cards.filter((card) => card.hasAttribute('data-lifted'))).toHaveLength(4)
+        expect(cards.filter((card) => card.hasAttribute('data-dimmed'))).toHaveLength(cards.length - 4)
+        // the spec's §5.4 row 4 goal (its longest sub-line), as coach.ts says the page builds it
+        const goal = screen.getByTestId('coach-goal')
+        expect(within(goal).getByText('Ti otvaraš.')).toHaveClass('board-goal__title')
+        expect(within(goal).getByText('As Tref je pao. Što je sad najjače?')).toHaveClass('board-goal__sub')
+        expect(within(goal).getByRole('button', { name: 'Zašto?' })).toHaveClass('board-goal__why')
+        // carol's partner is alice and bob sits on her left (turn order alice, bob, carol, dave)
+        const bubbles = screen.getAllByTestId('coach-bubble')
+        expect(bubbles.map((bubble) => bubble.dataset.seat).sort()).toEqual(['alice', 'bob'])
+        expect(bubbles.every((bubble) => (bubble.querySelector('.board-lesson__line')?.textContent ?? '').length <= 60)).toBe(true)
+        expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-count', '12')
+        const exit = screen.getByTestId('coach-exit')
+        expect(within(exit).getByRole('button', { name: 'Izađi' })).toHaveAccessibleDescription('Natrag Doma')
+    })
+
+    test('coach=lesson: a press on a playable dimmed card is refused and slides back; a lifted one goes', async () => {
+        const user = userEvent.setup()
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&coach=lesson')
+        const playable = (mark: string) => screen.getAllByTestId('hand-card').find((card) => card.hasAttribute(mark) && !card.hasAttribute('disabled'))!
+        const dimmed = playable('data-dimmed')
+        await user.click(dimmed)
+        expect(dimmed).toHaveAttribute('data-slide', '1')
+        expect(document.querySelector('[data-pending]')).toBeNull()
+        const lifted = playable('data-lifted')
+        await user.click(lifted)
+        expect(lifted.querySelector('.board-card__pend')).toHaveAttribute('data-pending')
+    })
+
+    test('coach=lesson on my bid turn: the four suit buttons carry the ring, Pass doesn\'t', () => {
+        open('?seat=carol&at=bid:bob:PASS&controls=0&skip=1&coach=lesson')
+        const bid = screen.getByRole('group', { name: 'Your bid' })
+        expect([...bid.querySelectorAll('[data-marked]')].map((button) => button.getAttribute('data-suit')).sort()).toEqual(['HERC', 'KARA', 'PIK', 'TREF'])
+    })
 })

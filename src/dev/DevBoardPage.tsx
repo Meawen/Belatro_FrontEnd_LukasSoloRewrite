@@ -11,9 +11,11 @@ import { MotionProvider } from '../motion/MotionProvider';
 import { useTableEffects, writeTableEffects, type TableEffects } from '../settings/tableEffects';
 import { LAYOUTS, SEATS, devHands, devStream, devTable, frameOf, parseDevOptions, recordedStream, resolveAt, seatId, type DevLayout, type DevOptions } from './devTable';
 import { RECORDINGS } from './recordings';
-import { cardId } from '../components/board/model/rules';
+import { cardId, type CardId } from '../components/board/model/rules';
+import { seatsFromMe } from '../components/game/gameView';
 import type { BoardState } from '../components/board/model/accept';
 import type { Coach } from '../components/board/coach';
+import type { Boja } from '../types/game';
 import type { FanOut } from '../test/fixtures/views/table';
 import type { GameActions } from '../hooks/useGameViews';
 import type { MatchHands } from '../hooks/useMatchHands';
@@ -50,6 +52,47 @@ function demoCoach(state: BoardState, long: boolean): Coach {
                 <Button size="sm" variant="secondary" className="mt-2">Coach preview</Button>
             </>
         ),
+    };
+}
+
+const SUITS: Boja[] = ['HERC', 'KARA', 'PIK', 'TREF'];
+/** Three tricks' worth for the deck: a fixed 12, whatever the table has played. */
+const DECK: CardId[] = [
+    'TREF-AS', 'TREF-SEDMICA', 'TREF-OSMICA', 'TREF-KRALJ',
+    'KARA-AS', 'KARA-DESETKA', 'HERC-SEDMICA', 'KARA-SEDMICA',
+    'PIK-AS', 'PIK-KRALJ', 'PIK-OSMICA', 'PIK-DEVETKA',
+];
+
+/**
+ * coach=lesson: a stand-in for Škola bele's hand 1 lesson layer (redesign §5.4–§5.8), for fit-check and a look, built
+ * from the lesson's fields only (no panel). Every other card of my hand lifts and the rest dim (a press on a dimmed one is
+ * refused and slides back); the four suits carry the ring in my bid panel; the goal is §5.4 row 4's, the longest
+ * sub-line, built as coach.ts says the page builds it; my partner and my left-hand seat each say one line; the deck holds
+ * 12 cards; Exit sits beside it. The copy is hard-coded HR: the dev board isn't shipped.
+ */
+function lessonCoach(state: BoardState, me: string): Coach {
+    const lifted = (state.privateView?.hand ?? []).filter((_, i) => i % 2 === 0).map(cardId);
+    const [, , partner, left] = seatsFromMe(state.publicView.seatingOrder ?? [], me).map((seat) => seat.id);
+    return {
+        allowed: (move) => move.kind !== 'play' || lifted.includes(cardId(move.card)),
+        lifted,
+        slideBack: true,
+        liftedBids: SUITS,
+        goal: (
+            <div className="board-goal">
+                <p className="board-goal__title">Ti otvaraš.</p>
+                <p className="board-goal__more">
+                    <span className="board-goal__sub">As Tref je pao. Što je sad najjače?</span>
+                    <button type="button" className="board-goal__why">Zašto?</button>
+                </p>
+            </div>
+        ),
+        bubbles: [
+            { key: 'lesson-partner', seat: partner, name: partner, line: 'Može, ali 10 Tref je sad najjači Tref.' },
+            { key: 'lesson-left', seat: left, name: left, line: 'E, ne može! Imaš Tref.' },
+        ],
+        deck: { cards: DECK, trump: 'HERC' },
+        exit: { label: 'Izađi', line: 'Natrag Doma', onExit: () => {} },
     };
 }
 
@@ -153,6 +196,7 @@ export default function DevBoardPage() {
         : options.controls ? { width: windowSize.width, height: Math.max(0, windowSize.height - BAR) } : undefined;
     const label = run.table[run.fanOut]?.label ?? '';
     const recording = options.fixture ? RECORDINGS[options.fixture] : undefined;
+    const me = recording?.me ?? seatId(options);
 
     if (options.fixture && !recording) {
         return <p className="p-4 text-text-2">{`No recording named ${options.fixture} under src/test/fixtures/views/.`}</p>;
@@ -187,7 +231,7 @@ export default function DevBoardPage() {
                         <Board
                             key={`${options.seat}:${options.chaos}`}
                             state={state}
-                            me={recording?.me ?? seatId(options)}
+                            me={me}
                             actions={ACTIONS}
                             error={null}
                             isConnected
@@ -195,7 +239,8 @@ export default function DevBoardPage() {
                             rematch={REMATCH}
                             onLeave={() => {}}
                             viewport={viewport}
-                            coach={options.coach ? demoCoach(state, options.coach === 'long') : undefined}
+                            coach={options.coach === 'lesson' ? lessonCoach(state, me)
+                                : options.coach ? demoCoach(state, options.coach === 'long') : undefined}
                         />
                     </MotionProvider>
                 </div>

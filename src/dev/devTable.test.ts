@@ -21,6 +21,11 @@ describe('the dev board’s data (spec §4.17)', () => {
         expect(parseDevOptions('?seat=eve&layout=1x1&effects=sparkly')).toMatchObject({ seat: 'alice', layout: 'fit', effects: 'full' })
     })
 
+    test('coach=lesson parses', () => {
+        expect(parseDevOptions('?coach=lesson').coach).toBe('lesson')
+        expect(parseDevOptions('?coach=lessons').coach).toBeNull()
+    })
+
     test('bots=bob,dave: those seats carry the server’s bot flag in every frame, public and private; nothing else changes (casual bots spec §7)', () => {
         expect(parseDevOptions('?bots=bob,dave,eve').bots).toEqual(['bob', 'dave'])
         const options = { seed: 7, trump: 'HERC' as const, hands: 1, scores: null }
