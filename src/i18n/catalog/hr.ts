@@ -1159,6 +1159,9 @@ export const hr = {
             menuHome: 'Vraćaš se Doma. Školu bele možeš ponoviti kad god želiš.',
             menuStart: 'Vraćaš se na početnu stranicu. Školu bele možeš ponoviti kad god želiš.',
         },
+        deck: {
+            label: (n: number) => `Špil ${n} / 32`,
+        },
         end: {
             title: 'Prvo dijeljenje je gotovo',
             learned: 'Sad znaš zvati adut, odgovarati na boju, rezati adutom, zvati belu, zbrojiti bodove dijeljenja i prijaviti prekršaj.',

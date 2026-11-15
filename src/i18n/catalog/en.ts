@@ -1521,6 +1521,10 @@ export const en = {
             menuHome: 'You go back Home. You can replay Bela school any time.',
             menuStart: 'You go back to the start page. You can replay Bela school any time.',
         },
+        // the deck on the board (redesign §5.8): its counter, the cards of the tricks so far
+        deck: {
+            label: (n: number) => `Deck ${n} / 32`,
+        },
         // the end of hand 1 (S14 completes it): what was learned, what comes next, and the ways on
         end: {
             title: 'Hand 1 done',

@@ -941,3 +941,156 @@
     box-shadow: inset 0 -3px 0 var(--accent-ledge);
     pointer-events: auto;
 }
+/* Škola bele's lesson layer (redesign §5.6–§5.8, §7.3, CoachLayer.tsx): the goal line, the seat bubbles and the deck
+   with Exit, in coachRooms' rooms (inline), with the panel's layer. The region takes no taps: a tap on the goal, a
+   bubble or the deck is a tap on the felt (it skips a hold); only the goal's controls and Exit take taps. */
+.board-lesson__goal {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2px;
+    color: var(--text);
+    text-align: center;
+    text-wrap: balance;
+    /* the goal line is on the felt: a 2-px ink shadow for contrast (§5.7, §6) */
+    text-shadow: 0 2px 0 var(--ink);
+}
+/* upright it sits right on the lesson strip under it */
+.board-lesson__goal[data-strip] {
+    justify-content: flex-end;
+}
+.board-lesson__goal :is(button, a[href]) {
+    pointer-events: auto;
+}
+/* a seat's bubble at its bubble spot (seatSpot's bubbleSpot, inline: left, top, the right seat's translate, max-width) */
+.board-lesson__spot {
+    position: absolute;
+    display: flex;
+}
+.board-lesson__bubble {
+    position: relative;
+    min-width: 0;
+}
+.board-lesson__body {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 8px 4px;
+    background: var(--material-ink);
+    color: var(--text);
+    clip-path: var(--notch);
+}
+/* the pixel tail toward the seat: a 6 × 4 block of the bubble's ink at the corner its seat is at */
+.board-lesson__tail {
+    position: absolute;
+    width: 6px;
+    height: 4px;
+    background: var(--material-ink);
+}
+.board-lesson__tail[data-side="top-left"] { top: -4px; left: 10px; }
+.board-lesson__tail[data-side="top-right"] { top: -4px; right: 10px; }
+.board-lesson__tail[data-side="bottom-left"] { bottom: -4px; left: 10px; }
+/* the lesson strip (upright, a seat the lesson takes, the declaration moment): up to two rows of 40 under the goal, the
+   newest on top; where there is none, at the bottom of the goal room, under the goal line. Each row: the name leads its
+   line, two lines at most */
+.board-lesson__strip {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.board-lesson__strip[data-fallback] {
+    justify-content: flex-end;
+}
+.board-lesson__strip .board-lesson__bubble {
+    max-height: 40px;
+    overflow: hidden;
+}
+.board-lesson__strip .board-lesson__body {
+    display: block;
+    padding: 1px 8px;
+}
+.board-lesson__strip .board-lesson__name {
+    margin-right: 6px;
+}
+/* the deck room (≥ 110 × 72): the compact grid (86 × 54) with its counter under it, and Exit at the bottom right */
+.board-lesson__deck {
+    position: absolute;
+}
+.board-lesson__deck-panel {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.board-lesson__count {
+    font-family: var(--font-pix);
+    font-size: 1rem;
+    line-height: 16px;
+    color: var(--text);
+    text-shadow: 0 2px 0 var(--ink);
+    white-space: nowrap;
+}
+/* a card's miniature on its way to its slot (9 × 12, on its slot's place; Motion moves it by transform) and its points */
+.board-lesson__mini {
+    position: absolute;
+    z-index: 1;
+    width: 9px;
+    height: 12px;
+    box-shadow: inset 0 0 0 1px var(--ink);
+}
+.board-lesson__points {
+    position: absolute;
+    left: 11px;
+    top: -4px;
+    padding: 0 3px;
+    background: var(--material-ink);
+    color: var(--accent);
+    font-family: var(--font-pix);
+    font-size: 1rem;
+    line-height: 16px;
+    white-space: nowrap;
+}
+.board-lesson__exit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+}
+/* quiet: an ink chip in the counter's row, 18 tall; its hit area reaches 6 px further down, into the room's clearance */
+.board-lesson__exit-button {
+    position: relative;
+    display: block;
+    height: 18px;
+    padding: 0 4px;
+    border: 0;
+    background: var(--material-ink);
+    color: var(--text-2);
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+}
+.board-lesson__exit-button::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 -6px;
+}
+@media (hover: hover) {
+    .board-lesson__exit-button:hover {
+        color: var(--text);
+    }
+}
+/* off a phone the line under Exit says where it goes (Ruling 69): under the deck room, right-aligned, its width at most */
+.board-lesson__exit-line {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    width: max-content;
+    padding: 0 4px;
+    background: var(--material-ink);
+    color: var(--text-2);
+    text-align: right;
+}

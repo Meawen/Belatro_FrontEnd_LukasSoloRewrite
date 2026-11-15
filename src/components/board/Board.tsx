@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode, type SetStateAction } from 'react';
 import { AnimatePresence, LazyMotion, domMax } from 'motion/react';
 import { hold } from '../../motion/tokens';
 import { useReducedMotion } from '../../motion/useReducedMotion';
@@ -32,7 +32,8 @@ import {
     answerBela, challengePending, pendingUntil, pressBid, pressCard, pressChallenge, unlock, waitingForDeclarations, type ChallengeSent, type InputResult,
     type Move,
 } from './model/input';
-import { coachMove, type Coach, type CoachMove } from './coach';
+import { coachMove, lessonLayer, type Coach, type CoachMove } from './coach';
+import { CoachLayer } from './CoachLayer';
 import { coachSpot, type CoachAt } from './coachSpot';
 import { dropLeaving, emptyStage, landTrick, settleStage, shownPiles, stepStage, sweepHeld, tableTrick, withInput, type Stage } from './stage';
 import { useBoardViewport } from './useBoardViewport';
@@ -392,7 +393,10 @@ export function Board(props: BoardProps) {
     // Škola bele's panel where board-fit's layout leaves room for a lesson (coachSpot): it moves only when the window does,
     // when my bid panel comes and goes (BidPanel: model.canBid), and when play opens; worked out only with a panel to place
     const where: CoachAt = model.phase === 'BIDDING' ? (model.canBid ? 'myBid' : 'bidding') : 'play';
-    const placed = Boolean(coach?.panel);
+    // Škola bele hand 1's lesson layer (redesign §7.3) replaces the panel: a goal, bubbles or the deck; hand 2 passes a panel only
+    const lesson = lessonLayer(coach);
+    const layered = lesson || coach?.exit !== undefined;
+    const placed = Boolean(coach?.panel) && !lesson;
     const coachAt = useMemo(() => {
         if (!placed) return undefined;
         const { left, top, width, maxHeight } = coachSpot(layout, where);
@@ -429,6 +433,8 @@ export function Board(props: BoardProps) {
     const belot = model.zvanja?.belot != null;
     const holdEnds = belot && moment && !moment.snapshot && !moment.skipped ? moment.since + BELOT_HOLD_MS : null;
     const holding = holdEnds !== null && now < holdEnds;
+    // the declaration moment shows its seat bubbles: the coach's go to the lesson strip meanwhile (redesign §7.3)
+    const momentUp = moment !== null && !moment.skipped && (waiting || holding);
     // no frame comes when play opens or the hold ends: wake then (as the 2-s lift does)
     const [wakes, wake] = useReducer((n: number) => n + 1, 0);
     const wakeAt = waiting ? model.playOpensAt! - model.skew : holding ? holdEnds : null;
@@ -463,6 +469,31 @@ export function Board(props: BoardProps) {
     // the sheet keeps its rule: held during play until the banner is done (resultOpen); frozen in the window
     const sheet = frozen?.model.handComplete ? frozen : null;
 
+    // the felt (Škola bele redesign §5.5): a tap on it, not on a control, or Enter/Space with focus on the board itself,
+    // skips the lesson's hold. Only with the coach's onFelt; a tap in a sheet (a portal) is no tap on the felt
+    const feltTap = (event: MouseEvent<HTMLElement>) => {
+        const target = event.target as Element;
+        if (!event.currentTarget.contains(target) || target.closest('button, a[href], input, select, textarea, [role="button"]')) return;
+        coach?.onFelt?.();
+    };
+    const feltKey = (event: KeyboardEvent<HTMLElement>) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        coach?.onFelt?.();
+    };
+    // the coach hears when the menu, Bela Blok or the peek opens and closes (the lesson's holds pause): changes only
+    const paused = panel !== null;
+    const onPause = useRef(coach?.onPause);
+    onPause.current = coach?.onPause;
+    const pauseSaid = useRef(false);
+    useEffect(() => {
+        if (paused === pauseSaid.current) return;
+        pauseSaid.current = paused;
+        onPause.current?.(paused);
+    }, [paused]);
+    // a phone (LearnPage's onPhone): upright, or sideways narrower than a desktop; Exit's line is then for screen readers
+    const phone = layout.kind === 'portrait' || (layout.kind === 'landscape' && layout.viewport.width < 1024);
+
     return (
         <LazyMotion features={domMax}>
             <section
@@ -474,6 +505,8 @@ export function Board(props: BoardProps) {
                 data-phase={model.phase}
                 data-waiting={waiting || undefined}
                 style={viewport ? { width: viewport.width, height: viewport.height } : undefined}
+                onClick={coach?.onFelt ? feltTap : undefined}
+                onKeyDown={coach?.onFelt ? feltKey : undefined}
             >
                 <Arena season={model.season} burst={current.calls} instant={instant} calm={model.finished} />
                 <div className="board-stage" style={{ left: box.insets.left, top: box.insets.top, width: box.viewport.width, height: box.viewport.height }}>
@@ -484,9 +517,13 @@ export function Board(props: BoardProps) {
                         <Hand cards={coachedHand} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} slide={slid}
                             onPress={onCard} />
                         <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} names={coach?.names} />
-                        {coach?.panel && (
+                        {coach && layered && (
+                            <CoachLayer coach={coach} model={shown} targets={targets} layout={layout} where={where} docked={resultOpen}
+                                moment={momentUp} phone={phone} reduced={reduced} />
+                        )}
+                        {placed && (
                             <div className="board-region board-coach">
-                                <div data-testid="coach-panel" className="board-coach__panel" style={coachAt}>{coach.panel}</div>
+                                <div data-testid="coach-panel" className="board-coach__panel" style={coachAt}>{coach?.panel}</div>
                             </div>
                         )}
                         <YourTurn shown={shown.yourTurn} hand={hand} targets={targets} layout={layout} expiresAt={shown.turn?.expiresAt ?? null} skew={shown.skew} />

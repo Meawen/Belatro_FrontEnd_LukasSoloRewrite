@@ -10,6 +10,16 @@ export type CoachMove =
     | { kind: 'pass' }
     | { kind: 'challenge' };
 
+/**
+ * A seat's bubble (Škola bele redesign §5.6): `seat` is the speaker's player id, `name` the caption over its one `line`.
+ * `key` is the bubble: a new key is a new bubble (said again). It shows `delay` ms after it first arrives (a beat's
+ * exchange, one line after another), for 6 s at most.
+ */
+export interface CoachBubble { key: string; seat: string; name: string; line: string; delay?: number }
+
+/** The deck (Škola bele redesign §5.8): the cards of the tricks completed so far, and this hand's trump for their points. */
+export interface CoachDeck { cards: CardId[]; trump: Boja | null }
+
 /** Škola bele's hold on the board (open beta §7.2 hand 1 on rails, §7.3 hand 2's hints). Without one, a real game. */
 export interface Coach {
     /** May this move go? Pure: the board may ask more than once per press (a bela card asks for both answers). */
@@ -34,7 +44,22 @@ export interface Coach {
     liftChallenge?: boolean;
     /** Plate names by player id, over the board's own (the opener's "Stipe" on my seat). */
     names?: Record<string, string>;
+    /** At the learner's move: the goal line (the page builds it, "Zašto?" included). */
+    goal?: ReactNode;
+    /** Seat bubbles, newest last; one per seat is shown (a newer one replaces an older one). */
+    bubbles?: CoachBubble[];
+    deck?: CoachDeck;
+    /** Exit on the board, beside the deck (Ruling 69): its line shows off a phone. */
+    exit?: { label: string; line: string; onExit: () => void };
+    /** A tap on the felt, or Enter/Space with focus on the board region itself. */
+    onFelt?: () => void;
+    /** The board's menu, Bela Blok or peek opened (true) or closed (false). */
+    onPause?: (paused: boolean) => void;
 }
+
+/** The lesson layer replaces the panel (Škola bele redesign §7.1): with a goal, bubbles or the deck, no panel shows. */
+export const lessonLayer = (coach: Coach | undefined): boolean =>
+    coach !== undefined && (coach.goal != null || coach.bubbles !== undefined || coach.deck !== undefined);
 
 /** The board's move (input.ts) as the coach sees it. */
 export function coachMove(move: Move): CoachMove {
