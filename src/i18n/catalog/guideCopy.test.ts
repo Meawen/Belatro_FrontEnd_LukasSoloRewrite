@@ -166,5 +166,13 @@ describe("Škola bele's lesson copy (redesign spec §5.4, §5.5, §5.10, §5.11)
             expect(c.guide.why.text.challenge).toContain('Kralj')
             expect(c.guide.why.text.challenge).toContain('232')
         }
+        // the challenge exists because a real game records an illegal card instead of blocking it (hand 1 refuses only
+        // the learner's own); and 232 is this hand's worth, not every hand's (R30)
+        expect(hr.guide.why.text.challenge).toMatch(/^Igra ne sprječava nedopuštene karte, nego ih bilježi: /)
+        expect(en.guide.why.text.challenge).toMatch(/^The game doesn't block illegal cards, it records them: /)
+        expect(hr.guide.why.text.challenge).toContain('i morao odgovoriti na boju')
+        expect(en.guide.why.text.challenge).toContain('had to follow suit')
+        expect(hr.guide.why.text.challenge).toContain('sva 232 boda ovog dijeljenja')
+        expect(en.guide.why.text.challenge).toContain('all 232 points of this hand')
     })
 })

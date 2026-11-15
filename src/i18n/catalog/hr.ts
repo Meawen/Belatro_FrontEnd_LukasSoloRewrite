@@ -1218,7 +1218,7 @@ export const hr = {
                 followTrump: 'Kad netko otvori adutom, moraš odgovoriti adutom, i to jačim ako možeš. Jedini Herc ti je Baba, pa ide ona.',
                 followPik: 'Na otvorenu boju moraš odgovoriti kad god je imaš, pa i kad ne možeš nadjačati. Ana je otvorila Asom Pik, a jedini Pik ti je 7.',
                 lastTrick: 'Zadnji štih vrijedi 10 bodova više: karte jednog dijeljenja vrijede 152 boda, a sa zadnjim štihom 162. Nemaš ni Pik ni adut, pa smiješ baciti bilo koju kartu.',
-                challenge: 'Ivo je u trećem štihu rezao, a poslije je otvorio Kraljem Tref: imao je Tref, pa je to bio prekršaj. Ekipa koja zove adut mora imati više bodova od druge, inače pada, a druga ekipa nosi sva 232 boda dijeljenja. Prekršaj se prijavljuje tijekom dijeljenja ili u 10 sekundi nakon njega: točna prijava donosi tvojoj ekipi cijelo dijeljenje, a netočna ti troši jedinu prijavu u partiji.',
+                challenge: 'Igra ne sprječava nedopuštene karte, nego ih bilježi: Ivo je u trećem štihu rezao, iako je imao Tref i morao odgovoriti na boju (poslije je otvorio Kraljem Tref), pa je to bio prekršaj. Ekipa koja zove adut mora imati više bodova od druge, inače pada, a druga ekipa nosi sva 232 boda ovog dijeljenja. Prekršaj se prijavljuje tijekom dijeljenja ili u 10 sekundi nakon njega: točna prijava donosi tvojoj ekipi cijelo dijeljenje, a netočna ti troši jedinu prijavu u partiji.',
             },
         },
         exit: {

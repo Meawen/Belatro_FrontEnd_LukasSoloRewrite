@@ -1599,7 +1599,7 @@ export const en = {
                 followTrump: "When trump is led, you must follow with trump, higher if you can. Your only Herc is the Baba, so that's the one.",
                 followPik: "You must follow the suit that was led whenever you hold it, even if you can't beat it. Ana led As Pik, and your only Pik is the 7.",
                 lastTrick: "The last trick is worth 10 extra points: a hand's cards are worth 152, and 162 with the last trick. You have no Pik and no trump, so any card may go.",
-                challenge: 'In the third trick Ivo trumped, then later led Kralj Tref: he held Tref, so that was a foul. The team that calls trump must score more than the other, or it falls and the other team takes all 232 points of the hand. You challenge during the hand or in the 10 seconds after it: a right challenge wins your team the whole hand, and one that finds no foul uses up your only challenge of the game.',
+                challenge: "The game doesn't block illegal cards, it records them: in the third trick Ivo trumped, though he held Tref and had to follow suit (he later led Kralj Tref), so that was a foul. The team that calls trump must score more than the other, or it falls and the other team takes all 232 points of this hand. You challenge during the hand or in the 10 seconds after it: a right challenge wins your team the whole hand, and one that finds no foul uses up your only challenge of the game.",
             },
         },
         // the way out: the button, where it goes (a member: Home; a guest or a visitor: the landing page), and the
