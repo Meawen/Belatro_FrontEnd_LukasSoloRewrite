@@ -149,7 +149,8 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
  * The goal line in its room (§5.7), at its density (R18, R21): on the strip upright, at the room's top elsewhere, as
  * tall as its density takes there (a bubble may come under it). While a bubble shows in its place (R19, `replaced`) it
  * fades out and is out of reach, and fades back when the bubble goes. Where its title or sub-line is cut (an ellipsis,
- * the last resort) or `tight` leaves the sub-line out, it says so: `data-truncated`, for fit-check.
+ * the last resort), `tight` leaves the sub-line out, or it outgrows its box (spills), it says so: `data-truncated`, for
+ * fit-check.
  */
 function Goal({ room, density, onStrip, replaced, reduced, children }: {
     room: Rect;
@@ -166,10 +167,12 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
     // swap) and widens the title. setTruncated bails out when nothing changed, so it never loops
     // eslint-disable-next-line react-hooks/exhaustive-deps
     useLayoutEffect(() => {
-        const parts = [...(box.current?.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub') ?? [])];
+        const frame = box.current;
+        if (!frame) return;
+        const parts = [...frame.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub')];
         const cut = (part: HTMLElement) => part.scrollWidth > part.clientWidth + 0.5 || part.scrollHeight > part.clientHeight + 0.5;
         const dropped = density === 'tight' && parts.some((part) => part.classList.contains('board-goal__sub'));
-        setTruncated(dropped || parts.some(cut));
+        setTruncated(dropped || parts.some(cut) || spills(frame));
     });
     return (
         <m.div
@@ -189,6 +192,24 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
             {children}
         </m.div>
     );
+}
+
+/**
+ * Whether the goal outgrows its box (fix round 2): a line of it, the title's, the sub-line's or "Zašto?"'s, above its
+ * top or past its bottom. "Zašto?" counts by its text, not its 44-px hit area's padding, which may reach out of the box
+ * over the felt (its scrollHeight would count that); a part that isn't shown counts not at all.
+ */
+function spills(frame: HTMLElement): boolean {
+    const top = frame.getBoundingClientRect().top;
+    const bottom = top + frame.clientHeight;
+    return [...frame.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub, .board-goal__why')].some((part) => {
+        const line = part.getBoundingClientRect();
+        if (line.width === 0 && line.height === 0) return false;
+        const style = part.classList.contains('board-goal__why') ? getComputedStyle(part) : null;
+        const y0 = line.top + (style ? Number.parseFloat(style.paddingTop) || 0 : 0);
+        const y1 = line.bottom - (style ? Number.parseFloat(style.paddingBottom) || 0 : 0);
+        return y0 < top - 0.5 || y1 > bottom + 0.5;
+    });
 }
 
 /**

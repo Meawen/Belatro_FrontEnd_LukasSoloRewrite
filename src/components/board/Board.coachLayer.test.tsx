@@ -493,13 +493,9 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect([value(compactSub, 'white-space'), value(compactSub, '-webkit-line-clamp'), value(compactSub, 'line-clamp')]).toEqual(['normal', '2', '2'])
         expect(1.05 * 20 + 2 + 2 * 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.compact)
         // short (R21): "Zašto?" on the title's row, the sub-line on a row of its own, the full width: 21 + 2 + 18.2 ≤ 44
-        const row = rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal')
-        expect([value(row, 'flex-direction'), value(row, 'flex-wrap')]).toEqual(['row', 'wrap'])
-        expect(value(rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__more'), 'display')).toBe('contents')
-        expect(value(rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__title'), 'order')).toBe('1')
-        expect(value(rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__why'), 'order')).toBe('2')
+        // (the rows themselves: the next test)
         const shortSub = rule('.board-lesson__goal[data-density="short"] .board-goal__sub')
-        expect([value(shortSub, 'order'), value(shortSub, 'flex-basis'), value(shortSub, 'white-space'), value(shortSub, 'text-overflow')]).toEqual(['3', '100%', 'nowrap', 'ellipsis'])
+        expect([value(shortSub, 'white-space'), value(shortSub, 'text-overflow')]).toEqual(['nowrap', 'ellipsis'])
         expect(1.05 * 20 + 2 + 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.short)
         // tight: the title with "Zašto?" after it, no sub-line
         expect(value(rule('.board-lesson__goal[data-density="tight"] .board-goal__sub'), 'display')).toBe('none')
@@ -540,6 +536,78 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(204.9).toBeLessThanOrEqual(roomsOf({ width: 375, height: 553 }, 3, 'play').goal.w)
         expect(goal()).not.toHaveAttribute('data-truncated')
     }))
+
+    test('fix round 2: in short and tight the title row never wraps; at 360x640\'s 218-px room the HR mustTrump title gives way, the goal keeps to 44 px, and it is marked data-truncated', () => atDpr(2, () => {
+        // two rows, fixed: the title and "Zašto?" in row 1 (columns 2 and 3 of four, the outer two centring them), the
+        // sub-line in row 2 across all four. A grid row can't wrap, and the title's column can shrink to 0
+        const goalRule = rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal')
+        expect([value(goalRule, 'display'), value(goalRule, 'grid-template-columns'), value(goalRule, 'width')]).toEqual(['grid', '1fr minmax(0, max-content) max-content 1fr', '100%'])
+        expect(value(goalRule, 'flex-wrap')).toBeUndefined()
+        expect(css).not.toMatch(/data-density="short"\][^{]*\{[^}]*flex-wrap/)
+        const title = rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__title')
+        expect([value(title, 'grid-row'), value(title, 'grid-column'), value(title, 'min-width')]).toEqual(['1', '2', '0'])
+        const why = rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__why')
+        expect([value(why, 'grid-row'), value(why, 'grid-column')]).toEqual(['1', '3'])
+        const sub = rule('.board-lesson__goal[data-density="short"] .board-goal__sub')
+        // across every column, adding nothing to their widths: the full width, and the title's column stays the title's
+        expect([value(sub, 'grid-row'), value(sub, 'grid-column'), value(sub, 'contain')]).toEqual(['2', '1 / -1', 'inline-size'])
+
+        const size = { width: 360, height: 640 }
+        const rooms = roomsOf(size, 2, 'play')
+        expect([+rooms.goal.w.toFixed(1), goalDensity(rooms.goal.h)]).toEqual([218, 'short'])
+        // measured in Chromium with board.css: the title at 1.25rem is 188 px, "Zašto?" 43.4, 6 apart: 237.4 > 218, so
+        // the title gives way (its column 169 wide, cut by its ellipsis); the goal is two rows, 21 + 2 + 18.2 = 41.2 tall
+        expect(188 + 6 + 43.4).toBeGreaterThan(rooms.goal.w)
+        expect(1.05 * 20 + 2 + 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.short)
+        vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? 188 : 0 })
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? 169 : 0 })
+        const mustTrump = (
+            <div className="board-goal">
+                <p className="board-goal__title">Nemaš Karo? Reži adutom.</p>
+                <p className="board-goal__more">
+                    <span className="board-goal__sub">Čuvaj belu.</span>
+                    <button type="button" className="board-goal__why">Zašto?</button>
+                </p>
+            </div>
+        )
+        renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: mustTrump }) })
+        expect(goal()).toHaveAttribute('data-density', 'short')
+        // upright: the goal's box is its room (44.1), on the strip under it; the goal's 41.2 within it
+        expect(rooms.strip).not.toBeNull()
+        expect(rect(goal())).toEqual(px(goalBox(rooms)))
+        expect(rooms.goal.h).toBeGreaterThanOrEqual(1.05 * 20 + 2 + 1.4 * 13)
+        expect(goal()).toHaveAttribute('data-truncated', 'true')
+    }))
+
+    test('fix round 2: a goal that outgrows its box is marked data-truncated; "Zašto?"\'s hit-area padding past it isn\'t', () => {
+        // the goal's box from 100 (its clientHeight below); each part's line where the test puts it
+        let bottoms: Record<string, number> = {}
+        const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+            if (this.classList.contains('board-lesson__goal')) return at(100, 100)
+            const part = ['board-goal__title', 'board-goal__sub', 'board-goal__why'].find((one) => this.classList.contains(one))
+            return part && bottoms[part] !== undefined ? at(bottoms[part] - 18, bottoms[part]) : at(0, 0)
+        })
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-lesson__goal') ? 44 : 0 })
+        // "Zašto?" with its hit area's padding (board.css; jsdom reads it inline here)
+        const spilling = (
+            <div className="board-goal">
+                <p className="board-goal__title">Ti otvaraš.</p>
+                <p className="board-goal__more">
+                    <span className="board-goal__sub">As Tref je pao. Što je sad najjače?</span>
+                    <button type="button" className="board-goal__why" style={{ padding: '13px 6px' }}>Zašto?</button>
+                </p>
+            </div>
+        )
+        // within its 44: the title to 121, the sub-line to 141.2, "Zašto?"'s text to 141.2 though its padding reaches 154.2
+        bottoms = { 'board-goal__title': 121, 'board-goal__sub': 141.2, 'board-goal__why': 154.2 }
+        const { rerenderWith } = renderBoard({ state: playing(), viewport: { width: 360, height: 640 }, coach: lesson({ goal: spilling }) })
+        expect(goal()).not.toHaveAttribute('data-truncated')
+        // the sub-line pushed to a third row: 161.4, past the box's 144
+        bottoms = { ...bottoms, 'board-goal__sub': 161.4 }
+        rerenderWith({ coach: lesson({ goal: spilling }) })
+        expect(goal()).toHaveAttribute('data-truncated', 'true')
+    })
 
     test('R21: a hint the room cuts all the same (an ellipsis, the last resort) marks the goal data-truncated', () => {
         const cut = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__sub') ? 300 : 0 })

@@ -74,13 +74,14 @@ export interface Coach {
  *   that: 120 at most (two title lines, two sub-lines and "Zašto?" at the narrowest rooms);
  * - `compact` (60 to 120): the title at 1.25rem on one line, then the sub-line wrapping to two footnote lines at most
  *   with "Zašto?" after it, on its last line: 60 at most (21 + 2 + 2 × 18.2);
- * - `short` (44 to 60): the title at 1.25rem with "Zašto?" after it on its row, then the sub-line alone on one footnote
- *   line, the full width: 44 at most (21 + 2 + 18.2);
- * - `tight` (under 44, the R14 tier; coachRooms gives none today): the title at 1.25rem with "Zašto?" after it, no
- *   sub-line.
+ * - `short` (44 to 60): the title at 1.25rem with "Zašto?" after it on one row that never wraps (where the two don't
+ *   fit, the title gives way: its ellipsis), then the sub-line alone on one footnote line, the full width: 44 at most
+ *   (21 + 2 + 18.2);
+ * - `tight` (under 44, the R14 tier; coachRooms gives none today): the title at 1.25rem with "Zašto?" after it on that
+ *   row, no sub-line.
  * The sub-line stays at the footnote size; an ellipsis cuts it (or the title) only where nothing else lets it fit, and
- * the board then marks the goal's container `data-truncated` (as it does in `tight` with a sub-line), so fit-check can
- * flag the size; the live region and the "Zašto?" sheet still say it whole. The sub-line is optional. "Zašto?" keeps a
+ * the board then marks the goal's container `data-truncated` (as it does in `tight` with a sub-line, and wherever the
+ * goal outgrows its box), so fit-check can flag the size; the live region and the "Zašto?" sheet still say it whole. The sub-line is optional. "Zašto?" keeps a
  * 44-px hit area that reaches over the goal's own text and the felt only.
  */
 export type GoalDensity = 'roomy' | 'compact' | 'short' | 'tight';

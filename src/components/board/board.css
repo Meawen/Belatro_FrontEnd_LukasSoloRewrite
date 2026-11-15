@@ -1031,27 +1031,36 @@
     line-clamp: 2;
     white-space: normal;
 }
-/* short and tight: "Zašto?" on the title's row; short's sub-line on a line of its own, the full width */
+/* short and tight: the title and "Zašto?" on one row that never wraps, centred by the outer columns; the title gives way
+   (its column shrinks to 0, and its ellipsis is the marked last resort), "Zašto?" stays whole. Short's sub-line has a row
+   of its own, the full width: it spans every column and adds nothing to their widths (contain), so it neither widens
+   the title's column nor narrows itself to the title row's width */
 .board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal {
-    flex-direction: row;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1fr minmax(0, max-content) max-content 1fr;
     align-items: baseline;
-    justify-content: center;
-    column-gap: 6px;
+    width: 100%;
+    column-gap: 0;
+    row-gap: 2px;
 }
 .board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__more {
     display: contents;
 }
 .board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__title {
-    order: 1;
+    grid-row: 1;
+    grid-column: 2;
+    min-width: 0;
+    margin-right: 6px;
 }
 .board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__why {
-    order: 2;
+    grid-row: 1;
+    grid-column: 3;
 }
 .board-lesson__goal[data-density="short"] .board-goal__sub {
-    order: 3;
-    flex-basis: 100%;
+    grid-row: 2;
+    grid-column: 1 / -1;
     overflow: hidden;
+    contain: inline-size;
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
