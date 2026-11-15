@@ -58,9 +58,9 @@ export interface Coach {
 }
 
 /**
- * How dense the goal line is (Ruling R18), from its room's height (coachRooms' goal: 44 to 120 tall). The board sets it
- * as `data-density` on the goal's container (`coach-goal`), and board.css sizes the goal's parts by it, so the page
- * builds `goal` from these classes (its own test ids on the root):
+ * How dense the goal line is (Rulings R18, R21), from its room's height (coachRooms' goal: 44 to 120 tall). The board
+ * sets it as `data-density` on the goal's container (`coach-goal`), and board.css lays the goal's parts out by it, so
+ * the page builds `goal` from these classes (its own test ids on the root):
  *
  *     <div className="board-goal">
  *         <p className="board-goal__title">Odgovori na boju.</p>
@@ -72,20 +72,26 @@ export interface Coach {
  *
  * - `roomy` (a room 120 tall): the title in the pixel face at 1.75rem, the sub-line (footnote) under it, "Zašto?" under
  *   that: 120 at most (two title lines, two sub-lines and "Zašto?" at the narrowest rooms);
- * - `compact` (44 to 120): the title at 1.25rem on one line, then the sub-line with "Zašto?" after it on one footnote
- *   line, the sub-line cut with an ellipsis where it runs past the room (the live region and the "Zašto?" sheet say it
- *   whole): 44 at most;
- * - `tight` (under 44, the R14 tier; coachRooms gives none today): the title alone at 1.25rem, "Zašto?" after it.
- * The sub-line is optional; "Zašto?" keeps a 44-px hit area that overlaps only the goal's own text and the felt.
+ * - `compact` (60 to 120): the title at 1.25rem on one line, then the sub-line wrapping to two footnote lines at most
+ *   with "Zašto?" after it, on its last line: 60 at most (21 + 2 + 2 × 18.2);
+ * - `short` (44 to 60): the title at 1.25rem with "Zašto?" after it on its row, then the sub-line alone on one footnote
+ *   line, the full width: 44 at most (21 + 2 + 18.2);
+ * - `tight` (under 44, the R14 tier; coachRooms gives none today): the title at 1.25rem with "Zašto?" after it, no
+ *   sub-line.
+ * The sub-line stays at the footnote size; an ellipsis cuts it (or the title) only where nothing else lets it fit, and
+ * the board then marks the goal's container `data-truncated` (as it does in `tight` with a sub-line), so fit-check can
+ * flag the size; the live region and the "Zašto?" sheet still say it whole. The sub-line is optional. "Zašto?" keeps a
+ * 44-px hit area that reaches over the goal's own text and the felt only.
  */
-export type GoalDensity = 'roomy' | 'compact' | 'tight';
+export type GoalDensity = 'roomy' | 'compact' | 'short' | 'tight';
 
-/** The most a goal of each density takes, from its room's top (R18): what a bubble under it leaves alone (R19). */
-export const GOAL_HEIGHT: Record<GoalDensity, number> = { roomy: 120, compact: 44, tight: 44 };
+/** The most a goal of each density takes, from its room's top (R18, R21): what a bubble under it leaves alone (R19). */
+export const GOAL_HEIGHT: Record<GoalDensity, number> = { roomy: 120, compact: 60, short: 44, tight: 44 };
 
 export function goalDensity(roomHeight: number): GoalDensity {
     if (roomHeight >= GOAL_HEIGHT.roomy) return 'roomy';
-    return roomHeight >= GOAL_HEIGHT.compact ? 'compact' : 'tight';
+    if (roomHeight >= GOAL_HEIGHT.compact) return 'compact';
+    return roomHeight >= GOAL_HEIGHT.short ? 'short' : 'tight';
 }
 
 /** The lesson layer replaces the panel (Škola bele redesign §7.1): with a goal, bubbles or the deck, no panel shows. */

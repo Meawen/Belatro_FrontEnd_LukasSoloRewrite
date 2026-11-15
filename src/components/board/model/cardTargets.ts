@@ -317,7 +317,7 @@ export function belotRow(layout: Layout, count = 8): { width: number; step: numb
  * The piles (spec §5.6) with `n` cards in my hand: mine bottom-left (above the hand, or beside it in landscape), the
  * opponents' top-right.
  */
-function pilePlaces(layout: Layout, n: number, myTeam: Team): Record<Team, Target> {
+export function pilePlaces(layout: Layout, n: number, myTeam: Team): Record<Team, Target> {
     const { w: W } = layout.board;
     const { hand: hs, trick: ts, back: bs, backScale, hud } = layout;
     const landscape = layout.kind === 'landscape';

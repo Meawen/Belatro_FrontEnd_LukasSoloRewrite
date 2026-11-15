@@ -1,5 +1,5 @@
 import { CLEAR, EDGE, largest, obstacles, type Box, type CoachAt } from './coachSpot';
-import { boundsOf, trickCentre, trickSlots, type Layout, type Rect } from './model/cardTargets';
+import { boundsOf, pilePlaces, trickCentre, trickSlots, type Layout, type Rect } from './model/cardTargets';
 
 /** Where the board is for the lesson: coachSpot's three moments, and the hand's result with its sheet docked (spec §7.3). */
 export type LessonAt = CoachAt | 'result';
@@ -28,6 +28,32 @@ const ROW = 40;
 const ROWS = 2;
 
 type Seat = 'partner' | 'right';
+
+/** Piles.tsx: a pile's tap target reaches 8 px round its box, its count chip 8 px past its corner; up to 4 backs, each
+ * turned 6° more (6, 9, 12, 15) and shifted 2 px further right and up. */
+const PILE = { reach: 8, backs: 4 };
+
+/**
+ * Where the two piles can be, as Piles.tsx draws them and takes taps (Ruling R22): each pile's box with its tap target,
+ * its count chip and its turned backs, over every hand size (my pile drops as my hand shrinks), from the layout alone.
+ */
+export function pileBoxes(layout: Layout): Box[] {
+    const all = Array.from({ length: 9 }, (_, n) => pilePlaces(layout, n, 'A'));
+    return (['A', 'B'] as const).map((team) => {
+        const parts = all.flatMap((places) => {
+            const target = places[team];
+            const w = target.width * target.scale;
+            const h = target.height * target.scale;
+            const left = target.left + (target.width - w) / 2;
+            const top = target.top + (target.height - h) / 2;
+            const turn = target.rotate < 0 ? -1 : 1;
+            const tap: Box = { x0: left - PILE.reach, x1: left + w + PILE.reach, y0: top - PILE.reach, y1: top + h + PILE.reach };
+            const backs = Array.from({ length: PILE.backs }, (_, i) => boundsOf({ left: left + 2 * i, top: top - 2 * i, width: w, height: h, rotate: turn * (6 + 3 * i), scale: 1, z: 0 }));
+            return [tap, ...backs];
+        });
+        return { x0: Math.min(...parts.map((b) => b.x0)), x1: Math.max(...parts.map((b) => b.x1)), y0: Math.min(...parts.map((b) => b.y0)), y1: Math.max(...parts.map((b) => b.y1)) };
+    });
+}
 type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.h });
@@ -71,7 +97,8 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[])
 /**
  * Where Škola bele's hand 1 draws (spec §7.3): the goal line's room, upright the lesson strip for bubbles right under it,
  * and the deck's room with Exit, from the layout and `at` alone, so nothing moves during play. Each keeps 6 px from
- * coachSpot's obstacles (board-fit G1, G2) and from the others.
+ * coachSpot's obstacles (board-fit G1, G2), from the piles, which take taps (pileBoxes, Ruling R22; coachSpot leaves them
+ * out for hand 2's panel), and from the others.
  * - **The deck** is a free room of its size with its middle in a corner's quarter of the board (the middle lines count
  *   with the right and the bottom): top-left, top-right, then bottom-left above my hand and bottom-right beside it, the
  *   nearer the corner the better, every such room a candidate. While someone else bids it stays where my
@@ -96,7 +123,8 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect): LessonRo
     const { w: W, h: H } = layout.board;
     const bounds: Box = { x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE };
     const result = at === 'result';
-    const all = result ? [...obstacles(layout, 'bidding'), ...(sheet ? [boxOf(sheet)] : [])] : obstacles(layout, at);
+    // coachSpot's obstacles (hand 2's panel keeps them as they are), and the piles, which take taps (Ruling R22)
+    const all = [...(result ? [...obstacles(layout, 'bidding'), ...(sheet ? [boxOf(sheet)] : [])] : obstacles(layout, at)), ...pileBoxes(layout)];
     const seat: Seat = layout.kind === 'landscape' ? 'right' : 'partner';
     const rest = all.filter((b) => b.of !== seat);
     // sideways from the right seat's top (its fan's), as coachSpot's

@@ -964,10 +964,11 @@
 .board-lesson__goal :is(button, a[href]) {
     pointer-events: auto;
 }
-/* The goal's parts, as the page builds them (coach.ts GoalDensity), sized by the room's density (Ruling R18): roomy, the
-   title at 1.75rem over the sub-line over "Zašto?"; compact (≤ 44 in all), the title at 1.25rem on one line over the
-   sub-line with "Zašto?" after it on one footnote line, the sub-line cut where it runs long; tight, the title alone with
-   "Zašto?" after it */
+/* The goal's parts, as the page builds them (coach.ts GoalDensity), laid out by the room's density (Rulings R18, R21):
+   roomy, the title at 1.75rem over the sub-line over "Zašto?"; compact (≤ 60), the title at 1.25rem on one line over
+   the sub-line wrapping to two lines, "Zašto?" after it on its last line; short (≤ 44), the title and "Zašto?" on one
+   row over the sub-line alone on one line, the full width; tight, the title and "Zašto?" alone. The sub-line keeps the
+   footnote size; an ellipsis is the last resort (CoachLayer marks it data-truncated) */
 .board-goal,
 .board-goal__more {
     display: flex;
@@ -1015,20 +1016,45 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* compact: the sub-line wraps, two lines at most; "Zašto?" beside its last line */
 .board-lesson__goal[data-density="compact"] .board-goal__more {
     flex-direction: row;
-    align-items: baseline;
+    align-items: flex-end;
+    justify-content: center;
     gap: 6px;
-    white-space: nowrap;
 }
 .board-lesson__goal[data-density="compact"] .board-goal__sub {
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
 }
-.board-lesson__goal[data-density="tight"] .board-goal {
+/* short and tight: "Zašto?" on the title's row; short's sub-line on a line of its own, the full width */
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px;
+    justify-content: center;
+    column-gap: 6px;
+}
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__more {
+    display: contents;
+}
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__title {
+    order: 1;
+}
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__why {
+    order: 2;
+}
+.board-lesson__goal[data-density="short"] .board-goal__sub {
+    order: 3;
+    flex-basis: 100%;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .board-lesson__goal[data-density="tight"] .board-goal__sub {
     display: none;

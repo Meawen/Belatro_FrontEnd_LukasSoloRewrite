@@ -456,8 +456,9 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
     }
 
     test.each([
-        [DESK, 1, 'roomy'], [UPRIGHT, 3, 'compact'], [{ width: 375, height: 553 }, 2, 'compact'], [{ width: 667, height: 323 }, 2, 'compact'],
-    ] as const)('R18: the goal\'s density follows its room (%o @%d: %s)', (size, dpr, density) => atDpr(dpr, () => {
+        [DESK, 1, 'roomy'], [UPRIGHT, 3, 'compact'], [{ width: 390, height: 844 }, 3, 'compact'],
+        [{ width: 375, height: 553 }, 2, 'short'], [{ width: 667, height: 323 }, 2, 'short'], [{ width: 360, height: 640 }, 2, 'short'],
+    ] as const)('R18, R21: the goal\'s density follows its room (%o @%d: %s)', (size, dpr, density) => atDpr(dpr, () => {
         renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL }) })
         const rooms = roomsOf(size, dpr, 'play')
         expect(goalDensity(rooms.goal.h)).toBe(density)
@@ -467,11 +468,11 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(within(goal()).getByRole('button', { name: 'Zašto?' })).toHaveClass('board-goal__why')
     }))
 
-    test('R18: three densities by the room\'s height; coachRooms\' rooms are never under 44 today, so tight is the R14 tier\'s', () => {
-        expect([goalDensity(160), goalDensity(120), goalDensity(119.9), goalDensity(68.1), goalDensity(44), goalDensity(43.9), goalDensity(30)])
-            .toEqual(['roomy', 'roomy', 'compact', 'compact', 'compact', 'tight', 'tight'])
-        expect(GOAL_HEIGHT).toEqual({ roomy: 120, compact: 44, tight: 44 })
-        const sizes: [number, number, number][] = [[1440, 900, 1], [375, 812, 3], [812, 375, 3], [375, 553, 2], [667, 323, 2], [1280, 480, 1.5], [390, 664, 3], [430, 739, 3]]
+    test('R18, R21: four densities by the room\'s height; coachRooms\' rooms are never under 44 today, so tight is the R14 tier\'s', () => {
+        expect([160, 120, 119.9, 76.3, 68.1, 60, 59.9, 44.1, 44, 43.9, 30].map(goalDensity))
+            .toEqual(['roomy', 'roomy', 'compact', 'compact', 'compact', 'compact', 'short', 'short', 'short', 'tight', 'tight'])
+        expect(GOAL_HEIGHT).toEqual({ roomy: 120, compact: 60, short: 44, tight: 44 })
+        const sizes: [number, number, number][] = [[1440, 900, 1], [375, 812, 3], [812, 375, 3], [375, 553, 2], [667, 323, 2], [1280, 480, 1.5], [390, 664, 3], [430, 739, 3], [360, 640, 2]]
         for (const [width, height, dpr] of sizes) {
             for (const at of ['play', 'bidding', 'myBid'] as const) expect(roomsOf({ width, height }, dpr, at).goal.h, `${width}x${height} ${at}`).toBeGreaterThanOrEqual(44)
         }
@@ -479,17 +480,28 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(value(rule('.board-goal__title'), 'font-size')).toBe('1.75rem')
         expect(value(rule('.board-goal__title'), 'line-height')).toBe('1.05')
         expect(value(rule('.board-goal,\n.board-goal__more'), 'flex-direction')).toBe('column')
-        // compact and tight: the title at 1.25rem on one line (1.05 × 20 = 21 px)
+        // every other: the title at 1.25rem on one line (1.05 × 20 = 21 px)
         const small = rule('.board-lesson__goal:not([data-density="roomy"]) .board-goal__title')
         expect([value(small, 'font-size'), value(small, 'white-space'), value(small, 'text-overflow')]).toEqual(['1.25rem', 'nowrap', 'ellipsis'])
-        // compact: the sub-line and "Zašto?" on one footnote line (13 × 1.4 = 18.2 px), the sub-line cut where it runs
-        // long: 21 + 2 + 18.2 ≤ 44
-        expect([value(rule('.board-lesson__goal[data-density="compact"] .board-goal__more'), 'flex-direction'), value(rule('.board-lesson__goal[data-density="compact"] .board-goal__more'), 'white-space')]).toEqual(['row', 'nowrap'])
-        expect(value(rule('.board-lesson__goal[data-density="compact"] .board-goal__sub'), 'text-overflow')).toBe('ellipsis')
+        // the sub-line never under the footnote size, anywhere (13 × 1.4 = 18.2 a line)
         expect([value(rule('.board-goal__sub'), 'font-size'), value(rule('.board-goal__sub'), 'line-height')]).toEqual(['0.8125rem', '1.4'])
-        expect(1.05 * 20 + 2 + 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.compact)
+        expect(css.match(/\.board-goal__sub \{[^}]*font-size/g)).toHaveLength(1)
+        // compact (R21): the sub-line wraps, two lines at most, "Zašto?" beside its last line: 21 + 2 + 2 × 18.2 ≤ 60
+        const compactMore = rule('.board-lesson__goal[data-density="compact"] .board-goal__more')
+        expect([value(compactMore, 'flex-direction'), value(compactMore, 'align-items')]).toEqual(['row', 'flex-end'])
+        const compactSub = rule('.board-lesson__goal[data-density="compact"] .board-goal__sub')
+        expect([value(compactSub, 'white-space'), value(compactSub, '-webkit-line-clamp'), value(compactSub, 'line-clamp')]).toEqual(['normal', '2', '2'])
+        expect(1.05 * 20 + 2 + 2 * 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.compact)
+        // short (R21): "Zašto?" on the title's row, the sub-line on a row of its own, the full width: 21 + 2 + 18.2 ≤ 44
+        const row = rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal')
+        expect([value(row, 'flex-direction'), value(row, 'flex-wrap')]).toEqual(['row', 'wrap'])
+        expect(value(rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__more'), 'display')).toBe('contents')
+        expect(value(rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__title'), 'order')).toBe('1')
+        expect(value(rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__why'), 'order')).toBe('2')
+        const shortSub = rule('.board-lesson__goal[data-density="short"] .board-goal__sub')
+        expect([value(shortSub, 'order'), value(shortSub, 'flex-basis'), value(shortSub, 'white-space'), value(shortSub, 'text-overflow')]).toEqual(['3', '100%', 'nowrap', 'ellipsis'])
+        expect(1.05 * 20 + 2 + 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.short)
         // tight: the title with "Zašto?" after it, no sub-line
-        expect(value(rule('.board-lesson__goal[data-density="tight"] .board-goal'), 'flex-direction')).toBe('row')
         expect(value(rule('.board-lesson__goal[data-density="tight"] .board-goal__sub'), 'display')).toBe('none')
         // "Zašto?" keeps a 44-px hit area round its 18.2-px line, adding no height
         const why = rule('.board-goal__why')
@@ -497,6 +509,47 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         const [mt, , mb] = sides(value(why, 'margin'))
         expect(pt + 18.2 + pb).toBeGreaterThanOrEqual(44)
         expect([mt, mb]).toEqual([-pt, -pb])
+    })
+
+    test('R21: at 375x812 move 4\'s hint wraps rather than being cut (compact); a 44-px room puts "Zašto?" on the title row (short)', () => atDpr(3, () => {
+        // move 4's draft (spec §5.4 row 4): its sub-line is the longest of the Croatian drafts
+        const lead = (
+            <div className="board-goal">
+                <p className="board-goal__title">Ti otvaraš.</p>
+                <p className="board-goal__more">
+                    <span className="board-goal__sub">As Tref je pao. Što je sad najjače?</span>
+                    <button type="button" className="board-goal__why">Zašto?</button>
+                </p>
+            </div>
+        )
+        const { unmount } = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: lead }) })
+        const rooms = roomsOf(UPRIGHT, 3, 'play')
+        expect(goal()).toHaveAttribute('data-density', 'compact')
+        expect(goal()).not.toHaveAttribute('data-truncated')
+        // measured in Chromium (footnote, system face): the sub-line 204.9 px, "Zašto?" 43.4, 6 apart. Beside "Zašto?" the
+        // sub-line has 237 − 43.4 − 6 = 187.6 a line: it wraps to its second line, and two hold it whole
+        const line = rooms.goal.w - 43.4 - 6
+        expect(204.9).toBeGreaterThan(line)
+        expect(204.9).toBeLessThanOrEqual(2 * line)
+        unmount()
+
+        renderBoard({ state: playing(), viewport: { width: 375, height: 553 }, coach: lesson({ goal: lead }) }, {})
+        expect(roomsOf({ width: 375, height: 553 }, 3, 'play').goal.h).toBeLessThan(60)
+        expect(goal()).toHaveAttribute('data-density', 'short')
+        // the sub-line gets the full width on its own line: 204.9 of the room's 233
+        expect(204.9).toBeLessThanOrEqual(roomsOf({ width: 375, height: 553 }, 3, 'play').goal.w)
+        expect(goal()).not.toHaveAttribute('data-truncated')
+    }))
+
+    test('R21: a hint the room cuts all the same (an ellipsis, the last resort) marks the goal data-truncated', () => {
+        const cut = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__sub') ? 300 : 0 })
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__sub') ? 240 : 0 })
+        const { rerenderWith } = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL }) })
+        expect(goal()).toHaveAttribute('data-truncated', 'true')
+        // it fits again: the mark goes
+        cut.mockImplementation(() => 0)
+        rerenderWith({ coach: lesson({ goal: GOAL }) })
+        expect(goal()).not.toHaveAttribute('data-truncated')
     })
 
     test.each([
@@ -515,15 +568,20 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
 
         rerenderWith({ coach: lesson({ goal: GOAL, bubbles: [say('1', 'dave', 'Nemaš Karo, moraš rezati Hercom.')] }) })
         expect(bubbleOf('dave')[0]).toHaveAttribute('data-place', 'strip')
+        // the bubble comes in from 0 as the goal goes: a cross-fade, not a bubble at full opacity over a fading goal
+        const shown = () => Number(bubbleOf('dave')[0].style.opacity === '' ? 1 : bubbleOf('dave')[0].style.opacity)
+        expect(shown()).toBe(0)
         // in the goal's own place, and the goal out of reach while it fades
         expect(rect(strip()!)).toEqual(px(rooms.goal))
         expect(goal()).toHaveAttribute('data-replaced')
         expect(goal()).toHaveAttribute('inert')
         expect(goal()).toHaveAttribute('aria-hidden', 'true')
         const out: number[] = []
+        const into: number[] = []
         for (let t = 0; t < 400; t += 16) {
             await advance(16, 16)
             out.push(opacity())
+            into.push(shown())
             const bubble = bubbleOf('dave')[0]
             // a cross-fade: opacity only, the bubble too
             expect(goal().style.transform ?? '').not.toMatch(/translate|scale/)
@@ -531,6 +589,9 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         }
         expect(out.some((one) => one > 0.05 && one < 0.95), `${out}`).toBe(true)
         expect(out.at(-1)).toBe(0)
+        expect(into.some((one) => one > 0.05 && one < 0.95), `${into}`).toBe(true)
+        into.slice(1).forEach((one, i) => expect(one).toBeGreaterThanOrEqual(into[i]))
+        expect(into.at(-1)).toBe(1)
         // reduced: done within its 75-ms fade (and a frame); spring.quick still on its way then
         if (reducedMotion) expect(out[6]).toBe(0)
         else expect(out[3]).toBeGreaterThan(0)
@@ -550,16 +611,50 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(goal()).not.toHaveAttribute('data-replaced')
     }))
 
-    test('R19: where the goal room holds a row under the goal (844x340 in play), the bubble goes there, clear of the goal', () => atDpr(3, () => {
-        const size = { width: 844, height: 340 }
-        const rooms = roomsOf(size, 3, 'play')
-        expect([rooms.covers, rooms.strip, goalDensity(rooms.goal.h)]).toEqual(['right', null, 'compact'])
+    test('R19: where the goal room holds a row under the goal (1024x768 while someone else bids: my partner\'s bubble would reach the goal room), the bubble goes there, clear of the goal', () => atDpr(1, () => {
+        const size = { width: 1024, height: 768 }
+        const rooms = roomsOf(size, 1, 'bidding')
+        expect([rooms.strip, goalDensity(rooms.goal.h)]).toEqual([null, 'compact'])
         expect(rooms.goal.h - GOAL_HEIGHT.compact).toBeGreaterThanOrEqual(40)
-        renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL, bubbles: [say('1', 'dave')] }) })
+        renderBoard({ state: othersBid(), viewport: size, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice')] }) })
         expect(goal()).not.toHaveAttribute('data-replaced')
         expect(rect(goal())).toEqual(px({ ...rooms.goal, h: GOAL_HEIGHT.compact }))
         expect(rect(strip()!)).toEqual(px({ ...rooms.goal, y: rooms.goal.y + GOAL_HEIGHT.compact, h: rooms.goal.h - GOAL_HEIGHT.compact }))
-        expect(bubbleOf('dave')[0]).toHaveAttribute('data-place', 'strip')
+        expect(bubbleOf('alice')[0]).toHaveAttribute('data-place', 'strip')
+    }))
+
+    test('the first bubble of a new strip fades in, upright too (Finding 1)', async () => {
+        vi.useFakeTimers()
+        const { rerenderWith } = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL }) })
+        await advance(500)
+        rerenderWith({ coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice')] }) })
+        const one = () => bubbleOf('alice')[0]
+        expect(one()).toHaveAttribute('data-place', 'strip')
+        const opacity = () => Number(one().style.opacity === '' ? 1 : one().style.opacity)
+        expect(opacity()).toBe(0)
+        const seen: number[] = []
+        for (let t = 0; t < 400; t += 16) {
+            await advance(16, 16)
+            seen.push(opacity())
+        }
+        expect(seen.some((value) => value > 0.05 && value < 0.95), `${seen}`).toBe(true)
+        expect(seen.at(-1)).toBe(1)
+    })
+
+    test.each([[{ width: 360, height: 640 }, 2], [{ width: 399, height: 700 }, 2]])('R22: in play the deck room and Exit\'s hit area keep off the piles as the board draws them (%o @%d)', (size, dpr) => atDpr(dpr, () => {
+        // mid-hand, both piles on the board (carol to play, playTable's third trick)
+        const table = playTable()
+        renderBoard({ state: tableState(find(table, 'play:bob:PIK-BABA')), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: [], trump: null }, exit: { label: 'Izađi', line: 'Natrag Doma', onExit: vi.fn() } }) })
+        expect(rect(deckRoom())).toEqual(px(roomsOf(size, dpr, 'play').deck))
+        const [x, y, w, h] = rect(deckRoom()).map(Number.parseFloat)
+        // Exit's 44-px hit area: the room's bottom right, 56 wide at most, from 38 over the room's bottom to 6 under it
+        const hits = [{ x0: x, x1: x + w, y0: y, y1: y + h }, { x0: x + w - 56, x1: x + w, y0: y + h - 38, y1: y + h + 6 }]
+        for (const id of ['pile-a', 'pile-b']) {
+            const [left, top, width, height] = rect(screen.getByTestId(id)).map(Number.parseFloat)
+            // the pile and its tap target, 8 px round it (board.css .board-pile--button::before)
+            const pile = { x0: left - 8, x1: left + width + 8, y0: top - 8, y1: top + height + 8 }
+            for (const box of hits) expect(box.x0 < pile.x1 && pile.x0 < box.x1 && box.y0 < pile.y1 && pile.y0 < box.y1, `${id}`).toBe(false)
+        }
     }))
 
     test('R19: a seat bubble that would meet the goal room, the deck room or a seat kept before it speaks under the goal line', () => {

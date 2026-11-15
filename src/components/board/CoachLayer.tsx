@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { fade, spring, stagger } from '../../motion/tokens';
 import { cardPoints } from '../info/rulesData';
@@ -146,9 +146,10 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
 });
 
 /**
- * The goal line in its room (§5.7), at its density (R18): on the strip upright, at the room's top elsewhere, as tall as
- * its density takes there (a bubble may come under it). While a bubble shows in its place (R19, `replaced`) it fades
- * out and is out of reach, and fades back when the bubble goes.
+ * The goal line in its room (§5.7), at its density (R18, R21): on the strip upright, at the room's top elsewhere, as
+ * tall as its density takes there (a bubble may come under it). While a bubble shows in its place (R19, `replaced`) it
+ * fades out and is out of reach, and fades back when the bubble goes. Where its title or sub-line is cut (an ellipsis,
+ * the last resort) or `tight` leaves the sub-line out, it says so: `data-truncated`, for fit-check.
  */
 function Goal({ room, density, onStrip, replaced, reduced, children }: {
     room: Rect;
@@ -159,10 +160,23 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
     children: ReactNode;
 }) {
     const present = useIsPresent();
+    const box = useRef<HTMLDivElement>(null);
+    const [truncated, setTruncated] = useState(false);
+    // after every layout, not only when the goal, its density or its room changes: the pixel face loads late (font-display:
+    // swap) and widens the title. setTruncated bails out when nothing changed, so it never loops
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useLayoutEffect(() => {
+        const parts = [...(box.current?.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub') ?? [])];
+        const cut = (part: HTMLElement) => part.scrollWidth > part.clientWidth + 0.5 || part.scrollHeight > part.clientHeight + 0.5;
+        const dropped = density === 'tight' && parts.some((part) => part.classList.contains('board-goal__sub'));
+        setTruncated(dropped || parts.some(cut));
+    });
     return (
         <m.div
+            ref={box}
             data-testid={present ? 'coach-goal' : undefined}
             data-density={density}
+            data-truncated={truncated || undefined}
             data-strip={onStrip || undefined}
             data-replaced={replaced || undefined}
             aria-hidden={replaced || undefined}
@@ -221,7 +235,8 @@ function Strip({ room, fallback, reduced, children }: { room: Rect; fallback: bo
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             exit={{ opacity: 0, transition: reduced ? fade : spring.quick }}
         >
-            <AnimatePresence initial={false}>{children(!present)}</AnimatePresence>
+            {/* the strip's first bubbles fade in too: a new strip's AnimatePresence lets them run their entrance */}
+            <AnimatePresence>{children(!present)}</AnimatePresence>
         </m.div>
     );
 }
