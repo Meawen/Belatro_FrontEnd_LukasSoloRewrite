@@ -10,16 +10,29 @@ import { coachRooms, type LessonAt } from './coachRooms';
 import { EDGE, type CoachAt } from './coachSpot';
 import { bubbleSpot } from './seatSpot';
 import { trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
-import type { Coach, CoachBubble, CoachDeck } from './coach';
-import type { BoardModel, SeatModel } from './model/boardModel';
+import { GOAL_HEIGHT, goalDensity, type Coach, type CoachBubble, type CoachDeck } from './coach';
+import type { BoardModel, SeatModel, SeatPosition } from './model/boardModel';
 import type { CardId } from './model/rules';
 import type { Boja, Rank } from '../../types/game';
 import { useT } from '../../i18n/t';
 
-/** A bubble is gone 6 s after it shows (spec §5.6), at most 220 wide; a strip row is 40 tall (coachRooms' ROW). */
+/** A bubble is gone 6 s after it shows (spec §5.6), at most 220 wide; a strip row is 40 tall (coachRooms' ROW), two at most. */
 const LIFE_MS = 6000;
 const BUBBLE_W = 220;
 const ROW = 40;
+const ROWS = 2;
+/**
+ * A seat's bubble at its tallest, to keep it off the other lesson pieces (R19): its padding (3 + 4), the name's caption
+ * line (16.2) and its line wrapped at its width, ≤ 60 characters of footnote (330 px: 320.2 measured in Chromium for the
+ * widest draft), and the 4-px tail. While its seat is to act, my partner's sits a timer bar lower (bubbleSpot: 3 + 4).
+ */
+const BUBBLE = { pad: 7, name: 16.2, line: 18.2, lineW: 330, sides: 16, tail: 4, timer: 7 };
+/** Which seats keep their bubble at the seat when two would meet (R19): my partner first, then the opponents, me last. */
+const ANCHOR_ORDER: readonly SeatPosition[] = ['partner', 'left', 'right', 'me'];
+
+type Box = { x0: number; x1: number; y0: number; y1: number };
+const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.h });
 /** A mini's flight (spring.ui settles in about its visual duration), then its points beside its slot (spec §5.8). */
 const FLY_MS = spring.ui.visualDuration * 1000;
 const POINTS_MS = 700;
@@ -63,20 +76,36 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const rooms = useMemo(() => coachRooms(layout, at, sheet), [layout, at, sheet]);
     const shown = useShownBubbles(coach.bubbles);
     const goal = coach.goal != null;
+    // R18: the goal's density by its room; it takes GOAL_HEIGHT from the room's top where no strip is under it
+    const density = goalDensity(rooms.goal.h);
+    const goalH = rooms.strip ? rooms.goal.h : Math.min(rooms.goal.h, GOAL_HEIGHT[density]);
 
+    // the seats whose bubble stays at the seat: off a phone, not a seat the lesson takes, and off the goal room, the deck
+    // room and the seats before it in ANCHOR_ORDER (R19), from the layout alone
+    const seatKey = model.seats.map((seat) => `${seat.id}:${seat.position}:${seat.isMe}`).join();
+    const anchored = useMemo(
+        () => anchoredSeats(model, targets, layout, rooms),
+        // the seats' places, not the model's every change
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [seatKey, layout, rooms],
+    );
     const seatOf = (bubble: CoachBubble) => model.seats.find((seat) => seat.id === bubble.seat);
-    const inStrip = (seat: SeatModel | undefined) => moment || layout.kind === 'portrait' || !seat || (rooms.covers !== null && seat.position === rooms.covers);
+    const inStrip = (seat: SeatModel | undefined) => moment || !seat || !anchored.has(seat.position);
     const atSeats = shown.filter((bubble) => !inStrip(seatOf(bubble)));
-    // the strip, or where there is none the goal room, under the goal line: newest on top
-    const strip = rooms.strip ?? rooms.goal;
-    const rows = rooms.strip ? Math.max(1, Math.round(rooms.strip.h / ROW)) : goal ? 1 : 2;
-    const inTheStrip = shown.filter((bubble) => inStrip(seatOf(bubble))).reverse().slice(0, rows);
+    const stripped = shown.filter((bubble) => inStrip(seatOf(bubble))).reverse();
+    // the strip; where there is none, under the goal line in the goal room, or (R19) where the room has no row left under
+    // the goal, in its place: the bubble replaces the goal line while it shows (an opacity cross-fade). Newest on top
+    let strip = rooms.strip ?? rooms.goal;
+    const under = rooms.goal.h - goalH;
+    if (!rooms.strip && goal && under >= ROW) strip = { ...rooms.goal, y: rooms.goal.y + goalH, h: under };
+    const replaced = !rooms.strip && goal && under < ROW && stripped.length > 0;
+    const inTheStrip = stripped.slice(0, Math.min(ROWS, Math.max(1, Math.floor((strip.h + 1) / ROW))));
 
     return (
         <div ref={root} className="board-region board-coach board-lesson">
             <AnimatePresence>
                 {goal && (
-                    <Goal key="goal" room={rooms.goal} onStrip={rooms.strip !== null} reduced={reduced}>
+                    <Goal key="goal" room={{ ...rooms.goal, h: goalH }} density={density} onStrip={rooms.strip !== null} replaced={replaced} reduced={reduced}>
                         {coach.goal}
                     </Goal>
                 )}
@@ -116,20 +145,67 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
     transition: reduced ? fade : spring.quick,
 });
 
-/** The goal line's room (§5.7): it sits on the strip upright, at the room's top elsewhere (a bubble may come under it). */
-function Goal({ room, onStrip, reduced, children }: { room: Rect; onStrip: boolean; reduced: boolean; children: ReactNode }) {
+/**
+ * The goal line in its room (§5.7), at its density (R18): on the strip upright, at the room's top elsewhere, as tall as
+ * its density takes there (a bubble may come under it). While a bubble shows in its place (R19, `replaced`) it fades
+ * out and is out of reach, and fades back when the bubble goes.
+ */
+function Goal({ room, density, onStrip, replaced, reduced, children }: {
+    room: Rect;
+    density: ReturnType<typeof goalDensity>;
+    onStrip: boolean;
+    replaced: boolean;
+    reduced: boolean;
+    children: ReactNode;
+}) {
     const present = useIsPresent();
     return (
         <m.div
             data-testid={present ? 'coach-goal' : undefined}
+            data-density={density}
             data-strip={onStrip || undefined}
+            data-replaced={replaced || undefined}
+            aria-hidden={replaced || undefined}
+            inert={replaced || undefined}
             className="board-lesson__goal"
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             {...appear(reduced)}
+            animate={{ opacity: replaced ? 0 : 1 }}
         >
             {children}
         </m.div>
     );
+}
+
+/**
+ * The seats whose bubble stays at its seat (R19): off a phone, not the seat the lesson takes, and with its bubble at its
+ * tallest (BUBBLE) off the goal room, the deck room and every seat kept before it in ANCHOR_ORDER. Each other seat
+ * speaks in the strip, or under the goal line. From the layout and the rooms alone, so a seat doesn't hop as lines come.
+ */
+function anchoredSeats(model: BoardModel, targets: Targets, layout: Layout, rooms: ReturnType<typeof coachRooms>): Set<SeatPosition> {
+    const kept = new Set<SeatPosition>();
+    if (layout.kind === 'portrait') return kept;
+    const taken = [boxOf(rooms.goal), boxOf(rooms.deck)];
+    for (const position of ANCHOR_ORDER) {
+        const seat = model.seats.find((one) => one.position === position);
+        if (!seat || position === rooms.covers) continue;
+        const box = bubbleBox(seat, model, targets, layout);
+        if (taken.some((one) => meets(box, one))) continue;
+        kept.add(position);
+        taken.push(box);
+    }
+    return kept;
+}
+
+/** A seat's bubble at its tallest (BUBBLE), in board coordinates, as spotOf places it. */
+function bubbleBox(seat: SeatModel, model: BoardModel, targets: Targets, layout: Layout): Box {
+    const spot = spotOf({ ...seat, current: false }, model, targets, layout);
+    const { maxWidth: w, left, top } = spot;
+    const body = BUBBLE.pad + BUBBLE.name + BUBBLE.line * Math.ceil(BUBBLE.lineW / Math.max(1, w - BUBBLE.sides));
+    const x0 = spot.transform?.includes('translateX(-100%)') ? left - w : left;
+    // mine stands over my plate, its tail under it; the others hang under theirs, a timer bar lower on their turn
+    if (seat.isMe) return { x0, x1: x0 + w, y0: top - body, y1: top + BUBBLE.tail };
+    return { x0, x1: x0 + w, y0: top - BUBBLE.tail, y1: top + body + BUBBLE.timer };
 }
 
 /**
@@ -151,7 +227,7 @@ function Strip({ room, fallback, reduced, children }: { room: Rect; fallback: bo
 }
 
 /** A seat's bubble spot (bubbleSpot), at most 220 wide and inside the board's edge. */
-function spotOf(seat: SeatModel, model: BoardModel, targets: Targets, layout: Layout): CSSProperties {
+function spotOf(seat: SeatModel, model: BoardModel, targets: Targets, layout: Layout): { left: number; top: number; transform?: string; maxWidth: number } {
     const spot = bubbleSpot(seat, model, targets, layout);
     const leftward = spot.transform?.includes('translateX(-100%)') ?? false;
     const room = leftward ? spot.left - EDGE : layout.board.w - EDGE - spot.left;
@@ -175,7 +251,7 @@ function SeatBubble({ bubble, seat, spot, reduced }: { bubble: CoachBubble; seat
 /**
  * A bubble (§5.6): the speaker's name in its team's colour over its line, on ink. At a seat it grows from the seat's side
  * (spring.quick, scale 0.96 → 1 with opacity) and leaves the way it came, a pixel tail toward the seat; in the strip the
- * name leads the line. Under reduced motion it only fades.
+ * name leads the line and it cross-fades (opacity only). Under reduced motion it only fades.
  */
 function Bubble({ bubble, team, place, side, leaving = false, reduced }: {
     bubble: CoachBubble;
@@ -187,8 +263,9 @@ function Bubble({ bubble, team, place, side, leaving = false, reduced }: {
     reduced: boolean;
 }) {
     const present = useIsPresent() && !leaving;
-    const motion = reduced
-        ? appear(true)
+    // at a seat it grows from there; in the strip (and in the goal's place, R19) it cross-fades
+    const motion = reduced || place === 'strip'
+        ? appear(reduced)
         : { initial: { opacity: 0, scale: 0.96 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.96 }, transition: spring.quick };
     return (
         <m.div
@@ -358,13 +435,17 @@ function Mini({ flight, trump, from }: { flight: Flight; trump: Boja | null; fro
     );
 }
 
-/** Exit in the deck room (§5.1, Ruling 69): quiet, beside the deck; off a phone its line under it, else for screen readers. */
+/**
+ * Exit in the deck room (§5.1, Ruling 69): a quiet chip beside the deck, its hit area the app's 44 px (R20: padding and
+ * a negative margin, over the display-only grid and the room's clearance); off a phone its line under it, else for
+ * screen readers.
+ */
 function Exit({ exit, phone, width }: { exit: NonNullable<Coach['exit']>; phone: boolean; width: number }) {
     const id = useId();
     return (
         <div data-testid="coach-exit" className="board-lesson__exit">
-            <button type="button" className="board-lesson__exit-button t-footnote font-semibold press" aria-describedby={id} onClick={exit.onExit}>
-                {exit.label}
+            <button type="button" className="board-lesson__exit-button press" aria-describedby={id} onClick={exit.onExit}>
+                <span className="board-lesson__exit-chip t-footnote font-semibold">{exit.label}</span>
             </button>
             <span id={id} className={phone ? 'sr-only' : 'board-lesson__exit-line t-footnote'} style={phone ? undefined : { maxWidth: width }}>
                 {exit.line}

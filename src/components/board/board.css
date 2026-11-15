@@ -964,6 +964,75 @@
 .board-lesson__goal :is(button, a[href]) {
     pointer-events: auto;
 }
+/* The goal's parts, as the page builds them (coach.ts GoalDensity), sized by the room's density (Ruling R18): roomy, the
+   title at 1.75rem over the sub-line over "Zašto?"; compact (≤ 44 in all), the title at 1.25rem on one line over the
+   sub-line with "Zašto?" after it on one footnote line, the sub-line cut where it runs long; tight, the title alone with
+   "Zašto?" after it */
+.board-goal,
+.board-goal__more {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+}
+.board-goal__title {
+    max-width: 100%;
+    margin: 0;
+    color: var(--accent);
+    font-family: var(--font-pix);
+    font-size: 1.75rem;
+    line-height: 1.05;
+    letter-spacing: 0.01em;
+}
+.board-goal__sub {
+    min-width: 0;
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+}
+/* a quiet text button; its hit area reaches 44 px tall, over the goal's own text and the felt */
+.board-goal__why {
+    flex-shrink: 0;
+    margin: -13px -6px;
+    padding: 13px 6px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.board-lesson__goal:not([data-density="roomy"]) .board-goal__title {
+    overflow: hidden;
+    font-size: 1.25rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-lesson__goal[data-density="compact"] .board-goal__more {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+}
+.board-lesson__goal[data-density="compact"] .board-goal__sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.board-lesson__goal[data-density="tight"] .board-goal {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+}
+.board-lesson__goal[data-density="tight"] .board-goal__sub {
+    display: none;
+}
 /* a seat's bubble at its bubble spot (seatSpot's bubbleSpot, inline: left, top, the right seat's translate, max-width) */
 .board-lesson__spot {
     position: absolute;
@@ -991,17 +1060,14 @@
 .board-lesson__tail[data-side="top-left"] { top: -4px; left: 10px; }
 .board-lesson__tail[data-side="top-right"] { top: -4px; right: 10px; }
 .board-lesson__tail[data-side="bottom-left"] { bottom: -4px; left: 10px; }
-/* the lesson strip (upright, a seat the lesson takes, the declaration moment): up to two rows of 40 under the goal, the
-   newest on top; where there is none, at the bottom of the goal room, under the goal line. Each row: the name leads its
-   line, two lines at most */
+/* the lesson strip (upright, a seat the lesson takes or whose bubble would meet another piece, the declaration moment):
+   up to two rows of 40 under the goal, the newest on top; where there is none, in the goal room under the goal line, or
+   in the goal's place while the goal fades out (Ruling R19). Each row: the name leads its line, two lines at most */
 .board-lesson__strip {
     position: absolute;
     display: flex;
     flex-direction: column;
     gap: 2px;
-}
-.board-lesson__strip[data-fallback] {
-    justify-content: flex-end;
 }
 .board-lesson__strip .board-lesson__bubble {
     max-height: 40px;
@@ -1060,23 +1126,30 @@
     bottom: 0;
     z-index: 2;
 }
-/* quiet: an ink chip in the counter's row, 18 tall; its hit area reaches 6 px further down, into the room's clearance */
+/* quiet: an ink chip in the counter's row, 18 tall. Its button is the app's 44-px hit area (Ruling R20): padding round
+   the chip and a negative margin as large, so the chip stays put; it reaches over the display-only grid above and left
+   of it and 6 px down into the room's clearance (coachRooms keeps 6 px round every room), never onto another control */
 .board-lesson__exit-button {
-    position: relative;
-    display: block;
-    height: 18px;
-    padding: 0 4px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -20px 0 -6px -12px;
+    padding: 20px 0 6px 12px;
     border: 0;
-    background: var(--material-ink);
+    background: none;
     color: var(--text-2);
-    white-space: nowrap;
     cursor: pointer;
     pointer-events: auto;
 }
-.board-lesson__exit-button::after {
-    content: "";
-    position: absolute;
-    inset: 0 0 -6px;
+.board-lesson__exit-chip {
+    display: block;
+    height: 18px;
+    padding: 0 4px;
+    background: var(--material-ink);
+    white-space: nowrap;
 }
 @media (hover: hover) {
     .board-lesson__exit-button:hover {

@@ -57,6 +57,37 @@ export interface Coach {
     onPause?: (paused: boolean) => void;
 }
 
+/**
+ * How dense the goal line is (Ruling R18), from its room's height (coachRooms' goal: 44 to 120 tall). The board sets it
+ * as `data-density` on the goal's container (`coach-goal`), and board.css sizes the goal's parts by it, so the page
+ * builds `goal` from these classes (its own test ids on the root):
+ *
+ *     <div className="board-goal">
+ *         <p className="board-goal__title">Odgovori na boju.</p>
+ *         <p className="board-goal__more">
+ *             <span className="board-goal__sub">Ne daj im bodove.</span>
+ *             <button type="button" className="board-goal__why">Zašto?</button>
+ *         </p>
+ *     </div>
+ *
+ * - `roomy` (a room 120 tall): the title in the pixel face at 1.75rem, the sub-line (footnote) under it, "Zašto?" under
+ *   that: 120 at most (two title lines, two sub-lines and "Zašto?" at the narrowest rooms);
+ * - `compact` (44 to 120): the title at 1.25rem on one line, then the sub-line with "Zašto?" after it on one footnote
+ *   line, the sub-line cut with an ellipsis where it runs past the room (the live region and the "Zašto?" sheet say it
+ *   whole): 44 at most;
+ * - `tight` (under 44, the R14 tier; coachRooms gives none today): the title alone at 1.25rem, "Zašto?" after it.
+ * The sub-line is optional; "Zašto?" keeps a 44-px hit area that overlaps only the goal's own text and the felt.
+ */
+export type GoalDensity = 'roomy' | 'compact' | 'tight';
+
+/** The most a goal of each density takes, from its room's top (R18): what a bubble under it leaves alone (R19). */
+export const GOAL_HEIGHT: Record<GoalDensity, number> = { roomy: 120, compact: 44, tight: 44 };
+
+export function goalDensity(roomHeight: number): GoalDensity {
+    if (roomHeight >= GOAL_HEIGHT.roomy) return 'roomy';
+    return roomHeight >= GOAL_HEIGHT.compact ? 'compact' : 'tight';
+}
+
 /** The lesson layer replaces the panel (Škola bele redesign §7.1): with a goal, bubbles or the deck, no panel shows. */
 export const lessonLayer = (coach: Coach | undefined): boolean =>
     coach !== undefined && (coach.goal != null || coach.bubbles !== undefined || coach.deck !== undefined);
