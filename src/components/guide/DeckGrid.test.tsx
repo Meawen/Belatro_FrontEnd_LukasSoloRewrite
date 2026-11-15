@@ -1,0 +1,65 @@
+import { describe, test, expect, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MotionProvider } from '../../motion/MotionProvider'
+import { DeckGrid } from './DeckGrid'
+
+// Škola bele's deck (redesign §5.8): 32 slots, a row per suit and a column per rank, so its shape teaches the deck. The
+// board shows it compact and display-only; the finish shows it large, every slot a button
+
+const SUITS = ['HERC', 'KARA', 'PIK', 'TREF']
+const RANKS = ['SEDMICA', 'OSMICA', 'DEVETKA', 'DESETKA', 'DECKO', 'BABA', 'KRALJ', 'AS']
+const slots = () => [...document.querySelectorAll<HTMLElement>('[data-slot]')]
+const ids = (elements: HTMLElement[]) => elements.map((one) => one.dataset.slot)
+
+describe('DeckGrid (Škola bele redesign §5.8)', () => {
+    test('32 slots in suit rows (Herc, Karo, Pik, Tref) and rank columns (7 to As)', () => {
+        render(<MotionProvider><DeckGrid cards={[]} trump={null} size="compact" /></MotionProvider>)
+        expect(slots()).toHaveLength(32)
+        expect(ids(slots())).toEqual(SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`)))
+        // a row per suit, its eight slots in rank order
+        const rows = [...document.querySelectorAll<HTMLElement>('[data-row]')]
+        expect(rows.map((row) => row.dataset.row)).toEqual(SUITS)
+        rows.forEach((row, i) => expect(ids([...row.querySelectorAll<HTMLElement>('[data-slot]')])).toEqual(RANKS.map((rank) => `${SUITS[i]}-${rank}`)))
+    })
+
+    test('data-got on exactly the given cards; the trump row is marked', () => {
+        const cards = ['HERC-AS', 'KARA-SEDMICA', 'TREF-DECKO', 'PIK-DESETKA']
+        render(<MotionProvider><DeckGrid cards={cards} trump="HERC" size="compact" /></MotionProvider>)
+        expect(ids(slots().filter((one) => one.hasAttribute('data-got'))).sort()).toEqual([...cards].sort())
+        expect([...document.querySelectorAll<HTMLElement>('[data-row][data-trump]')].map((row) => row.dataset.row)).toEqual(['HERC'])
+    })
+
+    test('compact: display-only, no buttons, hidden from screen readers (the board says the count)', () => {
+        const { container } = render(<MotionProvider><DeckGrid cards={['HERC-AS']} trump={null} size="compact" onPick={vi.fn()} /></MotionProvider>)
+        expect(screen.queryAllByRole('button')).toHaveLength(0)
+        expect(container.querySelector('[data-size="compact"]')).toHaveAttribute('aria-hidden', 'true')
+        // 9 × 12 slots, 2 apart (spec §5.8)
+        expect(slots()[0]).toHaveClass('w-[9px]', 'h-[12px]')
+        expect(container.querySelector('[data-size="compact"]')).toHaveClass('gap-[2px]')
+    })
+
+    test('large with onPick: 32 buttons named by card; a press picks it; the picked one is pressed', () => {
+        const onPick = vi.fn()
+        const all = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+        const { rerender } = render(<MotionProvider><DeckGrid cards={all} trump="HERC" size="large" onPick={onPick} /></MotionProvider>)
+        const buttons = screen.getAllByRole('button')
+        expect(buttons).toHaveLength(32)
+        expect(buttons[0]).toHaveAccessibleName('7 Herc')
+        expect(buttons[7]).toHaveAccessibleName('As Herc')
+        expect(buttons[31]).toHaveAccessibleName('As Tref')
+        // 14 × 19 slots
+        expect(slots()[0]).toHaveClass('w-[14px]', 'h-[19px]')
+        fireEvent.click(screen.getByRole('button', { name: 'Decko Herc' }))
+        expect(onPick).toHaveBeenCalledWith('HERC-DECKO')
+        buttons.forEach((one) => expect(one).toHaveAttribute('aria-pressed', 'false'))
+        rerender(<MotionProvider><DeckGrid cards={all} trump="HERC" size="large" onPick={onPick} picked="HERC-DECKO" /></MotionProvider>)
+        expect(screen.getByRole('button', { name: 'Decko Herc' })).toHaveAttribute('aria-pressed', 'true')
+        expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1)
+    })
+
+    test('large without onPick has no buttons', () => {
+        render(<MotionProvider><DeckGrid cards={['HERC-AS']} trump={null} size="large" /></MotionProvider>)
+        expect(screen.queryAllByRole('button')).toHaveLength(0)
+        expect(slots()).toHaveLength(32)
+    })
+})
