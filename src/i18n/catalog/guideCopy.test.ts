@@ -117,6 +117,27 @@ describe("Škola bele's lesson copy (redesign spec §5.4, §5.5, §5.10, §5.11)
         expect(hr.guide.say.illegal.followSuit).toBe('E, ne može! Imaš Tref.')
     })
 
+    test("rulings R26–R28: where the copy leaves the spec's drafts", () => {
+        // R26: English names cards by the board's ranks (Kralj, Baba, Decko, As), never King, Queen, Jack or Ace
+        for (const [path, text] of guideTexts(en)) expect(text, path).not.toMatch(/\b(King|Queen|Jack|Ace)\b/)
+        expect(en.guide.goal.lead.sub).toBe("The As Tref is gone. What's top now?")
+        expect(en.guide.goal.bela.sub).toBe('Trump Kralj and Baba: 20 points.')
+        expect(en.guide.say.other.followAfterCut).toBe('Allowed, but Ana takes it. Give her less: the Decko.')
+        expect(en.guide.beat.foulSeen).toEqual(['Kralj Tref? So he had Tref when he trumped!'])
+        // R27: the challenge's goal names the board's button (the draft said "Report the foul.")
+        expect(en.guide.goal.challenge.goal).toBe(`${en.board.challenge.button} the foul.`)
+        // R28: no gendered participle for the learner (the drafts said "Sve si ih odigrao" and "Pali ste!")
+        expect(hr.guide.finish.line).toBe('Sve 32 karte jednog dijeljenja su u tvom špilu.')
+        expect(en.guide.finish.line).toBe('All 32 cards of one hand are in your deck.')
+        expect(hr.guide.beat.padanje[0]).toBe('Pad! Svih 232 je naše.')
+        // R28: "a ti imaš" (the drafts said "a imaš"), and "Baš na vrijeme!" (the draft said "Točno sad!")
+        expect(hr.guide.say.illegal.bela).toBe('Ivo je otvorio Hercom, a ti imaš Herc.')
+        expect(hr.guide.say.illegal.followTrump).toBe('Otvorila sam adutom, a ti imaš Herc.')
+        expect(hr.guide.say.challengeNow).toBe('Baš na vrijeme! Prvo vidi što je bilo.')
+        // kept as drafted: the owner liked it in the mockups
+        expect(hr.guide.say.illegal.followSuit).toMatch(/^E, ne može!/)
+    })
+
     test('ruling R1: the dalje beat is Stipe\'s line alone, and Ivo\'s "Dalje." is his bid, the board\'s Pass', () => {
         expect(hr.guide.beat.dalje).toEqual(['Idem po kavu. Igraj ti.'])
         expect(en.guide.beat.dalje).toEqual(['Off for a coffee. You play.'])

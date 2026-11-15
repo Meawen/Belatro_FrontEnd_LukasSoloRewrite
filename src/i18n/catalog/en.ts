@@ -1527,18 +1527,19 @@ export const en = {
             action: 'Take a seat',
         },
         // the goal line at each of the learner's ten moves (§5.4): what to do (about 30 characters at most) and, under
-        // it, what makes the smart pick (about 45); mus has no second line
+        // it, what makes the smart pick (about 45); mus has no second line. Not the spec's drafts word for word: cards
+        // by the board's rank names (ruling R26), and the challenge by its button's name (R27).
         goal: {
             mus: { goal: 'Mus! You must call trump.' },
             followSuit: { goal: 'Follow suit.', sub: "Don't give away points." },
             mustTrump: { goal: 'No Karo? Trump it.', sub: 'Save your bela.' },
-            lead: { goal: 'Your lead.', sub: "The Tref Ace is gone. What's top now?" },
-            bela: { goal: 'Call bela.', sub: 'Trump King and Queen: 20 points.' },
+            lead: { goal: 'Your lead.', sub: "The As Tref is gone. What's top now?" },
+            bela: { goal: 'Call bela.', sub: 'Trump Kralj and Baba: 20 points.' },
             followAfterCut: { goal: 'Follow suit.', sub: 'Ana trumped, the trick is hers.' },
             followTrump: { goal: 'Trump on trump.', sub: 'Ana led a Herc.' },
             followPik: { goal: 'Follow suit.', sub: 'Ana led a Pik.' },
             lastTrick: { goal: 'Last trick.', sub: 'Worth 10 extra points.' },
-            challenge: { goal: 'Report the foul.', sub: 'Ivo trumped while holding Tref.' },
+            challenge: { goal: 'Challenge the foul.', sub: 'Ivo trumped while holding Tref.' },
         } satisfies Record<Move, GoalLine> as Record<Move, GoalLine>,
         // a refused move, said in one seat bubble (§5.4, about 60 characters at most; script.ts says who): a card the
         // rules don't allow (Ivo or Ana), an allowed card or suit that isn't the smart pick (Mara), the right card
@@ -1552,14 +1553,14 @@ export const en = {
                 followTrump: 'I led trump, and you have a Herc.',
                 followPik: 'You have a Pik, so Pik it is.',
             } satisfies Partial<Record<Move, string>> as Partial<Record<Move, string>>,
-            // at mus, another suit
+            // at mus, another suit; the cards by the board's rank names (R26), not the drafts' King, Queen and Jack
             other: {
-                mus: "You can, but you've three Herc, King and Queen too.",
+                mus: "You can, but you've three Herc, Kralj and Baba too.",
                 followSuit: "Allowed, but Ivo takes it. Give him the 9, it's worth 0.",
-                mustTrump: 'Allowed, but keep King and Queen for bela.',
+                mustTrump: 'Allowed, but keep Kralj and Baba for bela.',
                 lead: 'Allowed, but the 10 is the top Tref now.',
-                bela: "The Queen's fine too, but play the King and call bela.",
-                followAfterCut: 'Allowed, but Ana takes it. Give her less: the Jack.',
+                bela: "The Baba's fine too, but play the Kralj and call bela.",
+                followAfterCut: 'Allowed, but Ana takes it. Give her less: the Decko.',
             } satisfies Partial<Record<Move, string>> as Partial<Record<Move, string>>,
             // the Kralj played without bela
             bela: 'Call bela too: pick “Play + Bela”.',
@@ -1568,12 +1569,13 @@ export const en = {
             challengeNow: 'Right on time! First see what happened.',
         },
         // the story beats (§5.5): one bubble per line, in order (script.ts says who says each). dalje is Stipe's line
-        // from your seat before he hands you the cards; Ivo's "Pass." there is his bid.
+        // from your seat before he hands you the cards; Ivo's "Pass." there is his bid. foulSeen names the card as the
+        // board does, "Kralj Tref" (R26; the draft said "Tref King").
         beat: {
             dalje: ['Off for a coffee. You play.'],
             zvanja: ['Four Tref in a row: 50 in declarations!', "And I've only 20…"],
             foul: ["Hm, Ivo's trumping? Remember that."],
-            foulSeen: ['Tref King? So he had Tref when he trumped!'],
+            foulSeen: ['Kralj Tref? So he had Tref when he trumped!'],
             padanje: ['You fell! All 232 are ours.', "102 isn't more than 130… but wait."],
             foulFound: ['Ivo cheated. The whole hand is ours!', 'Oh no…'],
         },
@@ -1614,10 +1616,11 @@ export const en = {
             label: (n: number) => `Deck ${n} / 32`,
         },
         // the finish (§5.9): its pixel title over the full deck, one line, the ways on (hand 2, again; Exit is
-        // guide.exit), the guest's line (signed out only), and a tapped card's points ("Decko Herc" as cards.card names it)
+        // guide.exit), the guest's line (signed out only), and a tapped card's points ("Decko Herc" as cards.card names it).
+        // The line says what the Croatian says since R28 (the deck holds a hand's 32 cards), not the sketch's draft.
         finish: {
             title: 'THE DECK IS YOURS.',
-            line: 'Every card of one hand. You played through them all.',
+            line: 'All 32 cards of one hand are in your deck.',
             play: 'Play hand 2',
             again: 'Replay Bela school',
             guest: "You'll play as a guest: no account needed.",

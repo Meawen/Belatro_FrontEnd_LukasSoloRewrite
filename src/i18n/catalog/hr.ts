@@ -1170,12 +1170,13 @@ export const hr = {
             challenge: { goal: 'Prijavi prekršaj.', sub: 'Ivo je rezao, a imao je Tref.' },
         },
         say: {
+            // bela and followTrump say "a ti imaš", not the draft's "a imaš" (R28)
             illegal: {
                 followSuit: 'E, ne može! Imaš Tref.',
                 mustTrump: 'Nemaš Karo, moraš rezati Hercom.',
-                bela: 'Ivo je otvorio Hercom, a imaš Herc.',
+                bela: 'Ivo je otvorio Hercom, a ti imaš Herc.',
                 followAfterCut: 'Imaš Tref, iako sam ja rezala.',
-                followTrump: 'Otvorila sam adutom, a imaš Herc.',
+                followTrump: 'Otvorila sam adutom, a ti imaš Herc.',
                 followPik: 'Imaš Pik, moraš na Pik.',
             },
             other: {
@@ -1189,14 +1190,16 @@ export const hr = {
             bela: 'Zovi i belu: odaberi „Baci + bela”.',
             challengeEarly: 'Još nitko nije prekršio pravila.',
             challengeFoul: 'Dobro uočeno! Ovdje prijavljuješ nakon dijeljenja.',
-            challengeNow: 'Točno sad! Prvo vidi što je bilo.',
+            // "Baš na vrijeme!", not the draft's "Točno sad!" (R28)
+            challengeNow: 'Baš na vrijeme! Prvo vidi što je bilo.',
         },
+        // padanje opens with "Pad!", not the draft's "Pali ste!": no gendered participle for the learner (R28)
         beat: {
             dalje: ['Idem po kavu. Igraj ti.'],
             zvanja: ['Četiri Trefa zaredom: zvanje od 50!', 'A ja samo 20…'],
             foul: ['Hm, Ivo reže? Zapamti ovo.'],
             foulSeen: ['Kralj Tref? Pa imao je Tref kad je rezao!'],
-            padanje: ['Pali ste! Svih 232 je naše.', '102 nije više od 130… ali čekaj.'],
+            padanje: ['Pad! Svih 232 je naše.', '102 nije više od 130… ali čekaj.'],
             foulFound: ['Ivo je varao. Cijelo dijeljenje je naše!', 'Ajme…'],
         },
         bid: {
@@ -1228,9 +1231,10 @@ export const hr = {
         deck: {
             label: (n: number) => `Špil ${n} / 32`,
         },
+        // the line has no gendered participle for the learner, unlike the sketch's "Sve si ih odigrao" (R28)
         finish: {
             title: 'ŠPIL JE TVOJ.',
-            line: 'Sve karte jednog dijeljenja. Sve si ih odigrao.',
+            line: 'Sve 32 karte jednog dijeljenja su u tvom špilu.',
             play: 'Igraj drugo dijeljenje',
             again: 'Ponovi Školu bele',
             guest: 'Igrat ćeš kao gost, račun ti ne treba.',
