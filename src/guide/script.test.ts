@@ -3,8 +3,11 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import hand1 from './hand1.recording.json'
-import { LESSONS, LESSON_RULES, RECORDING_FORMAT, refusalOf, stepsOf, storedHands, type LessonKey } from './script'
-import { cardId } from '../components/board/model/rules'
+import {
+    BEAT_SEATS, LESSONS, LESSON_RULES, RECORDING_FORMAT, SPEAKER, deckOf, holdMs, matches, refusalOf, speakerOf, stepsOf, storedHands, trumpOf,
+    type BeatLesson, type LessonKey, type MoveLesson, type RefusalKind,
+} from './script'
+import { cardId, type CardId } from '../components/board/model/rules'
 import { blokRows, endedHand } from '../components/board/model/hands'
 import { RULE_SECTIONS } from '../components/info/rulesData'
 import type { CoachMove } from '../components/board/coach'
@@ -163,9 +166,6 @@ describe('Škola bele hand 1: the recording and its steps (open beta §7.2)', ()
             ['followSuit', true, { kind: 'challenge' }, 'challengeEarly'],
             // after the foul it would be right, and would end the hand at once
             ['bela', true, { kind: 'challenge' }, 'challengeFoul'],
-            // a stop before the foul: read it first
-            ['dalje', true, { kind: 'challenge' }, 'readFirst'],
-            ['zvanja', true, { kind: 'challenge' }, 'readFirst'],
             // a stop from the foul on (Ruling 69): a challenge would be right there (ivo held Kralj Tref)
             ['foul', true, { kind: 'challenge' }, 'challengeFoul'],
             ['foulSeen', true, { kind: 'challenge' }, 'challengeFoul'],
@@ -220,5 +220,146 @@ describe('Škola bele hand 1: the recording and its steps (open beta §7.2)', ()
         expect(blokRows(found, teamOf(all.at(-1)!))).toEqual([{ handNo: 1, a: 232, b: 0, padanje: null, capot: null }])
         expect(found[0].challenges).toEqual([{ order: 0, player: 'ti', success: true }])
         expect(found[0].handSummary).toMatchObject({ teamADeclPoints: 70, teamBDeclPoints: 0, padanje: false, finalScoreA: 232, finalScoreB: 0 })
+    })
+})
+
+describe('Škola bele hand 1: who says what, the holds and the deck (redesign §5.4, §5.5, §5.8)', () => {
+    const CHALLENGES = ['challengeEarly', 'challengeFoul', 'challengeNow'] as const
+    const publicAt = (frame: number) => (guide.frames[frame].body as PrivateGameView).publicPart
+    const seats = publicAt(1).seatingOrder.map((seat) => seat.id)
+
+    test('SPEAKER names the spec §5.4 speakers', () => {
+        expect(SPEAKER.followSuit).toEqual({ illegal: 'ana', otherCard: 'mara' })
+        expect(SPEAKER.mustTrump).toEqual({ illegal: 'ivo', otherCard: 'mara' })
+        expect(SPEAKER).toEqual({
+            mus: { bid: 'mara', pass: 'mara' },
+            followSuit: { illegal: 'ana', otherCard: 'mara' },
+            mustTrump: { illegal: 'ivo', otherCard: 'mara' },
+            lead: { otherCard: 'mara' },
+            bela: { illegal: 'ana', otherCard: 'mara', bela: 'mara' },
+            followAfterCut: { illegal: 'ana', otherCard: 'mara' },
+            followTrump: { illegal: 'ana' },
+            followPik: { illegal: 'ana' },
+            lastTrick: {},
+            challenge: {},
+        })
+        // the moves are the steps with a move, in order
+        expect(Object.keys(SPEAKER)).toEqual(guide.steps.filter((step) => step.move !== null).map((step) => step.lesson))
+        // every refusal a press at a move can get has a speaker: any other card of the hand (with bela too where the pair
+        // is in it), any other bid
+        for (const step of guide.steps.filter((each) => each.move !== null)) {
+            const hand = (guide.frames[step.frame].body as PrivateGameView).hand
+            const pair = hand.filter((each) => each.boja === 'HERC' && (each.rank === 'KRALJ' || each.rank === 'BABA'))
+            const presses: CoachMove[] = [
+                ...hand.map((each) => play(each.boja, each.rank)),
+                ...(pair.length === 2 ? pair.map((each) => play(each.boja, each.rank, true)) : []),
+                ...(['KARA', 'HERC', 'TREF', 'PIK'] as const).map((trump): CoachMove => ({ kind: 'bid', trump })),
+                { kind: 'pass' },
+            ]
+            for (const m of presses.filter((each) => !matches(step.move!, each))) {
+                const refusal = refusalOf(guide.steps, step.index, true, m)
+                if (refusal === null) continue
+                const speaker = SPEAKER[step.lesson as MoveLesson][refusal]
+                expect(speaker, `${step.lesson} ${JSON.stringify(m)}`).toBeDefined()
+                expect(['mara', 'ivo', 'ana'], `${step.lesson} ${refusal}`).toContain(speaker)
+            }
+        }
+    })
+
+    test('speakerOf gives Mara every challenge refusal, at a beat too', () => {
+        expect(speakerOf('foulSeen', 'challengeFoul')).toBe('mara')
+        for (const lesson of LESSONS) for (const kind of CHALLENGES) expect(speakerOf(lesson, kind), `${lesson} ${kind}`).toBe('mara')
+        // otherwise the move's own speaker
+        const cases: [LessonKey, RefusalKind, string][] = [
+            ['followSuit', 'illegal', 'ana'], ['followSuit', 'otherCard', 'mara'], ['mustTrump', 'illegal', 'ivo'],
+            ['bela', 'bela', 'mara'], ['bela', 'illegal', 'ana'], ['mus', 'bid', 'mara'], ['followPik', 'illegal', 'ana'],
+        ]
+        for (const [lesson, kind, speaker] of cases) expect(speakerOf(lesson, kind), `${lesson} ${kind}`).toBe(speaker)
+    })
+
+    test('BEAT_SEATS has the spec §5.5 order', () => {
+        // dalje is Stipe's line only, from my seat: Ivo's "Dalje." is his bid bubble (ruling R1)
+        expect(BEAT_SEATS).toEqual({
+            dalje: ['ti'],
+            zvanja: ['mara', 'ivo'],
+            foul: ['mara'],
+            foulSeen: ['mara'],
+            padanje: ['ivo', 'mara'],
+            foulFound: ['mara', 'ivo'],
+        })
+        // the beats are the steps without a move, in order
+        expect(Object.keys(BEAT_SEATS)).toEqual(guide.steps.filter((step) => step.move === null).map((step) => step.lesson))
+        // one seat per line of the beat, in both catalogs, and each a seat of the recording
+        for (const [lesson, speakers] of Object.entries(BEAT_SEATS) as [BeatLesson, readonly string[]][]) {
+            expect(en.guide.beat[lesson], `en ${lesson}`).toHaveLength(speakers.length)
+            expect(hr.guide.beat[lesson], `hr ${lesson}`).toHaveLength(speakers.length)
+            for (const seat of speakers) expect(seats, lesson).toContain(seat)
+        }
+    })
+
+    test('holdMs clamps', () => {
+        expect(holdMs('')).toBe(1500)
+        expect(holdMs('x'.repeat(100))).toBe(3500)
+        expect(holdMs('x'.repeat(20))).toBe(2100)
+        // 1200 + 45 per character, between 1500 and 3500 (spec §5.5)
+        expect(holdMs('x'.repeat(6))).toBe(1500)
+        expect(holdMs('x'.repeat(7))).toBe(1515)
+        expect(holdMs('x'.repeat(51))).toBe(3495)
+        expect(holdMs('x'.repeat(52))).toBe(3500)
+    })
+
+    test('deckOf the whole recording is the 32 cards once each', () => {
+        const deck = deckOf(fedTo(guide.frames.length - 1))
+        expect(deck).toHaveLength(32)
+        const every = (['HERC', 'KARA', 'PIK', 'TREF'] as const).flatMap((boja) =>
+            (['SEDMICA', 'OSMICA', 'DEVETKA', 'DESETKA', 'DECKO', 'BABA', 'KRALJ', 'AS'] as const).map((rank) => cardId(card(boja, rank))))
+        expect([...deck].sort()).toEqual([...every].sort())
+        // trick by trick, each in play order from its lead: the first trick is Ivo's Tref Ace and my 9
+        expect(deck.slice(0, 4)).toEqual(['TREF-AS', 'KARA-SEDMICA', 'TREF-SEDMICA', 'TREF-DEVETKA'])
+        expect(deck.slice(28)).toEqual(['PIK-DEVETKA', 'TREF-BABA', 'PIK-KRALJ', 'PIK-DESETKA'])
+        expect(deckOf([])).toEqual([])
+    })
+
+    test('deckOf grows by four per completed trick', () => {
+        let before: CardId[] = []
+        guide.frames.forEach((frame, i) => {
+            if (frame.channel !== 'private') return
+            const deck = deckOf(fedTo(i))
+            const view = frame.body.publicPart
+            expect(deck, `frame ${i}`).toHaveLength(4 * ((view.tricksWonA ?? 0) + (view.tricksWonB ?? 0)))
+            // the deck only fills: what was in stays, in its order
+            expect(deck.slice(0, before.length), `frame ${i}`).toEqual(before)
+            before = deck
+        })
+        expect(deckOf(fedTo(guide.steps[at('followSuit')].frame))).toEqual([])
+        expect(deckOf(fedTo(guide.steps[at('lastTrick')].frame))).toHaveLength(28)
+        // full when the last trick ends, just before padanje
+        expect(deckOf(fedTo(guide.steps[at('padanje')].frame))).toHaveLength(32)
+    })
+
+    test('trumpOf is HERC after mus', () => {
+        // while bidding, ti's call (the mus step) included: none yet
+        expect(trumpOf(publicAt(guide.steps[at('dalje')].frame))).toBeNull()
+        expect(trumpOf(publicAt(guide.steps[at('mus')].frame))).toBeNull()
+        for (const step of guide.steps.slice(at('mus') + 1)) expect(trumpOf(publicAt(step.frame)), step.lesson).toBe('HERC')
+    })
+
+    test('refusalOf never says readFirst', () => {
+        const presses: CoachMove[] = [{ kind: 'pass' }, { kind: 'bid', trump: 'KARA' }, play('TREF', 'DEVETKA'), play('HERC', 'SEDMICA'), { kind: 'challenge' }]
+        for (const step of guide.steps) {
+            for (const ready of [true, false]) {
+                for (const m of presses) expect(refusalOf(guide.steps, step.index, ready, m), `${step.lesson} ${ready} ${JSON.stringify(m)}`).not.toBe('readFirst')
+            }
+        }
+        // a beat waits on no one (spec §5.5): a press there says nothing
+        for (const step of guide.steps.filter((each) => each.move === null)) {
+            for (const m of presses.slice(0, 4)) expect(refusalOf(guide.steps, step.index, true, m), `${step.lesson} ${JSON.stringify(m)}`).toBeNull()
+        }
+        // a challenge there says the real rule, as at a move: before the foul it would be wrong
+        expect(refusalOf(guide.steps, at('dalje'), true, { kind: 'challenge' })).toBe('challengeEarly')
+        expect(refusalOf(guide.steps, at('zvanja'), true, { kind: 'challenge' })).toBe('challengeEarly')
+        expect(refusalOf(guide.steps, at('foulSeen'), true, { kind: 'challenge' })).toBe('challengeFoul')
+        // a press of another kind than the step's move (a card at the bid): nothing to say
+        expect(refusalOf(guide.steps, at('mus'), true, play('TREF', 'DEVETKA'))).toBeNull()
     })
 })

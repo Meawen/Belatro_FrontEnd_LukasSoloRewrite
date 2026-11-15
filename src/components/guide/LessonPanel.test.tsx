@@ -176,7 +176,7 @@ describe('LessonPanel (open beta §7.2)', () => {
             ['mus', 'pass', en.guide.refuse.pass],
             ['followSuit', 'challengeEarly', en.guide.refuse.challengeEarly],
             ['bela', 'challengeFoul', en.guide.refuse.challengeFoul],
-            ['padanje', 'readFirst', en.guide.refuse.readFirst],
+            ['padanje', 'challengeNow', en.guide.refuse.challengeNow],
         ]
         for (const [lesson, refusal, line] of cases) {
             const { panel, unmount } = show(lesson, { refusal })

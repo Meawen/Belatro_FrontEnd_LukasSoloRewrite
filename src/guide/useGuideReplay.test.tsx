@@ -168,7 +168,8 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         expect(result.current.coach.marked).toBeUndefined()
         expect(result.current.coach.allowed({ kind: 'pass' })).toBe(false)
         act(() => result.current.coach.onRefused?.({ kind: 'challenge' }))
-        expect(result.current.refusal).toBe('readFirst')
+        // a beat waits on no one (redesign §5.5): a challenge there says the real rule, before the foul
+        expect(result.current.refusal).toBe('challengeEarly')
         act(() => result.current.next())
         expect(result.current.refusal).toBeNull()
         untilReady(result)
