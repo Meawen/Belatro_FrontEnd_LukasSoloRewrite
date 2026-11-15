@@ -1,0 +1,149 @@
+import { describe, test, expect } from 'vitest'
+import { LESSONS } from '../../guide/script'
+import { en } from './en'
+import { hr } from './hr'
+import type { Catalog } from './types'
+
+// Škola bele's one-line copy (redesign spec §5.4, §5.5, §5.9–§5.11, and the plan's copy rules), in hr and en.
+
+/** The learner's ten moves and the six story beats (script.ts's MoveLesson and BeatLesson, from Task 7). */
+const MOVES = ['mus', 'followSuit', 'mustTrump', 'lead', 'bela', 'followAfterCut', 'followTrump', 'followPik', 'lastTrick', 'challenge']
+const BEATS = ['dalje', 'zvanja', 'foul', 'foulSeen', 'padanje', 'foulFound']
+
+/** Today's hand-1 copy, which the old LearnPage still reads. Task 9 deletes these keys, and then this list. */
+const LEGACY = ['intro', 'next', 'lessons', 'do', 'illegal', 'other', 'refuse', 'end']
+
+/** The limits (spec §5.11): a bubble line, a goal line, its sub-line. */
+const BUBBLE = 60
+const GOAL = 30
+const SUB = 45
+
+const length = (text: string) => [...text].length
+
+/** A function leaf's sample arguments, by its path under `guide` (a function without one fails the walk). */
+const SAMPLE: Record<string, unknown[]> = {
+    'deck.label': [32],
+    'bid.call': ['Herc'],
+    'finish.points': ['9 Herc', 14, 0],
+    'hand2.why.follow': ['Tref'],
+    'hand2.why.beat': ['Tref'],
+    'hand2.why.cut': ['Karo', 'Herc'],
+    'hand2.why.overCut': ['Karo'],
+    'hand2.why.any': ['Pik'],
+    // legacy (Task 9 deletes them)
+    'intro.trumpOrder': ['Decko, 9, As, 10, Kralj, Baba, 8, 7'],
+    'intro.plainOrder': ['As, 10, Kralj, Baba, Decko, 9, 8, 7'],
+}
+
+/** Every string under `node` as [path, text], depth-first; a function is called with its sample. */
+function texts(node: object, prefix = ''): [string, string][] {
+    return Object.entries(node).flatMap(([key, value]): [string, string][] => {
+        const path = prefix ? `${prefix}.${key}` : key
+        if (typeof value === 'string') return [[path, value]]
+        if (typeof value === 'function') {
+            const args = SAMPLE[path]
+            if (!args) throw new Error(`no sample for guide.${path}`)
+            return [[path, String((value as (...a: unknown[]) => unknown)(...args))]]
+        }
+        return texts(value as object, path)
+    })
+}
+
+/** The guide's strings, without the legacy keys. */
+const guideTexts = (c: Catalog) => texts(Object.fromEntries(Object.entries(c.guide).filter(([key]) => !LEGACY.includes(key))))
+
+/** Every line a seat bubble says: the refusals, the beats, and the bids (a call once per suit, as the board names it). */
+function bubbles(c: Catalog): [string, string][] {
+    const { say, beat, bid } = c.guide
+    return [
+        ...texts(say, 'say'),
+        ...texts(beat, 'beat'),
+        ['bid.pass', bid.pass],
+        ...Object.values(c.cards.suit).map((suit): [string, string] => [`bid.call(${suit})`, bid.call(suit)]),
+    ]
+}
+
+const sentences = (text: string) => text.trim().split(/(?<=[.!?…])\s+/).length
+
+describe("Škola bele's lesson copy (redesign spec §5.4, §5.5, §5.10, §5.11)", () => {
+    test("the moves and the beats are hand 1's lessons, each once", () => {
+        expect([...MOVES, ...BEATS].sort()).toEqual([...LESSONS].sort())
+    })
+
+    describe.each([['hr', hr], ['en', en]] as const)('%s', (_lang, c) => {
+        test('every move has a goal and a "Zašto?" text, every beat its lines, and the refusals are keyed by move', () => {
+            expect(Object.keys(c.guide.goal).sort()).toEqual([...MOVES].sort())
+            expect(Object.keys(c.guide.why.text).sort()).toEqual([...MOVES].sort())
+            expect(Object.keys(c.guide.beat).sort()).toEqual([...BEATS].sort())
+            for (const lines of Object.values(c.guide.beat)) expect(lines.length).toBeGreaterThan(0)
+            for (const kind of [c.guide.say.illegal, c.guide.say.other]) {
+                for (const lesson of Object.keys(kind)) expect(MOVES, lesson).toContain(lesson)
+            }
+        })
+
+        test(`every bubble line is at most ${BUBBLE} characters`, () => {
+            for (const [path, line] of bubbles(c)) expect(length(line), `${path}: ${line}`).toBeLessThanOrEqual(BUBBLE)
+        })
+
+        test(`every goal line is at most ${GOAL} characters, and its sub-line at most ${SUB}`, () => {
+            for (const [lesson, { goal, sub }] of Object.entries(c.guide.goal as Record<string, { goal: string; sub?: string }>)) {
+                expect(length(goal), `${lesson}: ${goal}`).toBeLessThanOrEqual(GOAL)
+                if (sub !== undefined) expect(length(sub), `${lesson}: ${sub}`).toBeLessThanOrEqual(SUB)
+            }
+        })
+
+        test('no guide string says Pogrešno, Krivo, Wrong or lekcija', () => {
+            for (const [path, text] of guideTexts(c)) expect(text, path).not.toMatch(/pogrešno|krivo|wrong|lekcij/i)
+        })
+
+        test('no guide string has an emoji', () => {
+            for (const [path, text] of texts(c.guide)) expect(text, path).not.toMatch(/\p{Extended_Pictographic}/u)
+        })
+
+        test('each "Zašto?" text is two or three sentences (spec §5.10)', () => {
+            for (const [lesson, text] of Object.entries(c.guide.why.text)) {
+                expect(sentences(text), `${lesson}: ${text}`).toBeGreaterThanOrEqual(2)
+                expect(sentences(text), `${lesson}: ${text}`).toBeLessThanOrEqual(3)
+            }
+        })
+    })
+
+    test('English says Declarations, never Zvanja', () => {
+        for (const [path, text] of texts(en.guide)) expect(text, path).not.toMatch(/zvanj/i)
+    })
+
+    test("the Croatian is spec §5.4's draft, word for word (it pins the source)", () => {
+        expect(hr.guide.goal.followSuit).toEqual({ goal: 'Odgovori na boju.', sub: 'Ne daj im bodove.' })
+        expect(hr.guide.say.illegal.followSuit).toBe('E, ne može! Imaš Tref.')
+    })
+
+    test('ruling R1: the dalje beat is Stipe\'s line alone, and Ivo\'s "Dalje." is his bid, the board\'s Pass', () => {
+        expect(hr.guide.beat.dalje).toEqual(['Idem po kavu. Igraj ti.'])
+        expect(en.guide.beat.dalje).toEqual(['Off for a coffee. You play.'])
+        expect(hr.guide.bid.pass).toBe(`${hr.board.pass}.`)
+        expect(en.guide.bid.pass).toBe(`${en.board.pass}.`)
+        expect(hr.guide.bid.call(hr.cards.suit.HERC)).toBe('Zovem Herc.')
+        expect(en.guide.bid.call(en.cards.suit.HERC)).toBe('I call Herc.')
+    })
+
+    test('the start card (spec §5.2) and the finish (§5.9): the guest line kept, a card\'s points as the board names it', () => {
+        expect(hr.guide.start).toEqual({ title: 'ŠKOLA BELE', lead: 'Jedno dijeljenje. Oko tri minute.', action: 'Sjedni za stol' })
+        expect(hr.guide.finish.guest).toBe('Igrat ćeš kao gost, račun ti ne treba.')
+        expect(en.guide.finish.guest).toBe("You'll play as a guest: no account needed.")
+        const jack = (c: Catalog) => c.cards.card(c.cards.rank.DECKO, c.cards.suit.HERC)
+        expect(hr.guide.finish.points(jack(hr), 20, 2)).toBe('Dečko Herc: u adutu 20, inače 2')
+        expect(en.guide.finish.points(jack(en), 20, 2)).toBe('Decko Herc: 20 in trump, 2 otherwise')
+    })
+
+    test('a move\'s "Zašto?" starts with the rule of the beats before it (spec §5.10)', () => {
+        // mus: the passes; followSuit: the zvanja; the challenge: the foul, the foul seen and padanje
+        expect(hr.guide.why.text.mus).toContain('„Dalje”')
+        expect(en.guide.why.text.mus).toMatch(/passes/)
+        expect(hr.guide.why.text.followSuit).toMatch(/zvanje/)
+        expect(en.guide.why.text.followSuit).toMatch(/declaration/)
+        for (const c of [hr, en]) {
+            expect(c.guide.why.text.challenge).toContain('Kralj')
+            expect(c.guide.why.text.challenge).toContain('232')
+        }
+    })
+})

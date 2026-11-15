@@ -5,6 +5,12 @@ import { plural } from '../plural';
 // strings and numbers (the caller formats a date first and passes the string); a catalog never imports t.ts,
 // format.ts, lang.ts or a service, so the review script (scripts/catalog-review.mjs) can load the catalogs alone.
 // Each top-level key is a screen or an area, and one section of the owner's review page.
+
+/** Škola bele's ten moves: the lessons of src/guide/script.ts that wait for the learner (guideCopy.test.ts checks them). */
+type Move = 'mus' | 'followSuit' | 'mustTrump' | 'lead' | 'bela' | 'followAfterCut' | 'followTrump' | 'followPik' | 'lastTrick' | 'challenge';
+/** A move's goal line (guide.goal): what to do, and under it, where there's a choice, what makes the smart pick. */
+type GoalLine = { goal: string; sub?: string };
+
 export const en = {
     // index.html's <meta name="description">, kept in the language by usePageTitle
     meta: {
@@ -1430,6 +1436,8 @@ export const en = {
     // Škola bele (/learn, spec §7): the intro before the deal (its h1 is titles.learn), the lesson panel on the board,
     // hand 1's lessons in order (D-19, Ruling 49), why a move isn't the step's move, the way out, and the end of hand 1.
     // Players are named as in B8's recording; cards as the board names them.
+    // The redesign (2026-11-13 spec §5) replaces intro, next, lessons, do, illegal, other, refuse and end with start,
+    // goal, say, beat, bid, why and finish; the old keys stay until the old LearnPage stops reading them.
     guide: {
         intro: {
             lead: "You'll play one hand at a real table, step by step. First, meet the cards.",
@@ -1512,6 +1520,86 @@ export const en = {
             readFirst: 'Read this first, then press "Next".',
             card: 'Here, play the highlighted card.',
         },
+        // the start card (redesign §5.2): its pixel title, one line, and the button that deals
+        start: {
+            title: 'BELA SCHOOL',
+            lead: 'One hand. About three minutes.',
+            action: 'Take a seat',
+        },
+        // the goal line at each of the learner's ten moves (§5.4): what to do (about 30 characters at most) and, under
+        // it, what makes the smart pick (about 45); mus has no second line
+        goal: {
+            mus: { goal: 'Mus! You must call trump.' },
+            followSuit: { goal: 'Follow suit.', sub: "Don't give away points." },
+            mustTrump: { goal: 'No Karo? Trump it.', sub: 'Save your bela.' },
+            lead: { goal: 'Your lead.', sub: "The Tref Ace is gone. What's top now?" },
+            bela: { goal: 'Call bela.', sub: 'Trump King and Queen: 20 points.' },
+            followAfterCut: { goal: 'Follow suit.', sub: 'Ana trumped, the trick is hers.' },
+            followTrump: { goal: 'Trump on trump.', sub: 'Ana led a Herc.' },
+            followPik: { goal: 'Follow suit.', sub: 'Ana led a Pik.' },
+            lastTrick: { goal: 'Last trick.', sub: 'Worth 10 extra points.' },
+            challenge: { goal: 'Report the foul.', sub: 'Ivo trumped while holding Tref.' },
+        } satisfies Record<Move, GoalLine> as Record<Move, GoalLine>,
+        // a refused move, said in one seat bubble (§5.4, about 60 characters at most; script.ts says who): a card the
+        // rules don't allow (Ivo or Ana), an allowed card or suit that isn't the smart pick (Mara), the right card
+        // without bela, and a challenge too early, after the foul, or at padanje before its line (Ruling 70)
+        say: {
+            illegal: {
+                followSuit: 'Nope! You have a Tref.',
+                mustTrump: 'No Karo, so you must trump with a Herc.',
+                bela: 'Ivo led Herc, and you have Herc.',
+                followAfterCut: 'You have Tref, even though I trumped.',
+                followTrump: 'I led trump, and you have a Herc.',
+                followPik: 'You have a Pik, so Pik it is.',
+            } satisfies Partial<Record<Move, string>> as Partial<Record<Move, string>>,
+            // at mus, another suit
+            other: {
+                mus: "You can, but you've three Herc, King and Queen too.",
+                followSuit: "Allowed, but Ivo takes it. Give him the 9, it's worth 0.",
+                mustTrump: 'Allowed, but keep King and Queen for bela.',
+                lead: 'Allowed, but the 10 is the top Tref now.',
+                bela: "The Queen's fine too, but play the King and call bela.",
+                followAfterCut: 'Allowed, but Ana takes it. Give her less: the Jack.',
+            } satisfies Partial<Record<Move, string>> as Partial<Record<Move, string>>,
+            // the Kralj played without bela
+            bela: 'Call bela too: pick “Play + Bela”.',
+            challengeEarly: "Nobody's broken a rule yet.",
+            challengeFoul: 'Well spotted! Here you report it after the hand.',
+            challengeNow: 'Right on time! First see what happened.',
+        },
+        // the story beats (§5.5): one bubble per line, in order (script.ts says who says each). dalje is Stipe's line
+        // from your seat before he hands you the cards; Ivo's "Pass." there is his bid.
+        beat: {
+            dalje: ['Off for a coffee. You play.'],
+            zvanja: ['Four Tref in a row: 50 in declarations!', "And I've only 20…"],
+            foul: ["Hm, Ivo's trumping? Remember that."],
+            foulSeen: ['Tref King? So he had Tref when he trumped!'],
+            padanje: ['You fell! All 232 are ours.', "102 isn't more than 130… but wait."],
+            foulFound: ['Ivo cheated. The whole hand is ours!', 'Oh no…'],
+        },
+        // every seat's bid in the replay, said in its bubble (§5.5): a pass, or a call ("I call Herc.")
+        bid: {
+            pass: 'Pass.',
+            call: (suit: string) => `I call ${suit}.`,
+        },
+        // "Why?" under the goal line (§5.10): the button, and each move's rule for its sheet, starting with the rule of
+        // the story beats since the move before (mus: the passes; followSuit: the declarations; challenge: the foul and
+        // padanje)
+        why: {
+            label: 'Why?',
+            text: {
+                mus: "In turn from the player after the dealer, each calls a trump suit or passes. When everyone else passes, the dealer must call trump: that's mus. The team that calls trump must end the hand with more points, so call the suit you hold most of.",
+                followSuit: "Three cards of one suit in a row are a declaration worth 20, four are worth 50, and only the team with the best declaration scores. You must follow the suit that was led, with a higher card if you can. You can't beat the As, so don't give away points: 9 Tref is worth nothing outside trump.",
+                mustTrump: "When you can't follow the suit that was led, you must trump, higher than any trump already in the trick if you can. Nobody has trumped here yet, so any Herc will do: play the 7 and keep the Kralj and Baba for bela.",
+                lead: 'Even the smallest trump beats every other suit, so the trick was yours. Whoever takes a trick leads the next and may play any card. The As Tref has been played, so 10 Tref is now the top Tref left.',
+                bela: 'Kralj and Baba of trump in one hand are bela, worth 20. You call it yourself as you play the first of the two: choose Play + Bela. Ivo led Decko Herc, the top trump, so any Herc will do.',
+                followAfterCut: "Even after someone trumps, you must follow the suit that was led if you hold it. But you needn't play higher then: the trump takes the trick anyway. Give Ana less: Decko Tref, worth 2.",
+                followTrump: "When trump is led, you must follow with trump, higher if you can. Your only Herc is the Baba, so that's the one.",
+                followPik: "You must follow the suit that was led whenever you hold it, even if you can't beat it. Ana led As Pik, and your only Pik is the 7.",
+                lastTrick: "The last trick is worth 10 extra points: a hand's cards are worth 152, and 162 with the last trick. You have no Pik and no trump, so any card may go.",
+                challenge: 'In the third trick Ivo trumped, then later led Kralj Tref: he held Tref, so that was a foul. The team that calls trump must score more than the other, or it falls and the other team takes all 232 points of the hand. You challenge during the hand or in the 10 seconds after it: a right challenge wins your team the whole hand, and one that finds no foul uses up your only challenge of the game.',
+            },
+        },
         // the way out: the button, where it goes (a member: Home; a guest or a visitor: the landing page), and the
         // game menu's note
         exit: {
@@ -1524,6 +1612,16 @@ export const en = {
         // the deck on the board (redesign §5.8): its counter, the cards of the tricks so far
         deck: {
             label: (n: number) => `Deck ${n} / 32`,
+        },
+        // the finish (§5.9): its pixel title over the full deck, one line, the ways on (hand 2, again; Exit is
+        // guide.exit), the guest's line (signed out only), and a tapped card's points ("Decko Herc" as cards.card names it)
+        finish: {
+            title: 'THE DECK IS YOURS.',
+            line: 'Every card of one hand. You played through them all.',
+            play: 'Play hand 2',
+            again: 'Replay Bela school',
+            guest: "You'll play as a guest: no account needed.",
+            points: (card: string, trump: number, plain: number) => `${card}: ${trump} in trump, ${plain} otherwise`,
         },
         // the end of hand 1 (S14 completes it): what was learned, what comes next, and the ways on
         end: {
