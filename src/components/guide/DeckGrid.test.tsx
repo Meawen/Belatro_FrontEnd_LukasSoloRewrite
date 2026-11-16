@@ -1,10 +1,10 @@
 import { describe, test, expect, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MotionProvider } from '../../motion/MotionProvider'
 import { DeckGrid } from './DeckGrid'
 
 // Škola bele's deck (redesign §5.8): 32 slots, a row per suit and a column per rank, so its shape teaches the deck. The
-// board shows it compact and display-only; the finish shows it large, every slot a button
+// board shows it compact and display-only; the finish shows each card's face, every slot a button
 
 const SUITS = ['HERC', 'KARA', 'PIK', 'TREF']
 const RANKS = ['SEDMICA', 'OSMICA', 'DEVETKA', 'DESETKA', 'DECKO', 'BABA', 'KRALJ', 'AS']
@@ -55,6 +55,29 @@ describe('DeckGrid (Škola bele redesign §5.8)', () => {
         rerender(<MotionProvider><DeckGrid cards={all} trump="HERC" size="large" onPick={onPick} picked="HERC-DECKO" /></MotionProvider>)
         expect(screen.getByRole('button', { name: 'Decko Herc' })).toHaveAttribute('aria-pressed', 'true')
         expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1)
+    })
+
+    test('finish (spec §5.9): each slot shows its card\'s face, 30 wide, in a group of 32 buttons named by its label', () => {
+        const onPick = vi.fn()
+        const all = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+        render(<MotionProvider><DeckGrid cards={all} trump="HERC" size="finish" onPick={onPick} picked="KARA-AS" label="Deck 32 / 32" /></MotionProvider>)
+        const group = screen.getByRole('group', { name: 'Deck 32 / 32' })
+        const buttons = within(group).getAllByRole('button')
+        expect(buttons).toHaveLength(32)
+        expect(buttons[4]).toHaveAccessibleName('Decko Herc')
+        // a face, not a suit block: the card art at exactly the slot's width (its name is the button's)
+        buttons.forEach((one) => {
+            const face = one.querySelector<HTMLElement>('[data-fill] .ui-card')
+            expect(face, one.dataset.slot).not.toBeNull()
+            expect(face!.style.width).toBe('30px')
+            expect(one.querySelector('[data-fill]')).not.toHaveClass('bg-suit-herc', 'bg-suit-karo', 'bg-suit-pik', 'bg-suit-tref')
+        })
+        expect(slots()[0]).toHaveClass('w-[30px]', 'aspect-[71/95]')
+        expect(screen.getByRole('button', { name: 'As Karo' })).toHaveAttribute('aria-pressed', 'true')
+        fireEvent.click(screen.getByRole('button', { name: '9 Pik' }))
+        expect(onPick).toHaveBeenCalledWith('PIK-DEVETKA')
+        // the trump row is marked, as on the board
+        expect([...document.querySelectorAll<HTMLElement>('[data-row][data-trump]')].map((row) => row.dataset.row)).toEqual(['HERC'])
     })
 
     test('large without onPick has no buttons', () => {
