@@ -1211,6 +1211,15 @@ export const hr = {
             continue: 'Nastavi ovu igru',
         },
     },
+    capacity: {
+        guestsTitle: 'Puno je igrača',
+        guestsBody: 'Dok je gužva, prednost imaju igrači s računom. Registriraj se i igraj odmah, ili pokušaj za par minuta.',
+        pausedTitle: 'Nove partije su na kratkoj pauzi',
+        pausedBody: 'Server je zauzet. Partije koje traju igraju se do kraja. Pokušaj za par minuta.',
+        queuePaused: 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.',
+        cutTitle: 'Trebalo nam je tvoje mjesto.',
+        cutBody: 'Server je pun, a prednost imaju igrači s računom, pa je ova partija završila. S računom ti se to neće dogoditi.',
+    },
     time: {
         justNow: 'maloprije',
     },
@@ -1255,6 +1264,7 @@ export const hr = {
             USER_NOT_FOUND: 'Tog igrača nismo pronašli. Možda više nema računa.',
             BOT_NOT_DELETABLE: 'Račune botova nije moguće obrisati.',
             CAP_INVALID: 'Ograničenje mora biti cijeli broj, 0 ili veći. Ostavi polje prazno ako ograničenja nema.',
+            CAPACITY_LIMITS_INVALID: 'Ta se ograničenja ne slažu. Provjeri ih i spremi ponovno.',
             GUIDE_EVENT_INVALID: 'Poslužitelj nije prepoznao ovaj događaj Škole bele pa ništa nije zabilježeno.',
             FRIEND_USER_REQUIRED: 'Odaberi koga želiš dodati za pajdaša.',
             FRIEND_SELF: 'Ne možeš sebe dodati za pajdaša.',
@@ -1284,6 +1294,8 @@ export const hr = {
             NO_BOT_FREE: 'Trenutno nema slobodnog bota. Pokušaj malo kasnije.',
             NO_SEAT_TO_FILL: 'Nema praznog mjesta za bota.',
             ALREADY_IN_GAME: 'Već imaš partiju u tijeku. Prvo se vrati u nju.',
+            GUESTS_PAUSED: 'Puno je igrača. Pokušaj za par minuta.',
+            NEW_GAMES_PAUSED: 'Nove partije su na kratkoj pauzi. Pokušaj za par minuta.',
             EMAIL_NOT_VERIFIED: 'Za rangirane partije prvo potvrdi e-adresu. Otvori poveznicu za potvrdu ako je imaš ili zatraži novu pa pokušaj ponovno.',
             ALREADY_QUEUED: 'Već čekaš rangiranu partiju.',
             DECLINE_COOLDOWN: (seconds: number) =>

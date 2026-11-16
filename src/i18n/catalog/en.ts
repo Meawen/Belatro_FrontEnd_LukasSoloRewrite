@@ -1582,6 +1582,25 @@ export const en = {
             continue: 'Continue this game',
         },
     },
+    // the capacity brakes (capacity spec §8): a new game the server won't start now, and a guest's game it ended to
+    // make room. Shown in the site's banner and end sheet, never as an error; the buttons are guest.needsAccount.signUp
+    // (auth.waitlist.title while signup is full), common.retry and common.back
+    capacity: {
+        // a guest refused (GUESTS_PAUSED): the banner where a bot game starts (the landing's Bots door, a guest's Play
+        // again), with Sign up and Try again
+        guestsTitle: 'Lots of players right now',
+        guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
+        // anyone refused (NEW_GAMES_PAUSED): the banner on Doma's Play now, a host's Start at a table and Play again,
+        // with Try again
+        pausedTitle: 'New games are paused for a moment',
+        pausedBody: 'The server is busy. Games already running carry on. Try again in a few minutes.',
+        // Ranked: the line under the queue status while matchmaking is paused (QueueStatusDTO.paused)
+        queuePaused: 'New games are paused for a moment. Your place in the queue is kept for up to 10 minutes.',
+        // a guest's game ended to make room for an account's (endReason MADE_ROOM): the end sheet's title and its
+        // reason line, with Sign up and Back
+        cutTitle: 'We needed your seat.',
+        cutBody: "The server is full and players with an account go first, so this game has ended. With an account, that won't happen to you.",
+    },
     // relative times ("5 minutes ago"), wherever a time is shown
     time: {
         justNow: 'just now',
@@ -1643,6 +1662,9 @@ export const en = {
             BOT_NOT_DELETABLE: "Bot accounts can't be deleted.",
             // the admin's signup cap (BetaPanel): the server's refusal and the field's own check
             CAP_INVALID: 'The signup cap must be a whole number, 0 or more. Leave it empty for no cap.',
+            // the admin's New games limits (capacity spec §6): a guest share over the ceiling, a lower CPU level not
+            // below the higher one, or a zero or negative number; nothing is saved
+            CAPACITY_LIMITS_INVALID: "Those limits don't fit together. Check them and save again.",
             // B9's guide count route (POST /api/public/guide-events): never shown, since the counts fail silently (S15); here so every code has a line (Ruling 4)
             GUIDE_EVENT_INVALID: "The server didn't recognise this Bela school event, so nothing was recorded.",
             // friends
@@ -1676,6 +1698,10 @@ export const en = {
             NO_SEAT_TO_FILL: "There's no empty seat for a bot.",
             // the one-click bot game (spec §6)
             ALREADY_IN_GAME: 'You already have a game in progress. Go back to it first.',
+            // the capacity gate's 503 on a new game's start (capacity spec §8): where a page has no capacity banner for
+            // it, the refusal reads as its error (a page with the banner shows capacity.* instead)
+            GUESTS_PAUSED: 'Lots of players right now. Try again in a few minutes.',
+            NEW_GAMES_PAUSED: 'New games are paused for a moment. Try again in a few minutes.',
             // ranked (the queue, a found match, match history)
             EMAIL_NOT_VERIFIED: 'Verify your email to play ranked. Open your confirmation link if you have one, or ask for a new one, then try again.',
             ALREADY_QUEUED: "You're already in the queue.",

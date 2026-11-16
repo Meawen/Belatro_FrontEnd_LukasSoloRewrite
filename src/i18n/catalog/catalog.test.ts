@@ -291,4 +291,38 @@ describe('the catalogs (spec §1.2)', () => {
             expect(value, path).not.toContain('Smiješ i nju')
         }
     })
+
+    test("the capacity lines, word for word (capacity spec §8's drafts; the owner reviews them on screenshots)", () => {
+        expect(hr.capacity).toEqual({
+            guestsTitle: 'Puno je igrača',
+            guestsBody: 'Dok je gužva, prednost imaju igrači s računom. Registriraj se i igraj odmah, ili pokušaj za par minuta.',
+            pausedTitle: 'Nove partije su na kratkoj pauzi',
+            pausedBody: 'Server je zauzet. Partije koje traju igraju se do kraja. Pokušaj za par minuta.',
+            queuePaused: 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.',
+            cutTitle: 'Trebalo nam je tvoje mjesto.',
+            cutBody: 'Server je pun, a prednost imaju igrači s računom, pa je ova partija završila. S računom ti se to neće dogoditi.',
+        })
+        expect(en.capacity).toEqual({
+            guestsTitle: 'Lots of players right now',
+            guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
+            pausedTitle: 'New games are paused for a moment',
+            pausedBody: 'The server is busy. Games already running carry on. Try again in a few minutes.',
+            queuePaused: 'New games are paused for a moment. Your place in the queue is kept for up to 10 minutes.',
+            cutTitle: 'We needed your seat.',
+            cutBody: "The server is full and players with an account go first, so this game has ended. With an account, that won't happen to you.",
+        })
+        // the site's own verb (§1.4), as the guest notice's button says it
+        expect(hr.capacity.guestsBody).toContain(hr.guest.needsAccount.signUp)
+        const codes = (c: typeof en) => [c.errors.codes.GUESTS_PAUSED, c.errors.codes.NEW_GAMES_PAUSED, c.errors.codes.CAPACITY_LIMITS_INVALID]
+        expect(codes(hr)).toEqual([
+            'Puno je igrača. Pokušaj za par minuta.',
+            'Nove partije su na kratkoj pauzi. Pokušaj za par minuta.',
+            'Ta se ograničenja ne slažu. Provjeri ih i spremi ponovno.',
+        ])
+        expect(codes(en)).toEqual([
+            'Lots of players right now. Try again in a few minutes.',
+            'New games are paused for a moment. Try again in a few minutes.',
+            "Those limits don't fit together. Check them and save again.",
+        ])
+    })
 })

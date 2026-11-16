@@ -21,3 +21,6 @@ export * from './friendship';
 
 // Common types
 export * from './common';
+
+// Capacity types
+export * from './capacity';
