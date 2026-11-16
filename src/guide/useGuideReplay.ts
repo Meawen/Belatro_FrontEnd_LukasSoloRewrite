@@ -192,7 +192,8 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
         const delay = Math.max(run.moved ? 0 : PACE_MS, opensAt === null ? 0 : opensAt - Date.now());
         const timer = window.setTimeout(() => {
             const now = Date.now();
-            setRun((r) => (r.cursor === cursor ? feed(guide, r, now) : r));
+            // a pause batched before this timer (its cleanup not run yet) still feeds nothing
+            setRun((r) => (r.cursor === cursor && !r.paused ? feed(guide, r, now) : r));
         }, delay);
         return () => window.clearTimeout(timer);
     }, [guide, done, ready, cursor, run.moved, run.accepted, run.paused]);
@@ -235,8 +236,10 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
         passBid: () => go({ kind: 'pass' }),
         challenge: () => go({ kind: 'challenge' }),
     };
-    // the beat the learner sees when tapping: a skip never reaches past it, nor past a move
+    // the beat the learner sees when tapping: a skip never reaches past it, nor past a move, and a tap from a render
+    // between steps never ends the next beat (a feed in the same batch may reach it before this update)
     const skip = () => {
+        if (hold === null) return;
         const now = Date.now();
         setRun((r) => (r.hold !== null && r.index === index ? onward(guide, r, now) : r));
     };

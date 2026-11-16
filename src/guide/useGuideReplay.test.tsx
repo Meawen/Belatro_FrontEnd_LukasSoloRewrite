@@ -538,3 +538,41 @@ describe('useGuideReplay: story beats hold and move on; skip, pause, the deck an
         expect(result.current.ready).toBe(true)
     })
 })
+
+// Task 8b (R32): a skip or a pause batched with a feed in one act, as a tap can land in the same batch as a timer
+describe('useGuideReplay: a skip or a pause in the same batch as a feed', () => {
+    test('a skip from a render between steps never ends the next beat before it shows', () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        // a render while the table moves toward dalje: its index is dalje's, but there's no hold to end yet
+        const seen = result.current
+        expect(seen.ready).toBe(false)
+        expect(seen.hold).toBeNull()
+        act(() => {
+            vi.advanceTimersByTime(PACE_MS)
+            seen.skip()
+        })
+        // dalje was reached in that batch and shows with its full hold
+        expect(result.current.step?.lesson).toBe('dalje')
+        expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBe(HOLD)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+    })
+
+    test('a pause batched before a due feed: no frame is fed while paused', () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        expect(result.current.state.publicView.bids).toHaveLength(0)
+        act(() => {
+            result.current.setPaused(true)
+            vi.advanceTimersByTime(PACE_MS)
+        })
+        expect(result.current.state.publicView.bids).toHaveLength(0)
+        expect(result.current.step).toBeNull()
+        after(10_000)
+        expect(result.current.state.publicView.bids).toHaveLength(0)
+        // unpaused, the table goes on at its pace
+        act(() => result.current.setPaused(false))
+        after(PACE_MS)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        expect(result.current.step?.lesson).toBe('dalje')
+    })
+})
