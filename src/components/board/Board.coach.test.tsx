@@ -294,7 +294,7 @@ describe('Board: the coach (open beta §7.2, §7.3)', () => {
         renderBoard({ state: playing(), coach: { allowed: () => true } })
         expect(screen.queryByTestId('coach-panel')).toBeNull()
 
-        // the region takes no taps; only the panel does; it scrolls past its room (LessonPanel scrolls its parentElement)
+        // the region takes no taps; only the panel does; it scrolls past its room (a panel may scroll its parentElement)
         expect(css).toMatch(/\.board-region \{[^}]*pointer-events: none;/)
         expect(css).toMatch(/\.board-coach \{[^}]*z-index: var\(--z-chips\);/)
         expect(css).toMatch(/\.board-coach__panel \{[^}]*position: absolute;[^}]*overflow: auto;[^}]*pointer-events: auto;/)

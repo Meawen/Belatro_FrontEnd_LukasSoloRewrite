@@ -30,9 +30,9 @@ export const EDGE = 8;
 export const CLEAR = 6;
 /**
  * The panel at most 420 wide (as before board-fit); a room narrower than 220 holds too few words a line, and one under 72
- * tall not even the title row with Exit and the do line (LessonPanel). A room taller than 240 scores no better (the panel
- * only grows with its lesson), so of two tall rooms the higher wins and the panel stays put when bidding ends. Where no
- * room is that big, the biggest of at least 140 × 48 (the title row) will do.
+ * tall not even the title row with Exit and the do line (hand 1's first lesson panel). A room taller than 240 scores no
+ * better (the panel only grows with its lesson), so of two tall rooms the higher wins and the panel stays put when
+ * bidding ends. Where no room is that big, the biggest of at least 140 × 48 (the title row) will do.
  */
 const MAX_W = 420;
 const MIN_W = 220;

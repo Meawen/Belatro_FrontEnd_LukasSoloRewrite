@@ -10,9 +10,6 @@ import type { Catalog } from './types'
 const MOVES = ['mus', 'followSuit', 'mustTrump', 'lead', 'bela', 'followAfterCut', 'followTrump', 'followPik', 'lastTrick', 'challenge']
 const BEATS = ['dalje', 'zvanja', 'foul', 'foulSeen', 'padanje', 'foulFound']
 
-/** Today's hand-1 copy, which the old LearnPage still reads. Task 9 deletes these keys, and then this list. */
-const LEGACY = ['intro', 'next', 'lessons', 'do', 'illegal', 'other', 'refuse', 'end']
-
 /** The limits (spec §5.11): a bubble line, a goal line, its sub-line. */
 const BUBBLE = 60
 const GOAL = 30
@@ -30,9 +27,6 @@ const SAMPLE: Record<string, unknown[]> = {
     'hand2.why.cut': ['Karo', 'Herc'],
     'hand2.why.overCut': ['Karo'],
     'hand2.why.any': ['Pik'],
-    // legacy (Task 9 deletes them)
-    'intro.trumpOrder': ['Decko, 9, As, 10, Kralj, Baba, 8, 7'],
-    'intro.plainOrder': ['As, 10, Kralj, Baba, Decko, 9, 8, 7'],
 }
 
 /** Every string under `node` as [path, text], depth-first; a function is called with its sample. */
@@ -49,8 +43,8 @@ function texts(node: object, prefix = ''): [string, string][] {
     })
 }
 
-/** The guide's strings, without the legacy keys. */
-const guideTexts = (c: Catalog) => texts(Object.fromEntries(Object.entries(c.guide).filter(([key]) => !LEGACY.includes(key))))
+/** The guide's strings. */
+const guideTexts = (c: Catalog) => texts(c.guide)
 
 /** Every line a seat bubble says: the refusals, the beats, and the bids (a call once per suit, as the board names it). */
 function bubbles(c: Catalog): [string, string][] {
