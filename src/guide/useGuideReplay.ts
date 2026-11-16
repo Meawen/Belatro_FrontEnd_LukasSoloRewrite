@@ -103,6 +103,11 @@ interface Run {
     moved: boolean;
     /** The table and the hold are stopped (setPaused). */
     paused: boolean;
+    /**
+     * How often the table was unpaused. The feeder sets its timer again on each, even when a pause in the same batch
+     * used its timer up and nothing else changed.
+     */
+    resumed: number;
     /** Only while the learner is at a beat (steps[index] reached, with no move). */
     hold: Hold | null;
 }
@@ -127,10 +132,12 @@ function onward(guide: Guide, run: Run, now: number): Run {
 function pause(run: Run, on: boolean, now: number): Run {
     if (run.paused === on) return run;
     const { hold } = run;
-    if (hold === null) return { ...run, paused: on };
+    const resumed = on ? run.resumed : run.resumed + 1;
+    if (hold === null) return { ...run, paused: on, resumed };
     return {
         ...run,
         paused: on,
+        resumed,
         hold: on
             ? { spent: hold.spent + (hold.since === null ? 0 : now - hold.since), since: null }
             : { spent: hold.spent, since: now },
@@ -158,7 +165,8 @@ function feed(guide: Guide, run: Run, now: number): Run {
 function start(guide: Guide): Run {
     // the deal (frames 0 and 1), accepted at once
     const run: Run = {
-        accepted: NOTHING_ACCEPTED, cursor: 0, index: 0, opens: new Map(), refusal: null, refused: 0, moved: false, paused: false, hold: null,
+        accepted: NOTHING_ACCEPTED, cursor: 0, index: 0, opens: new Map(), refusal: null, refused: 0, moved: false,
+        paused: false, resumed: 0, hold: null,
     };
     return feed(guide, run, Date.now());
 }
@@ -184,7 +192,8 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
     const holdLength = hold === null ? null : holdFor(steps[index]);
 
     // the feeder: the next pair after the pace (at once after the learner's move), never a card before play opens, and
-    // nothing while paused (the pace starts again when unpaused)
+    // nothing while paused. The pace starts again on every unpause (run.resumed), even when a pause, this timer and an
+    // unpause share one batch and leave nothing else changed
     useEffect(() => {
         if (done || ready || run.paused || cursor >= guide.frames.length) return;
         const view = run.accepted.state?.publicView;
@@ -196,7 +205,7 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
             setRun((r) => (r.cursor === cursor && !r.paused ? feed(guide, r, now) : r));
         }, delay);
         return () => window.clearTimeout(timer);
-    }, [guide, done, ready, cursor, run.moved, run.accepted, run.paused]);
+    }, [guide, done, ready, cursor, run.moved, run.accepted, run.paused, run.resumed]);
 
     // the beat's hold: it ends at its start plus what it had left, so a late render doesn't stretch it
     useEffect(() => {

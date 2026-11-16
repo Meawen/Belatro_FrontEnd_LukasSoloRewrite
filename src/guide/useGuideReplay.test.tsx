@@ -575,4 +575,20 @@ describe('useGuideReplay: a skip or a pause in the same batch as a feed', () => 
         expect(result.current.state.publicView.bids).toHaveLength(1)
         expect(result.current.step?.lesson).toBe('dalje')
     })
+
+    test('a pause, a due feed and an unpause in one batch: the table goes on at its pace', () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        act(() => {
+            result.current.setPaused(true)
+            vi.advanceTimersByTime(PACE_MS)
+            result.current.setPaused(false)
+        })
+        // the due feed was refused while paused, and the batch ends unpaused with nothing else changed
+        expect(result.current.state.publicView.bids).toHaveLength(0)
+        expect(result.current.step).toBeNull()
+        // the feeder's timer is set again: it doesn't stall
+        after(PACE_MS)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        expect(result.current.step?.lesson).toBe('dalje')
+    })
 })
