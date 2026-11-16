@@ -445,7 +445,7 @@ describe('a guest whose game was cut, and a refused rematch (capacity spec §8)'
         expect(beta.signupStatus).not.toHaveBeenCalled()
     })
 
-    test("a guest's refused Play again: the guest line with Waitlist while signup is full (declining the rematch on the way) and Try again", async () => {
+    test("a guest's refused Play again: the guest line with Waitlist while signup is full (declining the rematch on the way); Play again is the retry", async () => {
         const user = userEvent.setup()
         auth.isGuest = true
         beta.signupStatus.mockResolvedValue({ open: false })
@@ -453,7 +453,8 @@ describe('a guest whose game was cut, and a refused rematch (capacity spec §8)'
         vi.mocked(useGameViews).mockReturnValue(views(over))
         renderPage()
         const notice = screen.getByRole('region', { name: 'Lots of players right now' })
-        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(within(notice).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+        await user.click(within(document.querySelector<HTMLElement>('.board-end__rematch')!).getByRole('button', { name: 'Play again' }))
         expect(rematchMock.state.playAgain).toHaveBeenCalledTimes(1)
         await user.click(await within(notice).findByRole('button', { name: 'Waitlist' }))
         expect(rematchMock.state.leave).toHaveBeenCalledWith('/signup')

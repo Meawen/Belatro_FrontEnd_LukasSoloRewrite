@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { FROZEN_TIME, fakeToken } from '../lib.mjs';
 import board from './board.mjs';
 import bots from './bots.mjs';
-import capacity, { GUESTS_PAUSED, NEW_GAMES_PAUSED, queuedPaused, refusedOn } from './capacity.mjs';
+import capacity, { END_3X, GUESTS_PAUSED, NEW_GAMES_PAUSED, queuedPaused, refusedOn } from './capacity.mjs';
 import home from './home.mjs';
 import lobby from './lobby.mjs';
 import shell from './shell.mjs';
@@ -26,6 +26,12 @@ function hr(scenes, from, name, extra = {}) {
     if (!scene) throw new Error(`hr.mjs: no scene ${from}`);
     return { ...scene, name, viewports: BOTH, lang: 'hr', ...extra };
 }
+
+/** A capacity end-sheet scene and its "-3x" copy in Croatian, at their own sizes (board-end's board-fit windows). */
+const hrEnd = (from, name) => ['', END_3X.suffix].map((suffix) => {
+    const scene = capacity.find((candidate) => candidate.name === `${from}${suffix}`);
+    return hr(capacity, `${from}${suffix}`, `${name}${suffix}`, { viewports: scene?.viewports });
+});
 
 /** A guest's own questions (GET /user/me, and no game running). */
 const guestMe = {
@@ -198,10 +204,11 @@ export default [
     hr(capacity, 'capacity-ranked-paused', 'hr-ranked-paused', {
         setup: queuedPaused('Prekini potragu', 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.', 'Pokušaj odmah'),
     }),
-    // a guest's game cut to make room: "Trebalo nam je tvoje mjesto.", why, Registriraj se and Natrag
-    hr(capacity, 'capacity-cut', 'hr-cut'),
-    // a guest's Ajmo još jednu! refused while guests wait: Registriraj se is the main button, then Pokušaj ponovno
-    hr(capacity, 'capacity-rematch-refused', 'hr-rematch-refused'),
+    // a guest's game cut to make room mid-hand: "Trebalo nam je tvoje mjesto.", why, Registriraj se and Natrag
+    ...hrEnd('capacity-cut', 'hr-cut'),
+    // a guest's Ajmo još jednu! refused while guests wait: Ajmo još jednu! (the retry) and Natrag, then Puno je igrača with
+    // Registriraj se, the main button (no Pokušaj ponovno, no Igraj s ljudima)
+    ...hrEnd('capacity-rematch-refused', 'hr-rematch-refused'),
     // /admin's Nove partije at a busy moment: Samo računi, the tiles, the limits and their footnote (a phone: the tiles)
     hr(capacity, 'capacity-admin', 'hr-admin-capacity'),
     // the same on a phone, scrolled to the limits and their footnote

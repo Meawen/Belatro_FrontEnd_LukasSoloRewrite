@@ -30,7 +30,8 @@ export interface EndSheetProps {
  * then Play again with the votes after a game a rematch may follow, and the ways out: Doma for a member, Igraj s
  * ljudima and Natrag for a guest; and Match details (not for a guest). A guest's game cut to make room (capacity spec
  * §8) offers Registriraj se (Red za stol while signup is full) first, then Natrag; a refused rematch says why under
- * Play again, with a new vote as its Try again.
+ * Play again, which is its retry (a new vote): one button per action, so the line has no Try again of its own, and a
+ * guest's line with its own sign-up stands in for Igraj s ljudima.
  */
 export function EndSheet({ model, open, rematch, onLeave, guest, onSignUp, signupFull = false, refusal }: EndSheetProps) {
     const t = useT();
@@ -40,10 +41,12 @@ export function EndSheet({ model, open, rematch, onLeave, guest, onSignUp, signu
     // open beta §6: a member goes Doma, a guest back to the landing page; a guest may also sign up
     const away = guest ? t.common.back : t.titles.home;
     const signUp = guest && onSignUp && <Button variant="secondary" onClick={onSignUp}>{t.board.end.withPeople}</Button>;
-    // capacity spec §8: the server cleared the votes; its Try again is a new vote, so only while one may go out
+    // capacity spec §8: the server cleared the votes; Play again (a new vote) is the retry, so the line shows only while
+    // one may go out
     const refused = rematch && refusal && rematch.cancelledBy === null && !rematch.expired ? refusal : null;
-    // one main button (spec §8): a guest's line while guests wait leads with Sign up, as the notice decides; a line
-    // with Try again alone leaves Play again the main one, as Doma's Igraj odmah beside its banner (mockup 3)
+    // one main button (spec §8): a guest's line while guests wait leads with Sign up, as the notice decides, and that is
+    // the guest's one sign-up (Igraj s ljudima goes); a line of words alone leaves Play again the main one, as Doma's
+    // Igraj odmah beside its banner (mockup 3)
     const lineLeads = refused === 'guestsPaused' && guest && onSignUp;
     return (
         <Sheet open={open && end !== null} onClose={() => {}} title={end?.title ?? t.game.end.over} modal={false} dismissible={false} side="bottom" className="board-dock">
@@ -73,12 +76,11 @@ export function EndSheet({ model, open, rematch, onLeave, guest, onSignUp, signu
                                 >
                                     {t.board.end.playAgain}
                                 </Button>
-                                {signUp}
+                                {!lineLeads && signUp}
                                 <Button variant="secondary" onClick={onLeave}>{away}</Button>
                             </div>
-                            {refused && (
-                                <CapacityNotice refusal={refused} guest={guest === true} signupFull={signupFull} onRetry={rematch.playAgain} onSignUp={onSignUp} />
-                            )}
+                            {/* its focus leaves the sheet's body where it is: the result line stays in view in a short window */}
+                            {refused && <CapacityNotice refusal={refused} guest={guest === true} signupFull={signupFull} onSignUp={onSignUp} keepScroll />}
                         </div>
                     ) : end.madeRoom && guest && onSignUp ? (
                         // capacity spec §8: the guest's way on is an account, the way out Natrag (no rematch follows a cut)

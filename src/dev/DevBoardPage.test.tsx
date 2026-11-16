@@ -132,7 +132,8 @@ describe('/dev/board (spec §4.17)', () => {
         const notice = screen.getByRole('region', { name: 'Lots of players right now' })
         const area = document.querySelector<HTMLElement>('.board-end__rematch')!
         expect(area).toContainElement(notice)
-        expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up', 'Try again'])
+        // Play again is the retry, so the line carries only the guest's Sign up
+        expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up'])
         // as after the REFUSED frame (useRematch): the server cleared the votes, so Play again is on again
         expect(screen.getByTestId('rematch-votes').textContent).toBe('0/4 want to play again')
         expect(within(area).getByRole('button', { name: 'Play again' })).toBeEnabled()

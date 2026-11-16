@@ -69,6 +69,41 @@ describe('CapacityNotice (capacity spec §8)', () => {
         expect(buttons(screen.getByRole('region', { name: 'Lots of players right now' }))).toEqual(['Try again'])
     })
 
+    test('no Try again without onRetry (where the page has its own retry): the guest line keeps Sign up, the paused line its words', () => {
+        const { unmount } = render(<CapacityNotice refusal="guestsPaused" guest onSignUp={vi.fn()} />)
+        expect(buttons(screen.getByRole('region', { name: 'Lots of players right now' }))).toEqual(['Sign up'])
+        unmount()
+
+        render(<CapacityNotice refusal="newGamesPaused" guest={false} />)
+        const notice = screen.getByRole('region', { name: 'New games are paused for a moment' })
+        expect(within(notice).queryAllByRole('button')).toEqual([])
+        // no empty button row under the words: the line ends with its sentence
+        expect(notice.lastElementChild?.lastElementChild).toHaveTextContent('The server is busy. Games already running carry on. Try again in a few minutes.')
+    })
+
+    test("with keepScroll its focus doesn't scroll (the end sheet's result line stays in view); on a page it scrolls into view", () => {
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        try {
+            const { unmount } = render(<CapacityNotice refusal="newGamesPaused" guest={false} keepScroll />)
+            const notice = screen.getByRole('region', { name: 'New games are paused for a moment' })
+            expect(notice.parentElement).toHaveFocus()
+            expect(focus).toHaveBeenCalledTimes(1)
+            expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+            expect(focus.mock.contexts[0]).toBe(notice.parentElement)
+            unmount()
+            focus.mockClear()
+
+            // a page's notice may show below the fold (the landing's guest panel pushes the Botovi door down): the browser's
+            // own focus scroll brings it into view
+            render(<CapacityNotice refusal="guestsPaused" guest onRetry={vi.fn()} onSignUp={vi.fn()} />)
+            expect(screen.getByRole('region', { name: 'Lots of players right now' }).parentElement).toHaveFocus()
+            expect(focus).toHaveBeenCalledTimes(1)
+            expect(focus.mock.calls[0][0]?.preventScroll).not.toBe(true)
+        } finally {
+            focus.mockRestore()
+        }
+    })
+
     test('takes focus when it appears, so a screen reader reads it and focus has a place (not an alert)', () => {
         render(<><button type="button">Play now</button><CapacityNotice refusal="newGamesPaused" guest={false} onRetry={vi.fn()} /></>)
         const notice = screen.getByRole('region', { name: 'New games are paused for a moment' })
