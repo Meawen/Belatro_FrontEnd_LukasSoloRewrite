@@ -68,6 +68,18 @@ describe('CapacityNotice (capacity spec §8)', () => {
         expect(buttons(screen.getByRole('region', { name: 'Lots of players right now' }))).toEqual(['Try again'])
     })
 
+    test('takes focus when it appears, so a screen reader reads it and focus has a place (not an alert)', () => {
+        render(<><button type="button">Play now</button><CapacityNotice refusal="newGamesPaused" guest={false} onRetry={vi.fn()} /></>)
+        const notice = screen.getByRole('region', { name: 'New games are paused for a moment' })
+        const focused = document.activeElement as HTMLElement
+        // the notice's own box: focusable from script only, its ring drawn inside the notched banner
+        expect(focused).not.toBe(document.body)
+        expect(focused).toContainElement(notice)
+        expect(focused).toHaveAttribute('tabindex', '-1')
+        expect(focused).toHaveClass('focus-inside')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
     test('paused, in English', () => {
         render(<CapacityNotice refusal="newGamesPaused" guest={false} onRetry={vi.fn()} />)
         const notice = screen.getByRole('region', { name: 'New games are paused for a moment' })

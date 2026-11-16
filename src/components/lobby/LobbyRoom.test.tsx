@@ -155,6 +155,9 @@ describe('LobbyRoom: start and follow (spec §4.7 Data)', () => {
         const notice = await screen.findByRole('region', { name: 'New games are paused for a moment' })
         expect(notice).toHaveClass('ui-banner--info')
         expect(notice).toHaveTextContent('The server is busy. Games already running carry on. Try again in a few minutes.')
+        // focus goes to it, so the host hears it
+        expect(document.activeElement).not.toBe(document.body)
+        expect(document.activeElement).toContainElement(notice)
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
         // the table stays, and Start with it
         expect(screen.getByRole('heading', { level: 1, name: 'Friday' })).toBeInTheDocument()

@@ -381,6 +381,28 @@ describe('The landing page (spec §4, option C)', () => {
         expect(authService.startGuest).toHaveBeenCalledTimes(1)
     })
 
+    test('the guest line takes focus, and a second refusal after Try again takes it again (said again on a repeat)', async () => {
+        const user = userEvent.setup()
+        asGuest()
+        bots.startBotGame.mockRejectedValue(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+        renderLanding()
+        await settle()
+        await user.click(screen.getByRole('button', { name: 'Play now' }))
+        const first = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(document.activeElement).not.toBe(document.body)
+        expect(document.activeElement).toContainElement(first)
+        await user.click(within(first).getByRole('button', { name: 'Try again' }))
+        await vi.waitFor(() => expect(bots.startBotGame).toHaveBeenCalledTimes(2))
+        await settle()
+        const second = screen.getByRole('region', { name: 'Lots of players right now' })
+        // a new notice for the new refusal, and focus on it: never left on <body>
+        expect(second).not.toBe(first)
+        expect(document.activeElement).not.toBe(document.body)
+        expect(document.activeElement).toContainElement(second)
+        // signed out before the language is reset after the test
+        localStorage.clear()
+    })
+
     test("the guest line's Sign up opens /signup, and reads Red za stol while signup is full; in Croatian (capacity spec §8)", async () => {
         const user = userEvent.setup()
         asGuest()
