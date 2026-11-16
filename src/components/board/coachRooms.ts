@@ -36,6 +36,11 @@ const DECK = { w: 110, h: 72 };
  * stays tappable, the grid and the counter showing as the room lets them.
  */
 const EXIT = { w: 39, h: 38 };
+/**
+ * The deck's counter at its widest ("Deck 32 / 32", 69.4 px in Chromium; "Špil 32 / 32" 61.7): a deck room at least this
+ * wide shows the deck (CoachLayer: its counter, and its grid where the room is tall enough), a narrower one Exit alone.
+ */
+export const COUNTER_W = 70;
 /** The busy column's declared cards (seatSpot's BUSY, the dev board's busy=1): six, where a common column shows four. */
 const BUSY_DECLARED = 6;
 /** A bubble in the lesson strip (§5.6): its speaker's caption over one footnote line. The strip holds two at most. */
@@ -228,8 +233,13 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect): LessonRo
     /**
      * R15 with the goal at least `goalW` wide: within each group, a whole deck by the deck's order with the most rows
      * first, else the goal at its least and the deck the most of it shows. Null where no group holds the goal.
+     * At the result sideways (R40), where R34 lets the lesson take the right seat's place, a deck that shows (its counter
+     * at least) comes before the seat left free: a free arrangement whose deck room holds Exit alone waits for the group
+     * over the seat, and stands only where that has no deck that shows either (844×340 and 851×329 beside the sheet).
      */
     function search(goalW: number): LessonRooms | null {
+        const shows = (rooms: LessonRooms) => rooms.deck.w >= COUNTER_W;
+        let held: LessonRooms | null = null;
         // the goal's room with `rows` bubble rows under it, off `taken`; over the seat's place only with `cover`. Where no
         // free room holds it with nothing taken, none does with something taken: only the seat's place is searched then
         const freeAtAll = new Map<number, boolean>();
@@ -254,7 +264,12 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect): LessonRo
                     if (best === null || rank(rooms, rows) > rank(best.rooms, best.rows)) best = { rooms, rows };
                 }
             }
-            if (best) return best.rooms;
+            if (best && result && seat === 'right' && !cover && !shows(best.rooms)) {
+                held = best.rooms;
+                continue;
+            }
+            if (best && (held === null || shows(best.rooms))) return best.rooms;
+            if (held) return held;
         }
         return null;
     }

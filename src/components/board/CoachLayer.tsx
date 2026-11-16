@@ -6,7 +6,7 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { coachRooms, lessonObstacles, type LessonAt } from './coachRooms';
+import { COUNTER_W, coachRooms, lessonObstacles, type LessonAt } from './coachRooms';
 import { CLEAR, EDGE, type CoachAt } from './coachSpot';
 import { bubbleSpot } from './seatSpot';
 import { trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
@@ -43,10 +43,9 @@ const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.
 const FLY_MS = spring.ui.visualDuration * 1000;
 const POINTS_MS = 700;
 /**
- * The compact grid (8 × 9 + 7 × 2 wide, 4 × 12 + 3 × 2 tall) with its counter under it (2 + 16): a deck room lower than
- * the grid shows the counter and Exit only, and one narrower than it Exit alone (Task 4c: the sideways phones' result).
+ * The compact grid (4 × 12 + 3 × 2 tall) with its counter under it (2 + 16): a deck room lower than the grid shows the
+ * counter and Exit only, and one narrower than the counter (coachRooms' COUNTER_W) Exit alone (Task 4c: 667×323's result).
  */
-const GRID_W = 8 * SLOT.compact.w + 7 * SLOT.compact.gap;
 const GRID_H = 4 * SLOT.compact.h + 3 * SLOT.compact.gap;
 const PANEL_H = GRID_H + 2 + 16;
 /** Exit's chip (38.8, "Izađi") and the 12 px its hit area reaches left of it (board.css): a narrower room drops that reach. */
@@ -545,9 +544,9 @@ function useFlights(cards: CardId[], flies: boolean): Flight[] {
 function LessonDeck({ deck, room, layout, reduced }: { deck: CoachDeck; room: Rect; layout: Layout; reduced: boolean }) {
     const t = useT();
     // a room too low for the grid (the smallest windows: Ruling R14), or where its counter would run off the board's
-    // bottom (812×375's end sheet, Task 4c), keeps the counter and Exit only; one narrower than the grid (the sideways
-    // phones' result) Exit alone
-    const wide = room.w >= GRID_W;
+    // bottom (812×375's end sheet, Task 4c), keeps the counter and Exit only; one narrower than the counter (667×323's
+    // result) Exit alone. 375×553's 78.7 keeps its grid, reaching past the room as before Task 4c (R14)
+    const wide = room.w >= COUNTER_W;
     const grid = wide && room.h >= GRID_H && room.y + PANEL_H <= layout.board.h;
     const flights = useFlights(deck.cards, grid && !reduced);
     const flying = new Set(flights.map((flight) => flight.id));

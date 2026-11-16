@@ -1146,6 +1146,32 @@ describe('Task 4c: the lesson layer keeps off the trick, the piles, the seats an
         expect(bubbles()).toHaveLength(0)
     }))
 
+    test.each([
+        ['844x340', { width: 844, height: 340 }, 3, { x: 142, y: 86.4, w: 560, h: 253.6 }, { x: 726, y: 130.6, w: 110, h: 72 }],
+        ['851x329', { width: 851, height: 329 }, 2.75, { x: 145.5, y: 75.4, w: 560, h: 253.6 }, { x: 733, y: 249, w: 110, h: 72 }],
+    ] as const)('R40, fix round 1: %s at the hand result, the deck shows beside Exit, whole, beside the sheet, the lesson taking the right seat\'s place (R34)', (_, size, dpr, sheet, deck) => atDpr(dpr, async () => {
+        dockAt(sheet)
+        renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
+        await act(async () => {})
+        const rooms = coachRooms(layoutFor({ ...size, dpr }), 'result', sheet)
+        expect(rooms.covers).toBe('right')
+        expect(rect(deckRoom()).map(Number.parseFloat).map((n) => +n.toFixed(1))).toEqual([deck.x, deck.y, deck.w, deck.h])
+        // the grid, its counter and Exit beside it
+        expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 1 / 32')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(32)
+        expect(within(deckRoom()).getByRole('button', { name: 'Izađi' })).toBeInTheDocument()
+        expect(deckRoom()).not.toHaveAttribute('data-narrow')
+        expect(goal()).toBeInTheDocument()
+    }))
+
+    test.each([['while someone else bids', othersBid, 'bidding'], ['on my bid turn', bidding, 'myBid']] as const)('375x553 %s: the deck room is 78.7 wide, and the deck shows in it, its grid and counter, as before Task 4c (fix round 1)', (_, state, at) => atDpr(2, () => {
+        const size = { width: 375, height: 553 }
+        expect(roomsOf(size, 2, at).deck.w).toBeCloseTo(78.7, 1)
+        renderBoard({ state: state(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
+        expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 1 / 32')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(32)
+    }))
+
     test('812x375 at the end sheet: the deck room under the goal beside the sheet is 54.4 tall, its counter and Exit show and the grid doesn\'t (it would run off the board)', () => atDpr(2, async () => {
         const size = { width: 812, height: 375 }
         const sheet = { x: 126, y: 65.8, w: 560, h: 309.2 }

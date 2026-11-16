@@ -86,24 +86,45 @@ const DOCKED: Record<string, { result: Rect; end: Rect }> = {
 }
 /**
  * What those sheets leave the lesson (Task 4c: pinned as measured, reported to the owner, not loosened): the goal's and
- * the deck's [w, h] to 0.1 px, and the seat taken. No room of 200 × 44 is left anywhere, free or on the right seat's
- * place (its column is 112–128 wide beside the sheet), so the goal takes what is left down to 110 (the R14 tier): its
- * title gives way, "Zašto?" stays. R15 (2) before (3): no seat is taken where that leaves the deck room only Exit.
+ * the deck's [x, y, w, h] to 0.1 px, and the seat taken. No room of 200 × 44 is left anywhere, free or on the right
+ * seat's place (its column is 112–131.5 wide beside the sheet), so the goal takes what is left down to 110 (the R14
+ * tier): its title gives way, "Zašto?" stays.
  * - 667×323: the sheet leaves a column 39.5 wide at the right edge and nothing else: no goal (0 × 0), and the deck room
- *   holds Exit alone, beside the sheet.
- * - 844×340, 851×329: the goal (44) free in the bottom right beside the sheet, under the right seat's column; over it,
- *   under the right seat's fan, a deck room for Exit alone (42.6 wide).
+ *   holds Exit alone, beside the sheet (R37).
+ * - 844×340, 851×329 (R40, fix round 1): free, the goal fits beside the sheet only with a deck room of Exit alone (42.6
+ *   wide); the deck must show at the result, and R34 lets the lesson take the right seat's place, so it does. Its
+ *   column beside the sheet, [708, 130.6]–[836, 332] at 844×340 and [711.5, 127]–[843, 321] at 851×329 (the sheet's
+ *   edge and 6, the right seat's top under my partner's row, the board's edges), holds both. At 844×340 the deck whole
+ *   at its top right, on the seat's place, and the goal free under the right seat's column (71.1 tall: no whole deck
+ *   fits there); at 851×329 the deck whole and free at the bottom right (where play has it: 81.4 tall there), and the
+ *   goal over it on the seat's place.
  * - 812×375: at the hand result the goal 173.6 wide over the sheet, between the HUD's second line and my partner's fan,
  *   the deck whole beside the sheet at the bottom right; the end sheet, taller, leaves only that column (112): the goal
  *   and under it the deck, 54.4 tall (the counter and Exit).
  * - 915×332: the goal 163.5 wide at the top left, the deck whole beside the sheet at the bottom right.
  */
-const DOCKED_ROOMS: Record<string, { result: { goal: number[]; deck: number[] }; end: { goal: number[]; deck: number[] } }> = {
-    '667x323@2': { result: { goal: [0, 0], deck: [39.5, 72] }, end: { goal: [0, 0], deck: [39.5, 72] } },
-    '844x340@3': { result: { goal: [128, 44], deck: [42.6, 56.6] }, end: { goal: [128, 44], deck: [42.6, 56.6] } },
-    '812x375@2': { result: { goal: [173.6, 57.4], deck: [110, 72] }, end: { goal: [112, 44], deck: [110, 54.4] } },
-    '915x332@2.625': { result: { goal: [163.5, 62.6], deck: [110, 72] }, end: { goal: [163.5, 62.6], deck: [110, 72] } },
-    '851x329@2.75': { result: { goal: [131.5, 44], deck: [42.6, 51.1] }, end: { goal: [131.5, 44], deck: [42.6, 51.1] } },
+type Docked = { goal: number[]; deck: number[]; covers: LessonRooms['covers'] }
+const DOCKED_ROOMS: Record<string, { result: Docked; end: Docked }> = {
+    '667x323@2': {
+        result: { goal: [619.5, 216.9, 0, 0], deck: [619.5, 216.9, 39.5, 72], covers: null },
+        end: { goal: [619.5, 216.9, 0, 0], deck: [619.5, 216.9, 39.5, 72], covers: null },
+    },
+    '844x340@3': {
+        result: { goal: [708, 260.9, 128, 71.1], deck: [726, 130.6, 110, 72], covers: 'right' },
+        end: { goal: [708, 260.9, 128, 71.1], deck: [726, 130.6, 110, 72], covers: 'right' },
+    },
+    '812x375@2': {
+        result: { goal: [182, 58, 173.6, 57.4], deck: [694, 295, 110, 72], covers: null },
+        end: { goal: [692, 262.6, 112, 44], deck: [692, 312.6, 110, 54.4], covers: null },
+    },
+    '915x332@2.625': {
+        result: { goal: [8, 58, 163.5, 62.6], deck: [797, 252, 110, 72], covers: null },
+        end: { goal: [8, 58, 163.5, 62.6], deck: [797, 252, 110, 72], covers: null },
+    },
+    '851x329@2.75': {
+        result: { goal: [711.5, 127, 131.5, 116], deck: [733, 249, 110, 72], covers: 'right' },
+        end: { goal: [711.5, 127, 131.5, 116], deck: [733, 249, 110, 72], covers: 'right' },
+    },
 }
 /** The rooms a lesson draws in, named. */
 const placed = (rooms: LessonRooms): [string, Box][] =>
@@ -336,7 +357,8 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
         for (const docked of ['result', 'end'] as const) {
             const sheet = DOCKED[which][docked]
             const rooms = coachRooms(layout, 'result', sheet)
-            expect({ goal: size(rooms.goal), deck: size(rooms.deck), covers: rooms.covers }, docked).toEqual({ ...DOCKED_ROOMS[which][docked], covers: null })
+            const at = (r: Rect) => [r.x, r.y, r.w, r.h].map((n) => +n.toFixed(1))
+            expect({ goal: at(rooms.goal), deck: at(rooms.deck), covers: rooms.covers }, docked).toEqual(DOCKED_ROOMS[which][docked])
             const boxes = blocking(layout, 'result', sheet)
             expect(meetings(layout, rooms, boxes), `sheet ${JSON.stringify(sheet)}`).toEqual([])
             const hit = exitHit(rooms.deck)
@@ -344,6 +366,8 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
             expect(met, `Exit ${show(hit)}, sheet ${JSON.stringify(sheet)}`).toEqual([])
             expect(rooms.deck.w, 'Exit\'s chip fits the deck room').toBeGreaterThanOrEqual(EXIT.w)
             expect(rooms.deck.h, 'Exit\'s hit area over its chip fits the deck room').toBeGreaterThanOrEqual(EXIT.h)
+            // R40: the deck shows, its counter at least (the widest, "Deck 32 / 32", 69.4 px in Chromium), but at 667×323 (R37)
+            if (which !== '667x323@2') expect(rooms.deck.w, `${docked}: the deck shows`).toBeGreaterThanOrEqual(70)
         }
     })
 
