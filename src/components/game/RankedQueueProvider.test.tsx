@@ -221,6 +221,20 @@ describe('Time in queue (spec §4.5)', () => {
     })
 })
 
+describe('Matchmaking paused (capacity spec §8)', () => {
+    test("each status frame's paused flag shows or hides the line under the queue status", () => {
+        renderApp('/play', <QueueStatus />)
+        const line = /Your place in the queue is kept for up to 10 minutes/
+        act(() => socket.deliver(STATUS, inQueue))
+        expect(screen.queryByText(line)).not.toBeInTheDocument()
+        act(() => socket.deliver(STATUS, { ...inQueue, paused: true }))
+        expect(screen.getByText(line)).toBeInTheDocument()
+        // a frame without the flag: matchmaking goes on
+        act(() => socket.deliver(STATUS, inQueue))
+        expect(screen.queryByText(line)).not.toBeInTheDocument()
+    })
+})
+
 describe('Match found sheet (spec §4.5; X-4; US-21)', () => {
     test('a full-screen dialog over any page: both teams, you marked, focus on Accept Match, no close button', () => {
         renderApp('/profile')

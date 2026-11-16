@@ -64,6 +64,25 @@ describe('QueueStatus (spec §4.5; US-20)', () => {
         expect(tile('Time in queue')).toHaveTextContent(/^1:06$/)
     })
 
+    test('while matchmaking is paused, a line under the numbers says the place is kept (capacity spec §8)', () => {
+        queue(true, { paused: true })
+        const { unmount } = render(<QueueStatus />)
+        const line = screen.getByText('New games are paused for a moment. Your place in the queue is kept for up to 10 minutes.')
+        expect(line).toHaveClass('t-footnote')
+        // under the queue's numbers
+        const numbers = screen.getByText('Players in queue').closest('dl') as HTMLElement
+        expect(numbers.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        unmount()
+
+        // an older backend sends no flag, and a frame without it means matchmaking goes on
+        for (const status of [{}, { paused: false }]) {
+            queue(true, status)
+            const view = render(<QueueStatus />)
+            expect(screen.queryByText(/New games are paused/)).not.toBeInTheDocument()
+            view.unmount()
+        }
+    })
+
     // today's idle and connecting lines ("Ready to queue when you are!", "Establishing connection...") go
     test('nothing while not queued', () => {
         queue(false, null, null)
@@ -99,6 +118,10 @@ describe('QueueStatus in Croatian (open beta §1.1, §1.4)', () => {
         expect(tile('Procijenjeno čekanje')).toHaveTextContent(/^2 min 5 s$/)
         expect(tile('Čekaš već')).toHaveTextContent(/^0:00$/)
         first.unmount()
+        queue(true, { paused: true })
+        const paused = render(<QueueStatus />)
+        expect(screen.getByText('Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.')).toBeInTheDocument()
+        paused.unmount()
         for (const [estWaitSeconds, shown] of [[45, /^45 s$/], [120, /^2 min$/], [-1, /^Računamo…$/]] as const) {
             queue(true, { estWaitSeconds })
             const view = render(<QueueStatus />)

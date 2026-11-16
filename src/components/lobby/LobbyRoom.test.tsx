@@ -145,6 +145,28 @@ describe('LobbyRoom: start and follow (spec §4.7 Data)', () => {
         expect(screen.getByRole('button', { name: 'Start match' })).toBeEnabled()
     })
 
+    test("the host's Start refused while new games are paused (NEW_GAMES_PAUSED): the paused banner, the lobby stays, Try again starts again (capacity spec §8)", async () => {
+        vi.mocked(lobbyService.startMatch)
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'New games are paused', code: 'NEW_GAMES_PAUSED' }))
+            .mockResolvedValueOnce({ id: 'm2' } as MatchDTO)
+        renderLobby()
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Start match' }))
+        const notice = await screen.findByRole('region', { name: 'New games are paused for a moment' })
+        expect(notice).toHaveClass('ui-banner--info')
+        expect(notice).toHaveTextContent('The server is busy. Games already running carry on. Try again in a few minutes.')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        // the table stays, and Start with it
+        expect(screen.getByRole('heading', { level: 1, name: 'Friday' })).toBeInTheDocument()
+        expect(screen.getByTestId('lobby-table')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Start match' })).toBeEnabled()
+        expect(screen.queryByText(/game page/)).not.toBeInTheDocument()
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByText('game page m2')).toBeInTheDocument()
+        expect(lobbyService.startMatch).toHaveBeenCalledTimes(2)
+    })
+
     test('Start is disabled until 2 + 2 with nobody unassigned, and the reason line says why (AC 4)', async () => {
         serve(lobby({ teamBPlayers: [cy] }))
         renderLobby()

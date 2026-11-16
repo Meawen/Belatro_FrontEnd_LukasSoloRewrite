@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Input, type ButtonVariant } from '../ui';
 import { ErrorAlert } from '../common/ErrorAlert';
+import { CapacityNotice } from '../capacity/CapacityNotice';
 import { useActiveGame } from '../../hooks/useActiveGame';
 import { useBotGame } from '../../hooks/useBotGame';
 import { ApiError } from '../../services/api';
@@ -60,6 +61,8 @@ export function WaitlistForm({ initialEmail = '', notice = null }: WaitlistFormP
             {running && <Button variant={variant} block onClick={() => navigate(`/game/${running}`)}>{t.shell.activeGame.action}</Button>}
             <Button variant={running ? 'secondary' : variant} block loading={bots.starting} onClick={playBots}>{t.guest.needsAccount.bots}</Button>
             <ErrorAlert message={bots.error} />
+            {/* capacity spec §8: a guest's page. No account button: this is the waitlist's own form, or the place is taken */}
+            {bots.refusal && <CapacityNotice refusal={bots.refusal} guest onRetry={playBots} />}
         </>
     );
 

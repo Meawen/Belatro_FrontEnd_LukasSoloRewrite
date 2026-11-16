@@ -360,6 +360,66 @@ describe('The landing page (spec §4, option C)', () => {
         expect(authService.startGuest).not.toHaveBeenCalled()
     })
 
+    test('Play now refused while guests wait (GUESTS_PAUSED): the guest line in the Bots door, Sign up, and Try again plays again (capacity spec §8)', async () => {
+        const user = userEvent.setup()
+        bots.startBotGame
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+            .mockResolvedValueOnce({ gameId: 'g7', lobbyId: 'l7' })
+        renderLanding()
+        await user.click(screen.getByRole('button', { name: 'Play now' }))
+        const door = screen.getByRole('heading', { level: 2, name: 'Bots' }).closest('article') as HTMLElement
+        const notice = await within(door).findByRole('region', { name: 'Lots of players right now' })
+        expect(notice).toHaveClass('ui-banner--info')
+        // not an error: no alert, and nothing about the bots being away
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.queryByText("Bots aren't available right now. Try again later.")).not.toBeInTheDocument()
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Sign up', 'Try again'])
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByText('at /game/g7')).toBeInTheDocument()
+        expect(bots.startBotGame).toHaveBeenCalledTimes(2)
+        // the visitor became a guest once, before the first try
+        expect(authService.startGuest).toHaveBeenCalledTimes(1)
+    })
+
+    test("the guest line's Sign up opens /signup, and reads Red za stol while signup is full; in Croatian (capacity spec §8)", async () => {
+        const user = userEvent.setup()
+        asGuest()
+        bots.startBotGame.mockRejectedValue(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+        const open = renderLanding()
+        await user.click(screen.getByRole('button', { name: 'Play now' }))
+        const notice = await screen.findByRole('region', { name: 'Lots of players right now' })
+        await user.click(within(notice).getByRole('button', { name: 'Sign up' }))
+        expect(screen.getByText('at /signup')).toBeInTheDocument()
+        open.unmount()
+
+        // the language changes signed out, so nothing goes to the guest's account
+        localStorage.clear()
+        act(() => setLang('hr'))
+        asGuest()
+        beta.signupStatus.mockResolvedValue({ open: false })
+        renderLanding()
+        await settle()
+        await user.click(screen.getByRole('button', { name: 'Igraj odmah' }))
+        const full = await screen.findByRole('region', { name: 'Puno je igrača' })
+        expect(full).toHaveTextContent('Dok je gužva, prednost imaju igrači s računom. Registriraj se i igraj odmah, ili pokušaj za par minuta.')
+        expect(within(full).getAllByRole('button').map((b) => b.textContent)).toEqual(['Red za stol', 'Pokušaj ponovno'])
+        await user.click(within(full).getByRole('button', { name: 'Red za stol' }))
+        expect(screen.getByText('at /signup')).toBeInTheDocument()
+        // signed out again before the language is reset after the test
+        localStorage.clear()
+    })
+
+    test('an uncoded 503 still reads as the bots being away, as an alert (capacity spec §8: the old line stays)', async () => {
+        asGuest()
+        bots.startBotGame.mockRejectedValue(unavailable())
+        renderLanding()
+        await settle()
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Play now' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent("Bots aren't available right now. Try again later.")
+        expect(screen.queryByRole('region', { name: 'Lots of players right now' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('region', { name: 'New games are paused for a moment' })).not.toBeInTheDocument()
+    })
+
     test('Play now refused with ALREADY_IN_GAME says so and looks for the running game at once', async () => {
         asGuest()
         vi.mocked(userService.getActiveGame).mockResolvedValueOnce(null).mockResolvedValue('g4')

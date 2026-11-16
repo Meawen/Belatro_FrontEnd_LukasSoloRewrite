@@ -8,6 +8,7 @@ import { useMatchSummary } from '../hooks/useMatchHistory';
 import { ME_CHANGED, useMe, useUser } from '../hooks/useUser';
 import { RankChip } from '../components/rank/RankChip';
 import { ErrorAlert } from '../components/common/ErrorAlert';
+import { CapacityNotice } from '../components/capacity/CapacityNotice';
 import { ResendConfirmationButton } from '../components/auth/ResendConfirmationButton';
 import { useActiveGame } from '../hooks/useActiveGame';
 import { useBotGame } from '../hooks/useBotGame';
@@ -132,6 +133,8 @@ export function HomePage() {
                             {t.home.bots.play}
                         </Button>
                         <ErrorAlert message={bots.error} />
+                        {/* capacity spec §8: an account is refused only while new games are paused */}
+                        {bots.refusal && <CapacityNotice refusal={bots.refusal} guest={false} onRetry={() => void bots.play()} />}
                     </Panel>
                     <Panel as="section" padding="lg" aria-labelledby={peopleId} className="flex flex-col items-start gap-4">
                         <h2 id={peopleId} className="t-title">{t.home.people.title}</h2>

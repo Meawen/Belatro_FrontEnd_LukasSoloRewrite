@@ -518,6 +518,24 @@ describe('the hand-2 intro (open beta §7.3, §8)', () => {
         expect(screen.getByText('at /game/g-old')).toBeInTheDocument()
     })
 
+    test('hand 2 refused by the capacity gate (GUESTS_PAUSED, NEW_GAMES_PAUSED) keeps the bots-away line, and Play hand 2 tries again (capacity spec §8)', async () => {
+        fake()
+        renderLearn()
+        await playHand1()
+        for (const code of ['GUESTS_PAUSED', 'NEW_GAMES_PAUSED']) {
+            bots.startBotGame.mockRejectedValueOnce(new ApiError({ status: 503, message: 'Refused', code }))
+            click(button('Play hand 2'))
+            await advance(0)
+            expect(screen.getByRole('alert'), code).toHaveTextContent("Bots aren't available right now. Try again later.")
+            expect(screen.queryByRole('region', { name: 'Lots of players right now' }), code).not.toBeInTheDocument()
+            expect(screen.queryByRole('region', { name: 'New games are paused for a moment' }), code).not.toBeInTheDocument()
+            expect(button('Play hand 2'), code).toBeEnabled()
+        }
+        // sent with the guide mark each time (capacity spec §4.4)
+        expect(bots.startBotGame).toHaveBeenCalledTimes(2)
+        expect(bots.startBotGame.mock.calls).toEqual([[{ guide: true }], [{ guide: true }]])
+    })
+
     test('Croatian: the hand-2 intro', async () => {
         fake()
         renderLearn()

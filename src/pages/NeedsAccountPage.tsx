@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Page } from '../components/layout/Page';
 import { LanguageSection } from '../components/settings/LanguageSection';
 import { ErrorAlert } from '../components/common/ErrorAlert';
+import { CapacityNotice } from '../components/capacity/CapacityNotice';
 import { Button, EmptyState, Panel } from '../components/ui';
 import { useT } from '../i18n/t';
 import { useBotGame } from '../hooks/useBotGame';
@@ -26,6 +27,9 @@ export function NeedsAccountPage({ area }: { area: LockedArea }) {
     const bots = useBotGame();
     const signup = useSignupStatus();
 
+    // to /signup, which comes back here after
+    const signUp = () => navigate('/signup', { state: { from: pathname + search } });
+
     const c = t.guest.needsAccount;
     return (
         <Page title={t.titles[area]} width="read">
@@ -37,12 +41,16 @@ export function NeedsAccountPage({ area }: { area: LockedArea }) {
                         body={<>{c.what[area]} {c.unlock}</>}
                         action={
                             <>
-                                <Button onClick={() => navigate('/signup', { state: { from: pathname + search } })}>{signup === 'full' ? t.auth.waitlist.title : c.signUp}</Button>
+                                <Button onClick={signUp}>{signup === 'full' ? t.auth.waitlist.title : c.signUp}</Button>
                                 <Button variant="secondary" loading={bots.starting} onClick={() => void bots.play()}>{c.bots}</Button>
                             </>
                         }
                     />
                     <ErrorAlert message={bots.error} className="mx-4 mb-6" />
+                    {/* capacity spec §8: a guest's page, so Sign up comes first while guests wait */}
+                    {bots.refusal && (
+                        <CapacityNotice refusal={bots.refusal} guest signupFull={signup === 'full'} onRetry={() => void bots.play()} onSignUp={signUp} className="mx-4 mb-6" />
+                    )}
                 </Panel>
                 {area === 'settings' && <LanguageSection />}
             </div>

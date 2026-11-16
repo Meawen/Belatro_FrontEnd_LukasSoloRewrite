@@ -1698,8 +1698,10 @@ export const en = {
             NO_SEAT_TO_FILL: "There's no empty seat for a bot.",
             // the one-click bot game (spec §6)
             ALREADY_IN_GAME: 'You already have a game in progress. Go back to it first.',
-            // the capacity gate's 503 on a new game's start (capacity spec §8): where a page has no capacity banner for
-            // it, the refusal reads as its error (a page with the banner shows capacity.* instead)
+            // the capacity gate's 503 on a new game's start (capacity spec §8). The pages that start games never show
+            // these: they read capacityRefusal first and word it themselves (CapacityNotice's capacity.* on a bot game
+            // and a host's Start, Škola bele's table.botsUnavailable). Only a route without that check, whose error goes
+            // through localiseApiError, shows them; every code has a line (Ruling 4)
             GUESTS_PAUSED: 'Lots of players right now. Try again in a few minutes.',
             NEW_GAMES_PAUSED: 'New games are paused for a moment. Try again in a few minutes.',
             // ranked (the queue, a found match, match history)

@@ -143,7 +143,8 @@ function End({ signedOut, onAgain, exit }: { signedOut: boolean; onAgain: () => 
             <p className="t-callout">{t.guide.end.hints}</p>
             <p className="t-callout">{t.guide.end.after}</p>
             {signedOut && <p className="t-callout text-text-2">{t.guide.end.guest}</p>}
-            <ErrorAlert message={bots.error} />
+            {/* capacity spec §8: a refused hand 2 keeps the bots-away line; Play hand 2 is its Try again */}
+            <ErrorAlert message={bots.refusal ? t.table.botsUnavailable : bots.error} />
             {/* with a game running, hand 2 can't start until it ends: going back to it is the main button (spec §8) */}
             {running && <Button block onClick={() => navigate(`/game/${running}`)}>{t.shell.activeGame.action}</Button>}
             <Button block variant={running ? 'secondary' : 'primary'} loading={bots.starting} onClick={play}>{t.guide.end.play}</Button>

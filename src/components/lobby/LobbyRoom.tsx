@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { m } from 'motion/react';
 import { Button, Chip, EmptyState, ErrorState, IconButton, Loader, PixelIcon, showToast } from '../ui';
 import { ErrorAlert } from '../common/ErrorAlert';
+import { CapacityNotice } from '../capacity/CapacityNotice';
 import { Page } from '../layout/Page';
 import { useAuth } from '../../hooks/useAuth';
 import { LOBBY_POLL_MS, useLobby } from '../../hooks/useLobby';
@@ -10,8 +11,10 @@ import { lobbyService } from '../../services/lobbyService';
 import { matchService } from '../../services/matchService';
 import { ApiError } from '../../services/api';
 import { spring } from '../../motion/tokens';
+import type { CapacityRefusal } from '../../types/capacity';
 import type { LobbyDTO, LobbyTeam } from '../../types/lobby';
 import type { UserSimpleDTO } from '../../types/user';
+import { capacityRefusal } from '../../utils/capacity';
 import { errorMessage, isNetworkOrServerFailure } from '../../utils/errorMessage';
 import { cat, useT } from '../../i18n/t';
 import { LobbyActionBar, type LobbyRole } from './LobbyActionBar';
@@ -212,6 +215,8 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
     const [removing, setRemoving] = useState('');
     const [busy, setBusy] = useState<SeatBusy | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
+    // the capacity gate's no to the host's Start (capacity spec §8): the host's banner, until the next Start
+    const [startRefusal, setStartRefusal] = useState<CapacityRefusal | null>(null);
     const [starting, setStarting] = useState(false);
     const [joining, setJoining] = useState(false);
     const fillButton = useRef<HTMLButtonElement>(null);
@@ -373,16 +378,20 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
             .finally(() => setJoining(false));
     };
 
-    // The host goes straight in from the start response; `replace`, so Back never re-enters the lobby.
+    // The host goes straight in from the start response; `replace`, so Back never re-enters the lobby. A refusal by the
+    // capacity gate (both are 503s) is read before any error line: it isn't one.
     const start = async () => {
         setActionError(null);
+        setStartRefusal(null);
         setStarting(true);
         try {
             const match = await lobbyService.startMatch(lobbyId);
             if (match?.id) navigate(`/game/${match.id}`, { replace: true });
             else setStarting(false);
         } catch (e) {
-            setActionError(errorMessage(e, cat().table.failed.start));
+            const refused = capacityRefusal(e);
+            if (refused) setStartRefusal(refused);
+            else setActionError(errorMessage(e, cat().table.failed.start));
             setStarting(false);
         }
     };
@@ -396,6 +405,8 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
         >
             <div className="flex flex-col gap-4">
                 <ErrorAlert message={actionError} />
+                {/* host only (capacity spec §8): the members see the table still waiting */}
+                {host && startRefusal && <CapacityNotice refusal={startRefusal} guest={false} onRetry={() => void start()} />}
                 <ErrorAlert message={notice} />
                 <LobbyTable lobby={lobby} viewerId={me} busy={busy} onSeat={onSeat} onAddBot={botControls ? (seat) => void addBot(seat) : undefined} launching={launching} />
                 {/* on Start the table grows and the rest fades (spec §4.7 Motion) */}

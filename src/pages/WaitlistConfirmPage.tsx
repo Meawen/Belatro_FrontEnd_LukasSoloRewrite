@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthFrame } from '../components/auth/AuthFrame';
 import { ErrorAlert } from '../components/common/ErrorAlert';
+import { CapacityNotice } from '../components/capacity/CapacityNotice';
 import { Button, type ButtonVariant } from '../components/ui';
 import { useActiveGame } from '../hooks/useActiveGame';
 import { useBotGame } from '../hooks/useBotGame';
@@ -64,6 +65,8 @@ export function WaitlistConfirmPage() {
             {running && <Button variant={variant} block onClick={() => navigate(`/game/${running}`)}>{t.shell.activeGame.action}</Button>}
             <Button variant={running ? 'secondary' : variant} block loading={bots.starting} onClick={playBots}>{t.guest.needsAccount.bots}</Button>
             <ErrorAlert message={bots.error} className="w-full text-left" />
+            {/* capacity spec §8: a guest's page. No account button: the place is taken, or Join the waitlist again is above */}
+            {bots.refusal && <CapacityNotice refusal={bots.refusal} guest onRetry={playBots} />}
         </>
     );
 
