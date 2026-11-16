@@ -19,9 +19,12 @@ vi.mock('./ReconnectBanner', () => ({ ReconnectBanner: () => <p>Reconnect banner
 // useRematch holds its own socket channel; here it is a stub the tests read back
 const rematchMock = vi.hoisted(() => ({
     useRematch: vi.fn(),
-    state: { votes: 0, voted: false, cancelledBy: null, expired: false, playAgain: vi.fn(), leave: vi.fn() },
+    state: { votes: 0, voted: false, cancelledBy: null, expired: false, refused: null, playAgain: vi.fn(), leave: vi.fn() },
 }))
 vi.mock('../../hooks/useRematch', () => ({ useRematch: rematchMock.useRematch }))
+// the guest's sign-up button reads signup-status (Ruling 6/47); its request is betaService.test's
+const beta = vi.hoisted(() => ({ signupStatus: vi.fn() }))
+vi.mock('../../services/betaService', () => ({ betaService: beta }))
 // useMatchHands asks the REST API for the stored moves; here nothing is stored yet
 vi.mock('../../hooks/useMatchHands', () => ({ useMatchHands: () => ({ hands: null, ended: null, loading: false, error: null, refresh: vi.fn() }) }))
 const art = vi.hoisted(() => ({ preloadCardArt: vi.fn(() => Promise.resolve()) }))
@@ -85,6 +88,7 @@ beforeEach(() => {
     vi.clearAllMocks()
     auth.isGuest = false
     rematchMock.useRematch.mockReturnValue(rematchMock.state)
+    beta.signupStatus.mockResolvedValue({ open: true })
     // jsdom draws nothing: no 2D context for the arena's canvas
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
@@ -396,5 +400,62 @@ describe('the ways out of a game (spec §6)', () => {
         } finally {
             setLang('en')
         }
+    })
+})
+
+describe('a guest whose game was cut, and a refused rematch (capacity spec §8)', () => {
+    const cut = { ...publicView, gameState: 'CANCELLED', endReason: 'MADE_ROOM', forfeitTeamId: null } as PublicGameView
+    const over = { ...publicView, gameState: 'COMPLETED', winnerTeamId: 'B' } as PublicGameView
+
+    test("a guest's cut game: the cut sheet; Sign up opens sign-up, Back the landing page; signup status is asked", async () => {
+        const user = userEvent.setup()
+        auth.isGuest = true
+        vi.mocked(useGameViews).mockReturnValue(views(cut))
+        renderPage()
+        expect(screen.getByRole('heading', { name: 'We needed your seat.' })).toBeInTheDocument()
+        expect(beta.signupStatus).toHaveBeenCalledTimes(1)
+        await user.click(screen.getByRole('button', { name: 'Sign up' }))
+        expect(screen.getByText('at /signup')).toBeInTheDocument()
+        cleanup()
+        renderPage()
+        await user.click(screen.getByRole('button', { name: 'Back' }))
+        expect(screen.getByText('at /')).toBeInTheDocument()
+        // no rematch follows a cut game, so there's none to decline
+        expect(rematchMock.useRematch).toHaveBeenLastCalledWith('g1', false)
+        expect(rematchMock.state.leave).not.toHaveBeenCalled()
+    })
+
+    test('while signup is full the cut sheet offers Waitlist, and it still opens sign-up (Ruling 6)', async () => {
+        const user = userEvent.setup()
+        auth.isGuest = true
+        beta.signupStatus.mockResolvedValue({ open: false })
+        vi.mocked(useGameViews).mockReturnValue(views(cut))
+        renderPage()
+        await user.click(await screen.findByRole('button', { name: 'Waitlist' }))
+        expect(screen.getByText('at /signup')).toBeInTheDocument()
+    })
+
+    test("a member's game or a guest's played-out game asks nothing about signup", () => {
+        vi.mocked(useGameViews).mockReturnValue(views(cut))
+        renderPage()
+        cleanup()
+        auth.isGuest = true
+        vi.mocked(useGameViews).mockReturnValue(views(over))
+        renderPage()
+        expect(beta.signupStatus).not.toHaveBeenCalled()
+    })
+
+    test("a guest's refused Play again: the guest line with Waitlist while signup is full (declining the rematch on the way) and Try again", async () => {
+        const user = userEvent.setup()
+        auth.isGuest = true
+        beta.signupStatus.mockResolvedValue({ open: false })
+        rematchMock.useRematch.mockReturnValue({ ...rematchMock.state, refused: 'guestsPaused' })
+        vi.mocked(useGameViews).mockReturnValue(views(over))
+        renderPage()
+        const notice = screen.getByRole('region', { name: 'Lots of players right now' })
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(rematchMock.state.playAgain).toHaveBeenCalledTimes(1)
+        await user.click(await within(notice).findByRole('button', { name: 'Waitlist' }))
+        expect(rematchMock.state.leave).toHaveBeenCalledWith('/signup')
     })
 })

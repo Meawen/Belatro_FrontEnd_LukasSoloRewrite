@@ -18,6 +18,7 @@ import type { FanOut } from '../test/fixtures/views/table';
 import type { GameActions } from '../hooks/useGameViews';
 import type { MatchHands } from '../hooks/useMatchHands';
 import type { RematchState } from '../hooks/useRematch';
+import type { EndReason, PublicGameView } from '../types/game';
 
 const STEP_MS = 400;
 const BAR = 56;
@@ -25,7 +26,14 @@ const SPEEDS = [0.5, 1, 2, 4];
 
 /** Moves go nowhere: the table is a script. Each "goes out", so a played card lifts and waits. */
 const ACTIONS: GameActions = { bidTrump: () => true, passBid: () => true, play: () => true, challenge: () => true };
-const REMATCH: RematchState = { votes: 1, voted: false, cancelledBy: null, expired: false, playAgain: () => {}, leave: () => {} };
+const REMATCH: RematchState = { votes: 1, voted: false, cancelledBy: null, expired: false, refused: null, playAgain: () => {}, leave: () => {} };
+
+/** endReason=: the game shown ends there, CANCELLED with that reason, in both its views (capacity spec §8's cut sheet). */
+function endedAs(state: BoardState, endReason: EndReason): BoardState {
+    const end = (view: PublicGameView): PublicGameView => ({ ...view, gameState: 'CANCELLED', endReason, currentPlayerId: null, turnExpiresAt: null });
+    const priv = state.privateView;
+    return { ...state, publicView: end(state.publicView), privateView: priv && { ...priv, publicPart: end(priv.publicPart), yourTurn: false } };
+}
 
 /**
  * coach=demo: a stand-in for Škola bele's coach (open beta §7.2, §7.3), for the hit check and a look at the marks. It
@@ -137,7 +145,9 @@ export default function DevBoardPage() {
     };
     const doJump = () => setRun(jumpTo(options, resolveAt(run.table, jump), Date.now()));
 
-    const state = run.accepted.state;
+    const accepted = run.accepted.state;
+    // one object per accepted state: the board steps on a new one
+    const state = useMemo(() => (accepted && options.endReason ? endedAs(accepted, options.endReason) : accepted), [accepted, options.endReason]);
     const hands = useMemo<MatchHands>(() => {
         const stored = devHands(run.table, run.fanOut);
         const view = state?.publicView;
@@ -194,6 +204,8 @@ export default function DevBoardPage() {
                             hands={hands}
                             rematch={REMATCH}
                             onLeave={() => {}}
+                            guest={options.guest}
+                            onSignUp={options.guest ? () => {} : undefined}
                             viewport={viewport}
                             coach={options.coach ? demoCoach(state, options.coach === 'long') : undefined}
                         />

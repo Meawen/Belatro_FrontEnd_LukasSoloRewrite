@@ -83,8 +83,10 @@ function GamePage({ gameId }: { gameId: string }) {
             void reportGuideEvent('hand2');
         }
     }, [guide, publicView, guideOver]);
-    // Ruling 6/47: the guest's sign-up button reads "Red za stol" when full; asked once, only in a guest's guide game
-    const signup = useSignupStatus(guide && isGuest);
+    // Ruling 6/47: the guest's sign-up button reads "Red za stol" when full. Asked only where a guest has one to show: a
+    // guide game, a game cut to make room, and a rematch refused while guests wait (capacity spec §8)
+    const madeRoom = publicView?.endReason === 'MADE_ROOM';
+    const signup = useSignupStatus(isGuest && (guide || madeRoom || rematch.refused === 'guestsPaused'));
     const hands = useMatchHands(gameId, publicView);
 
     // spec §3.6: all 39 images decoded once on entering the game, no React state per image
@@ -136,6 +138,7 @@ function GamePage({ gameId }: { gameId: string }) {
                 onLeave={() => go(home)}
                 guest={isGuest}
                 onSignUp={isGuest ? () => go('/signup') : undefined}
+                signupFull={signup === 'full'}
                 coach={hand2.coach}
             />
             {hand2.warning}

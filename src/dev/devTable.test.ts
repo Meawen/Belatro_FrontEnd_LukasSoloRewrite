@@ -10,8 +10,12 @@ describe('the dev board’s data (spec §4.17)', () => {
         expect(parseDevOptions('')).toEqual({
             seat: 'alice', seed: 7, trump: 'HERC', hands: 2, scores: null, at: null, chaos: false, layout: 'fit',
             reduced: false, effects: null, controls: true, skip: false, play: false, speed: 1, names: false, fixture: null,
-            bots: [], live: false, t: 0, belot: null, challenge: null, busy: false, coach: null,
+            bots: [], live: false, t: 0, belot: null, challenge: null, busy: false, coach: null, endReason: null, guest: false,
         })
+        expect(parseDevOptions('?endReason=MADE_ROOM&guest=1')).toMatchObject({ endReason: 'MADE_ROOM', guest: true })
+        expect(parseDevOptions('?endReason=CUT&guest=yes')).toMatchObject({ endReason: null, guest: false })
+        // a belot is a played-out end, not a cancel: belot= makes one
+        expect(parseDevOptions('?endReason=BELOT').endReason).toBeNull()
         expect(parseDevOptions('?fixture=recorded-k3f9q').fixture).toBe('recorded-k3f9q')
         expect(parseDevOptions('?coach=demo').coach).toBe('demo')
         expect(parseDevOptions('?coach=long').coach).toBe('long')

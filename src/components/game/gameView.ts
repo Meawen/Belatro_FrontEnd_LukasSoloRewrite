@@ -126,6 +126,9 @@ export function endSentence(view: PublicGameView): string | null {
             return cat().game.end.declined;
         case 'CANCELLED':
             return cat().game.end.cancelledReason;
+        case 'MADE_ROOM':
+            // capacity spec §8: a guest's game ended to make room for an account's
+            return cat().capacity.cutBody;
         default:
             // an older backend sends no endReason
             return view.gameState === 'CANCELLED' ? cat().game.end.cancelledReason : null;

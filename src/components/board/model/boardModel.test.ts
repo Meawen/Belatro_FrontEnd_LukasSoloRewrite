@@ -285,13 +285,19 @@ describe('boardModel: bidding controls, declarations, challenge, window, end', (
 
     test('the end: Game over with the winner; a forfeit is Game over; a cancel is Match cancelled; declined; rematch', () => {
         expect(model(state(view({ gameState: 'COMPLETED', winnerTeamId: 'A' }))).end).toEqual({
-            title: 'You won!', winnerLine: 'Team A wins', reason: null, declined: false, rematchOffered: true,
+            title: 'You won!', winnerLine: 'Team A wins', reason: null, declined: false, rematchOffered: true, madeRoom: false,
         })
         expect(model(state(view({ gameState: 'CANCELLED', endReason: 'FORFEIT', forfeitTeamId: 'B' }))).end).toMatchObject({
             title: 'Game over', winnerLine: null, reason: 'Team B forfeited — Team A wins', rematchOffered: true,
         })
         expect(model(state(view({ gameState: 'CANCELLED', endReason: 'CANCELLED' }))).end).toMatchObject({ title: 'Match cancelled', rematchOffered: false })
         expect(model(state(view({ gameState: 'CANCELLED', endReason: 'DECLINED' }))).end!.declined).toBe(true)
+        // capacity spec §8: a guest's game ended to make room for an account's; no rematch follows it
+        expect(model(state(view({ gameState: 'CANCELLED', endReason: 'MADE_ROOM' }))).end).toEqual({
+            title: 'We needed your seat.', winnerLine: null, reason: "The server is full and players with an account go first, so this game has ended. With an account, that won't happen to you.",
+            declined: false, rematchOffered: false, madeRoom: true,
+        })
+        expect(model(state(view({ gameState: 'CANCELLED', endReason: 'CANCELLED' }))).end!.madeRoom).toBe(false)
         expect(model(state(view({ gameState: 'PLAYING' }))).end).toBeNull()
     })
 
@@ -378,7 +384,7 @@ describe('boardModel: the declarations and the last challenge (gameplay rules §
         const t = playTable({ belot: { player: 'carol', suit: 'PIK' } })
         const last = t[t.length - 1]
         const m = model({ publicView: last.public, privateView: last.private.carol, receivedAt: last.at, skew: 0, source: 'live' })
-        expect(m.end).toEqual({ title: 'You won!', winnerLine: 'Team A wins by belot', reason: 'carol held all eight Pik', declined: false, rematchOffered: true })
+        expect(m.end).toEqual({ title: 'You won!', winnerLine: 'Team A wins by belot', reason: 'carol held all eight Pik', declined: false, rematchOffered: true, madeRoom: false })
         expect(m).toMatchObject({ playOpensAt: null, zvanja: { belot: { playerId: 'carol', suit: 'PIK' } } })
     })
 

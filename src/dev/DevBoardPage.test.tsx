@@ -116,4 +116,14 @@ describe('/dev/board (spec §4.17)', () => {
         expect(screen.getByRole('group', { name: 'Your bid' })).toBeInTheDocument()
         expect(document.querySelectorAll('[data-testid="hand-card"][data-marked]')).toHaveLength(3)
     })
+
+    test('endReason=MADE_ROOM&guest=1: the game in hand ends cut to make room, and a guest sees the cut sheet (capacity spec §8)', () => {
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&endReason=MADE_ROOM&guest=1')
+        const sheet = screen.getByRole('region', { name: 'We needed your seat.' })
+        expect(within(sheet).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up', 'Back'])
+        cleanup()
+        // a member's end sheet: the way out is Doma
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&endReason=MADE_ROOM')
+        expect(within(screen.getByRole('region', { name: 'We needed your seat.' })).getByRole('button', { name: 'Home' })).toBeInTheDocument()
+    })
 })

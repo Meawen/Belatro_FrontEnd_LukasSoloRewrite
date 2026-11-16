@@ -84,7 +84,8 @@ export interface HandCardModel {
 export interface EndModel {
     /**
      * The end sheet's heading: "You won!" or "Next time." for a played-out game I sit in (spec §1.4 Win, Loss); else
-     * "Match cancelled" for CANCELLED unless forfeited, or "Game over".
+     * "We needed your seat." for a game cut to make room, "Match cancelled" for CANCELLED unless forfeited, or
+     * "Game over".
      */
     title: string;
     /** "Team A wins", or "Team A wins by belot" (COMPLETED only). */
@@ -95,6 +96,8 @@ export interface EndModel {
     declined: boolean;
     /** Play again is offered (R-45). */
     rematchOffered: boolean;
+    /** A guest's game ended to make room for an account's (endReason MADE_ROOM, capacity spec §5, §8): the cut sheet. */
+    madeRoom: boolean;
 }
 
 /** Everything the board shows, from one accepted state (spec §5.3.3). */
@@ -297,7 +300,8 @@ export function boardModel(state: BoardState, me: string, local: BoardLocal): Bo
         },
         end: finished
             ? {
-                title: phase === 'CANCELLED' && view.endReason !== 'FORFEIT' ? cat().game.end.cancelled
+                title: view.endReason === 'MADE_ROOM' ? cat().capacity.cutTitle
+                    : phase === 'CANCELLED' && view.endReason !== 'FORFEIT' ? cat().game.end.cancelled
                     // spec §1.4 Win / Loss: a played-out game, seen from my seat
                     : phase === 'COMPLETED' && view.winnerTeamId && myTeam ? (view.winnerTeamId === myTeam ? cat().game.end.won : cat().game.end.lost)
                         : cat().game.end.over,
@@ -305,6 +309,7 @@ export function boardModel(state: BoardState, me: string, local: BoardLocal): Bo
                 reason: endSentence(view),
                 declined: view.endReason === 'DECLINED',
                 rematchOffered: rematchOffered(view),
+                madeRoom: view.endReason === 'MADE_ROOM',
             }
             : null,
     };
