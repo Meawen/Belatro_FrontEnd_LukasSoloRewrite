@@ -912,11 +912,61 @@ export const en = {
             rankColumn: 'Rank',
         },
     },
-    // Admin (/admin): the permission check, the statistics and the user management
+    // Admin (/admin): the permission check, New games, the signup cap, the statistics and the user management
     admin: {
         checking: 'Checking permissions...',
         denied: 'Access Denied',
         deniedBody: "You don't have permission to access the admin panel.",
+        // New games, the page's first section (CapacityPanel, capacity spec §6; GET /admin/capacity from B7): the switch,
+        // what's running against each limit, the load, today's cuts and automatic pauses, and the limits
+        capacity: {
+            title: 'New games',
+            loading: 'Loading the running games...',
+            loadFailed: "Couldn't load the running games",
+            // under the title, above the switch
+            lead: 'Running games always finish. "Accounts only" stops new guest games; "Paused" stops every new game.',
+            // the switch's three positions, keyed by the wire's NewGames (its group is named by the title); a press saves
+            newGames: {
+                OPEN: 'Open',
+                ACCOUNTS_ONLY: 'Accounts only',
+                PAUSED: 'Paused',
+            },
+            // under the switch: a network or server failure (the switch stays where the server has it)
+            switchFailed: "That change wasn't saved. Try again.",
+            // the six tiles: bot games against the ceiling ("4 / 5"), guests' games against their share, tables playing
+            // against the cap, the load (its level under this label), and today's cuts and automatic pauses (Zagreb days)
+            tile: {
+                botGames: 'Bot games now',
+                guestGames: 'Held by guests',
+                tables: 'Tables playing',
+                // the load tile's label, with the server's smoothed lateness ready-formatted ("12")
+                load: (ms: string) => `CPU: ${ms} ms late`,
+                cutToday: 'Guest games cut today',
+                autoPausesToday: 'Automatic pauses today',
+            },
+            // the load tile's value, keyed by the wire's LoadLevel
+            level: {
+                NORMAL: 'Normal',
+                LOWER: 'Lower level',
+                HIGHER: 'Higher level',
+            },
+            // the limits form's five fields, keyed by the wire's names
+            limits: {
+                botGameCeiling: 'Bot games at once',
+                guestShare: 'Of those, guests',
+                tableCap: 'Tables playing at once',
+                cpuLowerMs: 'Lower CPU level (ms late)',
+                cpuHigherMs: 'Higher CPU level (ms late)',
+            },
+            // under the five fields
+            limitsHelper: "They take effect at once and stay after a restart. The guests' share can't be more than the bot games at once, and the lower CPU level must be below the higher one. A CPU level is how many ms late the server runs its own work: above the lower level new guest games pause, and above the higher level every new game does.",
+            // a field that isn't a whole number, 0 or more; nothing is sent
+            wholeNumber: 'Type a whole number.',
+            save: 'Save limits',
+            saved: 'Limits saved.',
+            // a network or server failure; the server's refusal of a bad set is errors.codes.CAPACITY_LIMITS_INVALID
+            saveFailed: "The limits weren't saved. Try again.",
+        },
         // the statistics (AdminStats)
         stats: {
             loading: 'Loading statistics...',

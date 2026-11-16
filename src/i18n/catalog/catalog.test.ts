@@ -325,4 +325,18 @@ describe('the catalogs (spec §1.2)', () => {
             "Those limits don't fit together. Check them and save again.",
         ])
     })
+
+    test("/admin's New games: the given title, switch and lead (capacity spec §6, mockup 4)", () => {
+        expect(hr.admin.capacity.title).toBe('Nove partije')
+        expect(en.admin.capacity.title).toBe('New games')
+        expect(hr.admin.capacity.newGames).toEqual({ OPEN: 'Otvoreno', ACCOUNTS_ONLY: 'Samo računi', PAUSED: 'Pauza' })
+        expect(en.admin.capacity.newGames).toEqual({ OPEN: 'Open', ACCOUNTS_ONLY: 'Accounts only', PAUSED: 'Paused' })
+        expect(en.admin.capacity.lead).toBe('Running games always finish. "Accounts only" stops new guest games; "Paused" stops every new game.')
+        // the lead names the switch's own words, and says what capacity.pausedBody says of running games
+        for (const c of [en, hr]) {
+            expect(c.admin.capacity.lead).toContain(c.admin.capacity.newGames.ACCOUNTS_ONLY)
+            expect(c.admin.capacity.lead).toContain(c.admin.capacity.newGames.PAUSED)
+        }
+        expect(hr.admin.capacity.lead).toContain('Partije koje traju')
+    })
 })
