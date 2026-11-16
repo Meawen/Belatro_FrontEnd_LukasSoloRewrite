@@ -26,42 +26,70 @@ export function click(element: HTMLElement): void {
 
 const button = (name: string) => screen.getByRole('button', { name });
 const press = (name: string) => () => click(button(name));
+/** A story beat holds and moves on by itself (redesign §5.5): there is nothing to press. */
+const wait = () => {};
 
-/** What the learner does at each of hand 1's steps, in English: the board's own names (a marked card is "…, highlighted"). */
+/** The learner's ten moves (redesign §5.4): each shows its goal line. The other six steps are story beats. */
+const MOVES: ReadonlySet<LessonKey> = new Set<LessonKey>(['mus', 'followSuit', 'mustTrump', 'lead', 'bela', 'followAfterCut', 'followTrump', 'followPik', 'lastTrick', 'challenge']);
+
+/** What the learner does at each of hand 1's steps, in English: the board's own names (a lifted card is "…, highlighted", Ruling R7). */
 export const DO: Record<LessonKey, () => void> = {
-    dalje: press('Next'),
+    dalje: wait,
     mus: press('Call Herc'),
-    zvanja: press('Next'),
+    zvanja: wait,
     followSuit: press('9 Tref, highlighted'),
     mustTrump: press('7 Herc, highlighted'),
     lead: press('10 Tref, highlighted'),
-    foul: press('Next'),
+    foul: wait,
     bela: () => {
         click(button('Kralj Herc, highlighted'));
         click(button('Play + Bela'));
     },
-    foulSeen: press('Next'),
+    foulSeen: wait,
     followAfterCut: press('Decko Tref, highlighted'),
     followTrump: press('Baba Herc, highlighted'),
     followPik: press('7 Pik, highlighted'),
     lastTrick: press('Baba Tref, highlighted'),
-    padanje: press('Next'),
+    padanje: wait,
     // the hand result's Challenge (the HUD's is gone once the sheet is up)
     challenge: () => click(within(screen.getByTestId('hand-result')).getByRole('button', { name: 'Challenge' })),
-    foulFound: press('Next'),
+    foulFound: wait,
 };
 
 /**
- * Plays hand 1 on /learn in English with fake timers (vi.useFakeTimers() first). Without `from` it starts on the intro
- * ("Deal the cards"); then at each step it advances 10 s, checks the lesson panel's lesson, and does the step. It
- * stops before `until`, when given.
+ * The learner is at `lesson`: a move's goal line is on the board (`guide-goal`), or a beat's lines are said
+ * (`guide-beat`), each with its `data-lesson`, as the e2e harness waits for them.
+ */
+export function atLesson(lesson: LessonKey): boolean {
+    const id = MOVES.has(lesson) ? 'guide-goal' : 'guide-beat';
+    return document.querySelector(`[data-testid="${id}"][data-lesson="${lesson}"]`) !== null;
+}
+
+/** Fake time moves on, a quarter second at a time, until `seen()` holds; fails after `most` ms. */
+export async function advanceUntil(seen: () => boolean, what: string, most = 30_000): Promise<void> {
+    for (let gone = 0; !seen(); gone += 250) {
+        expect(gone, `waited ${most} ms for ${what}`).toBeLessThan(most);
+        await advance(250);
+    }
+}
+
+/** Fake time moves on until the learner is at `lesson` (atLesson). */
+export async function reach(lesson: LessonKey): Promise<void> {
+    await advanceUntil(() => atLesson(lesson), `the ${lesson} step`);
+}
+
+/**
+ * Plays hand 1 on /learn in English with fake timers (vi.useFakeTimers() first). Without `from` it starts on the start
+ * card ("Take a seat"). At each step it lets the table run until the learner is there (reach) and does the step: a move
+ * by DO, a beat by waiting. With `until` it stops once that step is reached, before doing it; without, it goes on to
+ * the finish.
  */
 export async function playHand1({ from, until }: { from?: LessonKey; until?: LessonKey } = {}): Promise<void> {
-    if (!from) click(button('Deal the cards'));
+    if (!from) click(button('Take a seat'));
     for (const lesson of LESSONS.slice(from ? LESSONS.indexOf(from) : 0)) {
+        await reach(lesson);
         if (lesson === until) return;
-        await advance(10_000);
-        expect(screen.getByTestId('lesson-panel').dataset.lesson, 'the lesson panel').toBe(lesson);
         DO[lesson]();
     }
+    await advanceUntil(() => screen.queryByTestId('guide-finish') !== null, 'the finish');
 }

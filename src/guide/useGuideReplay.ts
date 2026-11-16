@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { NOTHING_ACCEPTED, acceptFrame, type Accepted, type BoardState, type Frame } from '../components/board/model/accept';
 import { endedHand } from '../components/board/model/hands';
-import { cardId, type CardId } from '../components/board/model/rules';
+import type { CardId } from '../components/board/model/rules';
 import { deckOf, matches, refusalOf, storedHands, trumpOf, type Guide, type GuideFrame, type GuideStep, type RefusalKind } from './script';
 import type { Coach, CoachMove } from '../components/board/coach';
 import type { GameActions } from '../hooks/useGameViews';
@@ -17,7 +17,7 @@ const PAUSE_MS = 5000;
 export interface GuideReplay {
     /** The accepted state for <Board state>. */
     state: BoardState;
-    /** allowed, marked, onRefused (LearnPage adds panel and leave). */
+    /** allowed and onRefused (LearnPage adds the lift, the goal, the bubbles, the deck and the ways out). */
     coach: Coach;
     /** Called by the Board for an allowed move: the replay moves on. */
     actions: GameActions;
@@ -44,12 +44,8 @@ export interface GuideReplay {
     trump: Boja | null;
     /** Bids so far, oldest first (for the bid bubbles). */
     bids: PublicGameView['bids'];
-    /** R3, until Task 9 (the old LessonPanel's Nastavi): skip's alias. */
-    next: () => void;
 }
 
-/** R3, until Task 9: without a holdFor, a beat waits for skip (the old page's Nastavi), as before beats held. */
-const WAIT = () => Infinity;
 const NO_BIDS: PublicGameView['bids'] = [];
 
 /** Recorded zvanja.playOpensAt → its rebased value, each mapped once (the declaration moment's key stays the same). */
@@ -178,7 +174,7 @@ function start(guide: Guide): Run {
  * holdFor(step) and then moves on by itself; skip ends it at once. Paused, neither the hold nor the table moves, and the
  * hold goes on with what it had left. No card is fed before play opens.
  */
-export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => number = WAIT): GuideReplay {
+export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => number): GuideReplay {
     const [run, setRun] = useState(() => start(guide));
     const { steps } = guide;
     const { index, cursor, hold } = run;
@@ -211,7 +207,7 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
     useEffect(() => {
         if (hold === null || hold.since === null || holdLength === null) return;
         const ends = hold.since + holdLength - hold.spent;
-        // an endless hold (no holdFor yet) waits for skip
+        // an endless hold waits for skip
         if (!Number.isFinite(ends)) return;
         const timer = window.setTimeout(() => {
             const now = Date.now();
@@ -232,7 +228,6 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
 
     const coach: Coach = {
         allowed,
-        marked: move?.kind === 'play' ? [cardId(move.card)] : undefined,
         onRefused: (m) => {
             const refusal = refusalOf(steps, index, ready, m);
             // counted every time: the same refusal again is said again
@@ -285,6 +280,5 @@ export function useGuideReplay(guide: Guide, holdFor: (step: GuideStep) => numbe
         deck,
         trump: latest ? trumpOf(latest) : null,
         bids: latest?.bids ?? NO_BIDS,
-        next: skip,
     };
 }

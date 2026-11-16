@@ -186,9 +186,9 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
     test('allowed accepts only the step’s move; a refused move keeps the state and says why', () => {
         const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
         after(900)
-        // a beat: nothing marked, nothing allowed
+        // a beat: nothing allowed; the replay marks no card anywhere (the page lifts the step's legal cards)
         expect(result.current.step?.lesson).toBe('dalje')
-        expect(result.current.coach.marked).toBeUndefined()
+        expect(result.current.coach).not.toHaveProperty('marked')
         expect(result.current.coach.allowed({ kind: 'pass' })).toBe(false)
         act(() => result.current.coach.onRefused?.({ kind: 'challenge' }))
         // a beat waits on no one (redesign §5.5): a challenge there says the real rule, before the foul
@@ -213,7 +213,7 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         expect(result.current.ready).toBe(true)
 
         playTo(result, 'followSuit')
-        expect(result.current.coach.marked).toEqual(['TREF-DEVETKA'])
+        expect(result.current.coach).not.toHaveProperty('marked')
         expect(result.current.coach.allowed({ kind: 'play', card: T9, bela: false })).toBe(true)
         expect(result.current.coach.allowed({ kind: 'play', card: T9, bela: true })).toBe(false)
         expect(result.current.coach.allowed({ kind: 'play', card: { boja: 'TREF', rank: 'DESETKA' }, bela: false })).toBe(false)
@@ -234,7 +234,6 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         expect(send(result, { kind: 'play', card: T9, bela: false })).toBe(true)
         expect(result.current.refusal).toBeNull()
         expect(result.current.ready).toBe(false)
-        expect(result.current.coach.marked).toBeUndefined()
         expect(result.current.coach.allowed({ kind: 'play', card: T9, bela: false })).toBe(false)
         after(0)
         expect(result.current.state.publicView.currentTrick.plays.ti).toEqual(T9)
@@ -516,26 +515,6 @@ describe('useGuideReplay: story beats hold and move on; skip, pause, the deck an
         await advance(0)
         expect(said()).toEqual([['ivo', 'PASS', null], ['mara', 'PASS', null], ['ana', 'PASS', null], ['ti', 'CALL_TRUMP', 'HERC']])
         expect(result.current.trump).toBe('HERC')
-    })
-
-    // R3, until Task 9 (the old page's Nastavi): without holdFor a beat waits, and next() is skip
-    test('without holdFor a beat waits for next(), as the old page’s Nastavi', () => {
-        const { result } = renderHook(() => useGuideReplay(HAND1))
-        after(PACE_MS)
-        expect(result.current.step?.lesson).toBe('dalje')
-        expect(result.current.hold).toBe(Infinity)
-        after(60_000)
-        expect(result.current.step?.lesson).toBe('dalje')
-        expect(result.current.ready).toBe(true)
-        expect(result.current.state.publicView.bids).toHaveLength(1)
-        act(() => result.current.next())
-        expect(result.current.ready).toBe(false)
-        untilReady(result)
-        expect(result.current.step?.lesson).toBe('mus')
-        // at a move, next() does nothing either
-        act(() => result.current.next())
-        expect(result.current.step?.lesson).toBe('mus')
-        expect(result.current.ready).toBe(true)
     })
 })
 
