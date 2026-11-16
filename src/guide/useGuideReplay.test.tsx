@@ -2,16 +2,21 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import hand1 from './hand1.recording.json'
 import { stepsOf, type GuideStep, type LessonKey } from './script'
+import { advance } from './testing'
 import { PACE_MS, rebased, useGuideReplay, type GuideReplay } from './useGuideReplay'
 import type { BoardState } from '../components/board/model/accept'
 import type { CoachMove } from '../components/board/coach'
 import type { GameCard } from '../types/game'
 
-// Škola bele hand 1 on rails (open beta §7.2): the replay of B8's recording, its pace, its clocks and its coach
+// Škola bele hand 1 on rails (open beta §7.2): the replay of B8's recording, its pace, its clocks and its coach; its
+// story beats, which hold and move on by themselves, skip, pause, the deck and the bids (redesign §5.5, §5.8)
 
 const HAND1 = stepsOf(hand1)
 const T9: GameCard = { boja: 'TREF', rank: 'DEVETKA' }
 const H7: GameCard = { boja: 'HERC', rank: 'SEDMICA' }
+/** Every beat's hold in these tests (the page sums its lines' holdMs). */
+const HOLD = 2500
+const holdFor = () => HOLD
 
 beforeEach(() => {
     vi.useFakeTimers()
@@ -28,6 +33,16 @@ function untilReady(result: Result) {
     for (let waited = 0; waited < 10_000 && !result.current.ready; waited += 100) after(100)
     expect(result.current.ready).toBe(true)
 }
+/** Up to 10 s, a render at least every 100 ms (`each` after each), until the beat's hold has run: the learner is past it. */
+function untilPast(result: Result, each: () => void = () => {}) {
+    const beat = result.current.step
+    const at = () => result.current.ready && result.current.step === beat
+    for (let waited = 0; waited < 10_000 && at(); waited += 100) {
+        after(100)
+        each()
+    }
+    expect(at()).toBe(false)
+}
 
 /** The step's move through the replay's actions, as the Board sends it; true when it went. */
 function send(result: Result, move: NonNullable<GuideStep['move']> | CoachMove): boolean {
@@ -42,41 +57,45 @@ function send(result: Result, move: NonNullable<GuideStep['move']> | CoachMove):
     return went
 }
 
-/** From where the replay is, plays the expected moves up to (not including) `lesson`'s step, once it is ready. */
+/** From where the replay is, plays the expected moves (and lets each beat's hold run) up to `lesson`'s step, once it is ready. */
 function playTo(result: Result, lesson: LessonKey) {
     for (;;) {
         untilReady(result)
         const step = result.current.step!
         if (step.lesson === lesson) return
         if (step.move) expect(send(result, step.move)).toBe(true)
-        else act(() => result.current.next())
+        else untilPast(result)
     }
 }
 
 describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
     test('starts at the deal and stops at each step; the other seats come one pair per 900 ms', () => {
         expect(PACE_MS).toBe(900)
-        const { result } = renderHook(() => useGuideReplay(HAND1))
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
         // the deal, at once: six cards, nobody has bid
         expect(result.current.state.privateView?.hand).toHaveLength(6)
         expect(result.current.state.publicView.bids).toEqual([])
         expect(result.current.step).toBeNull()
         expect(result.current.ready).toBe(false)
+        expect(result.current.hold).toBeNull()
         expect(result.current.done).toBe(false)
         after(899)
         expect(result.current.step).toBeNull()
         after(1)
-        // ivo's pass: the first lesson waits for Next
+        // ivo's pass: the first beat, held
         expect(result.current.step?.lesson).toBe('dalje')
         expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBe(HOLD)
         expect(result.current.state.publicView.bids).toHaveLength(1)
-        // nothing moves while a stop waits
-        after(5000)
+        // nothing moves while its hold runs
+        after(HOLD - 100)
         expect(result.current.state.publicView.bids).toHaveLength(1)
+        expect(result.current.ready).toBe(true)
 
-        act(() => result.current.next())
-        // the table moves on; the lesson stays until the next step is reached
+        after(100)
+        // the hold is over: the table moves on; the lesson stays until the next step is reached
         expect(result.current.ready).toBe(false)
+        expect(result.current.hold).toBeNull()
         expect(result.current.step?.lesson).toBe('dalje')
         after(900)
         expect(result.current.state.publicView.bids).toHaveLength(2)
@@ -86,12 +105,13 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         after(1)
         expect(result.current.step?.lesson).toBe('mus')
         expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBeNull()
         expect(result.current.state.publicView.bids).toHaveLength(3)
         expect(result.current.state.privateView?.yourTurn).toBe(true)
     })
 
     test('the clocks: no serverNow, no turn or window deadline, and play opens 5 s after the call with no card before it', () => {
-        const { result } = renderHook(() => useGuideReplay(HAND1))
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
         const states = new Set<BoardState>()
         const keep = () => states.add(result.current.state)
         keep()
@@ -107,8 +127,11 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         expect(opens).toEqual(expect.any(Number))
         expect(Math.abs(opens! - (call + 5000))).toBeLessThanOrEqual(100)
 
-        act(() => result.current.next())
-        after(4900)
+        // zvanja's hold (2.5 s) ends before play opens (5 s after the call): the table still waits for play to open
+        after(HOLD)
+        keep()
+        expect(result.current.ready).toBe(false)
+        after(4900 - HOLD)
         keep()
         expect(result.current.state.publicView.currentTrick.plays).toEqual({})
         after(200)
@@ -123,7 +146,7 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
             }
             expect(result.current.step?.lesson).toBe(step.lesson)
             if (step.move) expect(send(result, step.move)).toBe(true)
-            else act(() => result.current.next())
+            else untilPast(result, keep)
             keep()
         }
         expect(result.current.done).toBe(true)
@@ -161,16 +184,17 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
     })
 
     test('allowed accepts only the step’s move; a refused move keeps the state and says why', () => {
-        const { result } = renderHook(() => useGuideReplay(HAND1))
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
         after(900)
-        // a stop: nothing marked, nothing allowed
+        // a beat: nothing marked, nothing allowed
         expect(result.current.step?.lesson).toBe('dalje')
         expect(result.current.coach.marked).toBeUndefined()
         expect(result.current.coach.allowed({ kind: 'pass' })).toBe(false)
         act(() => result.current.coach.onRefused?.({ kind: 'challenge' }))
         // a beat waits on no one (redesign §5.5): a challenge there says the real rule, before the foul
         expect(result.current.refusal).toBe('challengeEarly')
-        act(() => result.current.next())
+        // the refusal goes with its beat
+        untilPast(result)
         expect(result.current.refusal).toBeNull()
         untilReady(result)
 
@@ -217,7 +241,7 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
     })
 
     test('a refusal is said again when repeated, and never carries into the next lesson (Ruling 69)', () => {
-        const { result } = renderHook(() => useGuideReplay(HAND1))
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
         playTo(result, 'followSuit')
         expect(result.current.refused).toBe(0)
         act(() => result.current.coach.onRefused?.({ kind: 'play', card: H7, bela: false }))
@@ -238,8 +262,8 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         expect(result.current.refused).toBe(3)
     })
 
-    test('an allowed move goes on at once, Next goes on from a stop, and the whole hand reaches done', () => {
-        const { result } = renderHook(() => useGuideReplay(HAND1))
+    test('an allowed move goes on at once, a beat goes on after its hold, and the whole hand reaches done', () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
         const wrong: Partial<Record<LessonKey, CoachMove>> = {
             mus: { kind: 'bid', trump: 'PIK' },
             followSuit: { kind: 'play', card: { boja: 'TREF', rank: 'DECKO' }, bela: false },
@@ -258,15 +282,18 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
                 expect(result.current.step).toBe(step)
             }
             if (step.move) {
-                // Next does nothing where a move is awaited
-                act(() => result.current.next())
+                // a move is never held, and skip does nothing where it is awaited
+                expect(result.current.hold).toBeNull()
+                act(() => result.current.skip())
                 expect(result.current.step).toBe(step)
                 expect(result.current.ready).toBe(true)
                 expect(send(result, step.move)).toBe(true)
                 // nothing waits on the pace: the move's result is fed on the next macrotask
                 after(0)
             } else {
-                act(() => result.current.next())
+                expect(result.current.hold).toBeGreaterThan(0)
+                expect(result.current.hold).toBeLessThanOrEqual(HOLD)
+                untilPast(result)
             }
         }
         expect(result.current.done).toBe(true)
@@ -280,5 +307,234 @@ describe('useGuideReplay: hand 1 on rails (open beta §7.2)', () => {
         // nothing more is fed after the last frame
         after(10_000)
         expect(result.current.state.publicView).toBe(view)
+    })
+})
+
+describe('useGuideReplay: story beats hold and move on; skip, pause, the deck and the bids (redesign §5.5, §5.8)', () => {
+    test('a beat advances after holdFor(step)', async () => {
+        const holdFor = vi.fn((step: GuideStep) => (step.lesson === 'dalje' ? 2500 : 1700))
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        await advance(PACE_MS)
+        const dalje = HAND1.steps[0]
+        expect(result.current.step).toBe(dalje)
+        expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBe(2500)
+        expect(holdFor).toHaveBeenCalledWith(dalje)
+        await advance(2500 - 100)
+        expect(result.current.step).toBe(dalje)
+        expect(result.current.ready).toBe(true)
+        await advance(200)
+        // past it: on toward mus (dalje's lesson shows until mus is reached)
+        expect(result.current.ready).toBe(false)
+        expect(result.current.hold).toBeNull()
+        untilReady(result)
+        expect(result.current.step?.lesson).toBe('mus')
+
+        // each beat its own hold: zvanja's is 1700
+        expect(send(result, HAND1.steps[1].move!)).toBe(true)
+        await advance(0)
+        expect(result.current.step?.lesson).toBe('zvanja')
+        expect(result.current.hold).toBe(1700)
+        await advance(1700 - 100)
+        expect(result.current.ready).toBe(true)
+        await advance(200)
+        expect(result.current.ready).toBe(false)
+    })
+
+    test('skip ends a beat at once', async () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        await advance(PACE_MS)
+        expect(result.current.step?.lesson).toBe('dalje')
+        act(() => result.current.coach.onRefused?.({ kind: 'challenge' }))
+        expect(result.current.refusal).toBe('challengeEarly')
+        act(() => result.current.skip())
+        // on toward mus at once: the hold and the beat's refusal are gone, its lesson shows until mus is reached
+        expect(result.current.ready).toBe(false)
+        expect(result.current.hold).toBeNull()
+        expect(result.current.refusal).toBeNull()
+        expect(result.current.step?.lesson).toBe('dalje')
+        // the table goes on at its pace from there
+        await advance(PACE_MS - 100)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        await advance(100)
+        expect(result.current.state.publicView.bids).toHaveLength(2)
+    })
+
+    test('skip at a move changes nothing', async () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        playTo(result, 'mus')
+        act(() => result.current.coach.onRefused?.({ kind: 'pass' }))
+        const before = result.current
+        // a tap on the felt at the learner's own move, during its refusal
+        act(() => result.current.skip())
+        act(() => result.current.skip())
+        const unchanged = () => {
+            expect(result.current.step).toBe(before.step)
+            expect(result.current.ready).toBe(true)
+            expect(result.current.state).toBe(before.state)
+            expect(result.current.refusal).toBe('pass')
+            expect(result.current.refused).toBe(1)
+            expect(result.current.hold).toBeNull()
+        }
+        unchanged()
+        await advance(10_000)
+        unchanged()
+
+        // nor while the table moves between steps: the next beat still holds its full time
+        expect(send(result, HAND1.steps[1].move!)).toBe(true)
+        act(() => result.current.skip())
+        await advance(0)
+        expect(result.current.step?.lesson).toBe('zvanja')
+        expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBe(HOLD)
+    })
+
+    test('a paused hold resumes with its remaining time', async () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        await advance(PACE_MS)
+        expect(result.current.step?.lesson).toBe('dalje')
+        expect(result.current.hold).toBe(2500)
+        await advance(1000)
+        act(() => result.current.setPaused(true))
+        expect(result.current.hold).toBe(1500)
+        await advance(5000)
+        // paused: still at dalje with what it had left, and nothing fed
+        expect(result.current.step?.lesson).toBe('dalje')
+        expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBe(1500)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        // paused twice (the menu, then Zašto?): the same pause
+        act(() => result.current.setPaused(true))
+        expect(result.current.hold).toBe(1500)
+        act(() => result.current.setPaused(false))
+        // neither restarted nor skipped
+        expect(result.current.hold).toBe(1500)
+        await advance(1400)
+        expect(result.current.step?.lesson).toBe('dalje')
+        expect(result.current.ready).toBe(true)
+        await advance(200)
+        expect(result.current.ready).toBe(false)
+        expect(result.current.hold).toBeNull()
+    })
+
+    test('paused, the table feeds no frame; unpaused, it goes on at its pace', async () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        await advance(PACE_MS)
+        act(() => result.current.skip())
+        await advance(PACE_MS - 100)
+        act(() => result.current.setPaused(true))
+        await advance(10_000)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        expect(result.current.ready).toBe(false)
+        act(() => result.current.setPaused(false))
+        await advance(PACE_MS - 100)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        await advance(100)
+        expect(result.current.state.publicView.bids).toHaveLength(2)
+    })
+
+    test('the learner’s move is never held', async () => {
+        const holdFor = vi.fn<(step: GuideStep) => number>(() => 100)
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        playTo(result, 'followSuit')
+        const step = result.current.step
+        expect(result.current.hold).toBeNull()
+        await advance(60_000)
+        expect(result.current.step).toBe(step)
+        expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBeNull()
+        // only beats ask for a hold
+        expect(holdFor).toHaveBeenCalled()
+        expect(holdFor.mock.calls.every(([asked]) => asked.move === null)).toBe(true)
+    })
+
+    test('deck reaches 32 when the last trick ends, before padanje', () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        expect(result.current.deck).toEqual([])
+        playTo(result, 'followSuit')
+        // the first trick isn't over: nothing in the deck yet
+        expect(result.current.deck).toEqual([])
+        expect(send(result, { kind: 'play', card: T9, bela: false })).toBe(true)
+        after(0)
+        // my card ends trick 1: its four cards, in play order from its lead
+        expect(result.current.deck).toEqual(['TREF-AS', 'KARA-SEDMICA', 'TREF-SEDMICA', 'TREF-DEVETKA'])
+        untilReady(result)
+        expect(result.current.deck).toHaveLength(4)
+
+        playTo(result, 'lastTrick')
+        expect(result.current.deck).toHaveLength(28)
+        expect(send(result, HAND1.steps[12].move!)).toBe(true)
+        untilReady(result)
+        // the last trick ended with the hand: 32 at padanje, before its hold
+        expect(result.current.step?.lesson).toBe('padanje')
+        expect(result.current.deck).toHaveLength(32)
+        expect(new Set(result.current.deck).size).toBe(32)
+        const full = result.current.deck
+        playTo(result, 'foulFound')
+        untilPast(result)
+        expect(result.current.done).toBe(true)
+        expect(result.current.deck).toEqual(full)
+    })
+
+    test('padanje then challenge at frame 73', async () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        playTo(result, 'padanje')
+        const padanje = result.current.step!
+        expect(padanje.frame).toBe(73)
+        const left = result.current.hold!
+        expect(left).toBeGreaterThan(1)
+        expect(left).toBeLessThanOrEqual(HOLD)
+        await advance(left - 1)
+        expect(result.current.step).toBe(padanje)
+        expect(result.current.ready).toBe(true)
+        await advance(1)
+        // after padanje's hold: the challenge, on the same frame, at once
+        expect(result.current.step?.lesson).toBe('challenge')
+        expect(result.current.step?.frame).toBe(73)
+        expect(result.current.ready).toBe(true)
+        expect(result.current.hold).toBeNull()
+        expect(result.current.state.publicView.gameState).toBe('HAND_COMPLETE')
+        // and it waits for the learner
+        await advance(10_000)
+        expect(result.current.step?.lesson).toBe('challenge')
+        expect(result.current.ready).toBe(true)
+    })
+
+    test('bids lists Ivo, Mara and Ana’s passes before mus', async () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1, holdFor))
+        const said = () => result.current.bids.map((bid) => [bid.playerId, bid.action, bid.selectedTrump])
+        expect(result.current.bids).toEqual([])
+        expect(result.current.trump).toBeNull()
+        await advance(PACE_MS)
+        expect(said()).toEqual([['ivo', 'PASS', null]])
+        playTo(result, 'mus')
+        // oldest first
+        expect(said()).toEqual([['ivo', 'PASS', null], ['mara', 'PASS', null], ['ana', 'PASS', null]])
+        expect(result.current.trump).toBeNull()
+        // my call joins them and names the trump
+        expect(send(result, HAND1.steps[1].move!)).toBe(true)
+        await advance(0)
+        expect(said()).toEqual([['ivo', 'PASS', null], ['mara', 'PASS', null], ['ana', 'PASS', null], ['ti', 'CALL_TRUMP', 'HERC']])
+        expect(result.current.trump).toBe('HERC')
+    })
+
+    // R3, until Task 9 (the old page's Nastavi): without holdFor a beat waits, and next() is skip
+    test('without holdFor a beat waits for next(), as the old page’s Nastavi', () => {
+        const { result } = renderHook(() => useGuideReplay(HAND1))
+        after(PACE_MS)
+        expect(result.current.step?.lesson).toBe('dalje')
+        expect(result.current.hold).toBe(Infinity)
+        after(60_000)
+        expect(result.current.step?.lesson).toBe('dalje')
+        expect(result.current.ready).toBe(true)
+        expect(result.current.state.publicView.bids).toHaveLength(1)
+        act(() => result.current.next())
+        expect(result.current.ready).toBe(false)
+        untilReady(result)
+        expect(result.current.step?.lesson).toBe('mus')
+        // at a move, next() does nothing either
+        act(() => result.current.next())
+        expect(result.current.step?.lesson).toBe('mus')
+        expect(result.current.ready).toBe(true)
     })
 })
