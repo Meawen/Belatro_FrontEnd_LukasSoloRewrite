@@ -10,7 +10,10 @@
 //          sheet ("You won!" or "Next time.", the winner at 1001 or more, no end reason, "Play with
 //          people" and "Back", no Match details), the guest's own structured moves (every hand with
 //          its 8 won tricks and summary, the last summary's scores the table's), and "Back" to the
-//          landing page, which greets the returning guest ("Continue as …").
+//          landing page, which greets the returning guest ("Continue as …"). A start the capacity
+//          gate refuses (capacity spec §8: the door's notice, "Lots of players right now" or "New
+//          games are paused for a moment") stops the run as REFUSED BY CAPACITY, not FAILED: the
+//          SPA did its part, and the rig's New games (/admin) are below the run's games at once.
 //   learn  a signed-out visitor's Škola bele (open-beta spec §7, §9): the landing page's Bela
 //          school door, "Deal the cards", hand 1 followed step by step from
 //          src/guide/hand1.recording.json (Next at a lesson-only stop, the step's bid, card, bela or
@@ -62,9 +65,9 @@
 //   E2E_FLOWS=seats,guest,learn   the default: a comma list of those names.
 //   E2E_GUESTS=1          the guest flow's games at once, 1 to 10 (one context each). Each needs
 //                         one of the backend's guests (10 an hour per IP, guest:ip, in memory: a
-//                         backend restart resets it) and one host under the bot-game ceiling (16
-//                         hosts in 20 minutes, stored in Mongo). Set without guest in E2E_FLOWS,
-//                         it is an error.
+//                         backend restart resets it) and room under the capacity limits (capacity
+//                         spec §4.3: 3 guest games and 5 bot games at once by default; /admin's
+//                         New games raises them). Set without guest in E2E_FLOWS, it is an error.
 // Modes, each off unless set; they belong to the seats flow, and one set without seats in
 // E2E_FLOWS is an error:
 //   E2E_CONFIRM_EMAIL=1   confirm every address from its mail, which must come from
@@ -1067,6 +1070,21 @@ async function seatsFlow(browser, run) {
 
 const newStats = () => ({ plays: 0, trumpCalls: 0, belaPrompts: 0, notSent: 0, missedPlays: 0, lostTurns: [] });
 
+// The capacity gate's notice (CapacityNotice, capacity spec §8), named by its title: capacity.guestsTitle (GUESTS_PAUSED)
+// or capacity.pausedTitle (NEW_GAMES_PAUSED), in English and in Croatian.
+const CAPACITY_TITLES = /^(Lots of players right now|New games are paused for a moment|Puno je igrača|Nove partije su na kratkoj pauzi)$/;
+
+// A start the capacity gate refused (capacity spec §4, §8): not a broken flow. The SPA showed the refusal as it should;
+// the rig's New games (/admin) stopped the game: the switch at Accounts only or Paused, a limit reached (the guest share,
+// the bot-game ceiling) or a CPU level up.
+class CapacityRefusal extends Error {
+    constructor(label, title) {
+        super(`capacity refusal, not an SPA failure: the server's capacity gate turned ${label} away ("${title}"); raise /admin's `
+            + 'New games limits for this many games at once, or check its switch and CPU level');
+        this.name = 'CapacityRefusal';
+    }
+}
+
 // Open-beta spec §4, §6: E2E_GUESTS signed-out visitors at once, each from the landing page's Bots door through a whole
 // game against bots to the end sheet and back. Every game runs to its own end; the flow fails if any failed.
 async function guestFlow(browser, run) {
@@ -1077,10 +1095,13 @@ async function guestFlow(browser, run) {
     const settled = await Promise.allSettled(games.map((game) => guestGame(browser, run, game, leaks)));
     const wallMs = Date.now() - startedAt;
     const failures = settled.flatMap((result, i) => (result.status === 'rejected' ? [`${labels[i]}: ${result.reason.message}`] : []));
+    const refused = settled.filter((result) => result.status === 'rejected' && result.reason instanceof CapacityRefusal).length;
     if (!failures.length && leaks.length) failures.push(`?user= seen: ${leaks.join(' | ')}`);
     if (failures.length) {
         const error = new Error(failures.join(' | '));
-        error.observed = { ok: false, games, wallMs };
+        error.observed = { ok: false, games, wallMs, capacityRefused: refused };
+        // every game the gate's: the flow worked, the rig's limits stopped it (main says REFUSED BY CAPACITY)
+        error.capacity = refused === failures.length;
         throw error;
     }
     return { games, wallMs };
@@ -1100,9 +1121,13 @@ async function guestGame(browser, run, game, leaks) {
     const door = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Bots', exact: true }) });
     const clickedAt = Date.now();
     await door.getByRole('button', { name: 'Play now', exact: true }).click();
-    // a guest, POST /lobbies/bot-game, then the table; a refusal shows on the door (503: the ceiling or no bots, 429: a limit)
+    // a guest, POST /lobbies/bot-game, then the table. A refusal shows on the door: the capacity gate's notice (its 503
+    // GUESTS_PAUSED or NEW_GAMES_PAUSED: a region named by its title, never an alert), or an error line (503: no bot is
+    // free, 429: a limit)
+    const notice = door.getByRole('region', { name: CAPACITY_TITLES });
     const refusal = door.locator('[role="alert"]');
     await waitUntil(async () => {
+        if (await notice.isVisible().catch(() => false)) throw new CapacityRefusal(label, await notice.getAttribute('aria-label'));
         if (await refusal.isVisible().catch(() => false)) throw new Error(`the Bots door says "${(await refusal.textContent()).trim()}"`);
         return gameIdOf(page) !== null;
     }, 30000, `${label} reaches its table`);
@@ -1337,7 +1362,8 @@ async function main() {
             } catch (error) {
                 await Promise.all(run.pages.map(({ label, page }) =>
                     page.screenshot({ path: join(ARTIFACTS, `${flow}-${label}.png`), fullPage: true }).catch(() => undefined)));
-                console.error(`FAILED (${flow}): ${error.message} (screenshots in ${ARTIFACTS})`);
+                // the capacity gate's refusals are named apart from a broken flow; the run still fails (no game was played)
+                console.error(`${error.capacity ? 'REFUSED BY CAPACITY' : 'FAILED'} (${flow}): ${error.message} (screenshots in ${ARTIFACTS})`);
                 if (error.observed) console.error(JSON.stringify(error.observed, null, 2));
                 process.exitCode = 1;
                 return;
