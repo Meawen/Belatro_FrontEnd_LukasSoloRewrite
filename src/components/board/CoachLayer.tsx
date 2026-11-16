@@ -6,8 +6,8 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { coachRooms, type LessonAt } from './coachRooms';
-import { EDGE, type CoachAt } from './coachSpot';
+import { coachRooms, lessonObstacles, type LessonAt } from './coachRooms';
+import { CLEAR, EDGE, type CoachAt } from './coachSpot';
 import { bubbleSpot } from './seatSpot';
 import { trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
 import { GOAL_HEIGHT, goalDensity, type Coach, type CoachBubble, type CoachDeck } from './coach';
@@ -31,6 +31,8 @@ const STRIP_GAP = 2;
  * widest draft), and the 4-px tail. While its seat is to act, my partner's sits a timer bar lower (bubbleSpot: 3 + 4).
  */
 const BUBBLE = { pad: 7, name: 16.2, line: 18.2, lineW: 330, sides: 16, tail: 4, timer: 7 };
+/** The declaration moment's bubble (board.css `.board-moment__bubble`): 24 tall at its seat's bubble spot. */
+const MOMENT_H = 24;
 /** Which seats keep their bubble at the seat when two would meet (R19): my partner first, then the opponents, me last. */
 const ANCHOR_ORDER: readonly SeatPosition[] = ['partner', 'left', 'right', 'me'];
 
@@ -40,8 +42,15 @@ const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.
 /** A mini's flight (spring.ui settles in about its visual duration), then its points beside its slot (spec §5.8). */
 const FLY_MS = spring.ui.visualDuration * 1000;
 const POINTS_MS = 700;
-/** The compact grid's height (4 × 12 + 3 × 2): a deck room lower than this shows the counter and Exit only. */
+/**
+ * The compact grid (8 × 9 + 7 × 2 wide, 4 × 12 + 3 × 2 tall) with its counter under it (2 + 16): a deck room lower than
+ * the grid shows the counter and Exit only, and one narrower than it Exit alone (Task 4c: the sideways phones' result).
+ */
+const GRID_W = 8 * SLOT.compact.w + 7 * SLOT.compact.gap;
 const GRID_H = 4 * SLOT.compact.h + 3 * SLOT.compact.gap;
+const PANEL_H = GRID_H + 2 + 16;
+/** Exit's chip (38.8, "Izađi") and the 12 px its hit area reaches left of it (board.css): a narrower room drops that reach. */
+const EXIT_W = 51;
 
 export interface CoachLayerProps {
     coach: Coach;
@@ -49,9 +58,10 @@ export interface CoachLayerProps {
     model: BoardModel;
     targets: Targets;
     layout: Layout;
-    /** Where the board is, as for coachSpot (Board.tsx); `result` while the hand-result sheet is docked. */
+    /** Where the board is, as for coachSpot (Board.tsx); `result` while a sheet is docked. */
     where: CoachAt;
-    docked: boolean;
+    /** The sheet docked at the board's bottom (the hand result, or the end sheet), else null: the lesson is at `result`. */
+    docked: 'result' | 'end' | null;
     /** The declaration moment is up: its own bubbles are at the seats, so the coach's go to the strip. */
     moment: boolean;
     /** The board lays out for a phone (LearnPage's onPhone): Exit's line is for screen readers only. */
@@ -61,12 +71,14 @@ export interface CoachLayerProps {
 
 /**
  * Škola bele's lesson layer (redesign §5.6–§5.8, §7.3), at coachRooms' rooms, which move only when the window does,
- * my bid panel comes and goes, play opens, or the hand-result sheet docks:
- * - the goal line in the goal room (`coach-goal`), on the strip upright;
+ * my bid panel comes and goes, play opens, or a sheet docks or resizes:
+ * - the goal line in the goal room (`coach-goal`), on the strip upright. While the declaration moment is up it steps
+ *   aside (Task 4c: its bubbles and panel are the table's then): it fades out, out of reach, and back when it closes;
  * - the seat bubbles (`coach-bubble`, `data-seat`, `data-place`), one per seat, the newest; off a phone at their seat's
- *   bubble spot (bubbleSpot), else in the lesson strip, newest on top, as many as its rows hold. A seat the lesson takes
- *   (`covers`), and every seat while the declaration moment shows its own bubbles, speaks there too; where there is no
- *   strip, under the goal line in the goal room (Ruling 1);
+ *   bubble spot (bubbleSpot) where it keeps off all but its own seat (R33), else in the lesson strip, newest on top, as
+ *   many as its rows hold. A seat the lesson takes (`covers`), and every seat while the declaration moment shows its own
+ *   bubbles, speaks there too; where there is no strip, under the goal line in the goal room (Ruling 1). While the moment
+ *   is up, in the goal's place too, clear of the moment's bubbles (clearOfMoment);
  * - the deck in the deck room (`guide-deck`, `data-count`): each card added flies in from the trick's centre as a mini
  *   and shows its points for 700 ms (under reduced motion its slot fades in), with Exit beside it (`coach-exit`).
  * The region takes no taps; only the goal's controls and Exit do. The bubbles are for the eye: the page's live region
@@ -78,31 +90,37 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const at: LessonAt = docked ? 'result' : where;
     // up to ~12 ms at the smallest windows: once per layout, moment and sheet
     const rooms = useMemo(() => coachRooms(layout, at, sheet), [layout, at, sheet]);
+    const blocked = useMemo(() => lessonObstacles(layout, at, sheet), [layout, at, sheet]);
     const shown = useShownBubbles(coach.bubbles);
-    const goal = coach.goal != null;
+    // the goal line where its room has any (667×323's result has none), stepping aside for the declaration moment
+    const goal = coach.goal != null && !moment && rooms.goal.w > 0;
     // R18: the goal's density by its room; it takes GOAL_HEIGHT from the room's top where no strip is under it
     const density = goalDensity(rooms.goal.h);
     const goalH = rooms.strip ? rooms.goal.h : Math.min(rooms.goal.h, GOAL_HEIGHT[density]);
 
-    // the seats whose bubble stays at the seat: off a phone, not a seat the lesson takes, and off the goal room, the deck
-    // room and the seats before it in ANCHOR_ORDER (R19), from the layout alone
+    // the seats whose bubble stays at the seat: off a phone, not a seat the lesson takes, and off what the lesson leaves
+    // alone but its own seat, the goal room, the deck room and the seats before it in ANCHOR_ORDER (R19, R33), from the
+    // layout alone
     const seatKey = model.seats.map((seat) => `${seat.id}:${seat.position}:${seat.isMe}`).join();
     const anchored = useMemo(
-        () => anchoredSeats(model, targets, layout, rooms),
+        () => anchoredSeats(model, targets, layout, rooms, blocked),
         // the seats' places, not the model's every change
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [seatKey, layout, rooms],
+        [seatKey, layout, rooms, blocked],
     );
     const seatOf = (bubble: CoachBubble) => model.seats.find((seat) => seat.id === bubble.seat);
     const inStrip = (seat: SeatModel | undefined) => moment || !seat || !anchored.has(seat.position);
     const atSeats = shown.filter((bubble) => !inStrip(seatOf(bubble)));
     const stripped = shown.filter((bubble) => inStrip(seatOf(bubble))).reverse();
     // the strip; where there is none, under the goal line in the goal room, or (R19) where the room has no row left under
-    // the goal, in its place: the bubble replaces the goal line while it shows (an opacity cross-fade). Newest on top
-    let strip = rooms.strip ?? rooms.goal;
+    // the goal, in its place: the bubble replaces the goal line while it shows (an opacity cross-fade). Newest on top.
+    // Where the goal room is empty, no bubble shows but at its seat
+    let strip: Rect | null = rooms.strip ?? rooms.goal;
     const under = rooms.goal.h - goalH;
     if (!rooms.strip && goal && under >= ROW) strip = { ...rooms.goal, y: rooms.goal.y + goalH, h: under };
     const replaced = !rooms.strip && goal && under < ROW && stripped.length > 0;
+    // while the declaration moment is up the goal steps aside: its bubbles take the goal's place too, clear of the moment's
+    if (moment) strip = clearOfMoment(rooms.strip ? { ...rooms.goal, h: rooms.goal.h + rooms.strip.h } : rooms.goal, model, targets, layout);
 
     return (
         <div ref={root} className="board-region board-coach board-lesson">
@@ -121,14 +139,15 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                     })}
                 </AnimatePresence>
                 <AnimatePresence>
-                    {stripped.length > 0 && (
+                    {stripped.length > 0 && strip !== null && strip.w > 0 && (
                         <Strip key="strip" room={strip} fallback={rooms.strip === null} bubbles={stripped} teamOf={(bubble) => seatOf(bubble)?.team ?? null}
                             reduced={reduced} />
                     )}
                 </AnimatePresence>
             </div>
             {(coach.deck || coach.exit) && (
-                <div className="board-lesson__deck" style={{ left: rooms.deck.x, top: rooms.deck.y, width: rooms.deck.w, height: rooms.deck.h }}>
+                <div className="board-lesson__deck" data-narrow={rooms.deck.w < EXIT_W || undefined}
+                    style={{ left: rooms.deck.x, top: rooms.deck.y, width: rooms.deck.w, height: rooms.deck.h }}>
                     {coach.deck && <LessonDeck deck={coach.deck} room={rooms.deck} layout={layout} reduced={reduced} />}
                     {coach.exit && <Exit exit={coach.exit} phone={phone} width={rooms.deck.w} />}
                 </div>
@@ -148,9 +167,9 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
 /**
  * The goal line in its room (§5.7), at its density (R18, R21): on the strip upright, at the room's top elsewhere, as
  * tall as its density takes there (a bubble may come under it). While a bubble shows in its place (R19, `replaced`) it
- * fades out and is out of reach, and fades back when the bubble goes. Where its title or sub-line is cut (an ellipsis,
- * the last resort), `tight` leaves the sub-line out, or it outgrows its box (spills), it says so: `data-truncated`, for
- * fit-check.
+ * fades out and is out of reach, and fades back when the bubble goes; so while it leaves (the declaration moment, Task
+ * 4c), no longer `coach-goal`. Where its title or sub-line is cut (an ellipsis, the last resort), `tight` leaves the
+ * sub-line out, or it outgrows its box (spills), it says so: `data-truncated`, for fit-check.
  */
 function Goal({ room, density, onStrip, replaced, reduced, children }: {
     room: Rect;
@@ -213,8 +232,8 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
             data-truncated={truncated || undefined}
             data-strip={onStrip || undefined}
             data-replaced={replaced || undefined}
-            aria-hidden={replaced || undefined}
-            inert={replaced || undefined}
+            aria-hidden={replaced || !present || undefined}
+            inert={replaced || !present || undefined}
             className="board-lesson__goal"
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             {...appear(reduced)}
@@ -244,23 +263,54 @@ function spills(frame: HTMLElement): boolean {
 }
 
 /**
- * The seats whose bubble stays at its seat (R19): off a phone, not the seat the lesson takes, and with its bubble at its
- * tallest (BUBBLE) off the goal room, the deck room and every seat kept before it in ANCHOR_ORDER. Each other seat
- * speaks in the strip, or under the goal line. From the layout and the rooms alone, so a seat doesn't hop as lines come.
+ * The seats whose bubble stays at its seat (R19, R33): off a phone, not the seat the lesson takes, and with its bubble at
+ * its tallest (BUBBLE) inside the board and off `blocked` but its own seat's boxes (a seat's bubble may cover its own
+ * plate, chips and declared cards, never another seat, the trick, my hand, the HUD, a pile or the sheet: Task 4c), the
+ * goal room, the deck room and every seat kept before it in ANCHOR_ORDER. Each other seat speaks in the strip, or under
+ * the goal line. From the layout and the rooms alone, so a seat doesn't hop as lines come.
  */
-function anchoredSeats(model: BoardModel, targets: Targets, layout: Layout, rooms: ReturnType<typeof coachRooms>): Set<SeatPosition> {
+function anchoredSeats(model: BoardModel, targets: Targets, layout: Layout, rooms: ReturnType<typeof coachRooms>, blocked: (Box & { of?: SeatPosition })[]): Set<SeatPosition> {
     const kept = new Set<SeatPosition>();
     if (layout.kind === 'portrait') return kept;
     const taken = [boxOf(rooms.goal), boxOf(rooms.deck)];
+    const { w: W, h: H } = layout.board;
     for (const position of ANCHOR_ORDER) {
         const seat = model.seats.find((one) => one.position === position);
         if (!seat || position === rooms.covers) continue;
         const box = bubbleBox(seat, model, targets, layout);
-        if (taken.some((one) => meets(box, one))) continue;
+        if (box.x0 < 0 || box.x1 > W || box.y0 < 0 || box.y1 > H) continue;
+        if (taken.some((one) => meets(box, one)) || blocked.some((one) => one.of !== position && meets(box, one))) continue;
         kept.add(position);
         taken.push(box);
     }
     return kept;
+}
+
+/**
+ * Where the coach's bubbles go while the declaration moment is up (Task 4c): the goal steps aside, so the goal room and,
+ * upright, the strip under it; of that, the tallest band (its full width) that keeps 6 px off every seat's moment bubble
+ * (24 tall at its bubble spot, as wide as a line there may run: spotOf), so they never sit on the moment's. Null where no
+ * band holds a row (667×323, the right seat's place): the coach's lines are the live region's alone meanwhile.
+ */
+function clearOfMoment(room: Rect, model: BoardModel, targets: Targets, layout: Layout): Rect | null {
+    const cuts = model.seats
+        .map((seat) => {
+            const { left, top, transform, maxWidth: w } = spotOf(seat, model, targets, layout);
+            const x0 = transform?.includes('translateX(-100%)') ? left - w : left;
+            const y0 = transform?.includes('translateY(-100%)') ? top - MOMENT_H : top;
+            return { x0: x0 - CLEAR, x1: x0 + w + CLEAR, y0: y0 - CLEAR, y1: y0 + MOMENT_H + CLEAR };
+        })
+        .filter((cut) => cut.x0 < room.x + room.w && room.x < cut.x1)
+        .sort((a, b) => a.y0 - b.y0);
+    const bottom = room.y + room.h;
+    let best: Rect | null = null;
+    let y = room.y;
+    for (const cut of [...cuts, { y0: bottom, y1: bottom }]) {
+        const end = Math.min(cut.y0, bottom);
+        if (end - y >= ROW && end - y > (best?.h ?? 0)) best = { ...room, y, h: end - y };
+        y = Math.max(y, cut.y1);
+    }
+    return best;
 }
 
 /** A seat's bubble at its tallest (BUBBLE), in board coordinates, as spotOf places it. */
@@ -420,33 +470,35 @@ function useShownBubbles(bubbles: CoachBubble[] | undefined): CoachBubble[] {
 }
 
 /**
- * The docked hand-result sheet's box in board coordinates (§7.3 `result`): read once it has a size (a ResizeObserver,
- * or at once without one), from its place in its layer (offsets: its entrance's transform doesn't count), then kept
- * while it stays docked at this layout. Undefined until read, and once it leaves.
+ * The docked sheets' box in board coordinates (§7.3 `result`; the hand result's, or the end sheet's, or both as one):
+ * read once they have a size (a ResizeObserver, or at once without one), from their place in their layer (offsets: an
+ * entrance's transform doesn't count), and read again whenever one resizes while docked at this layout (Task 4c: the
+ * end sheet grows when its actions appear); the same box again changes nothing. Undefined until read, and once it leaves.
  */
-function useDockedSheet(docked: boolean, root: RefObject<HTMLDivElement | null>, layout: Layout): Rect | undefined {
+function useDockedSheet(docked: CoachLayerProps['docked'], root: RefObject<HTMLDivElement | null>, layout: Layout): Rect | undefined {
     const [read, setRead] = useState<{ layout: Layout; box: Rect } | null>(null);
     useEffect(() => {
         if (!docked) return;
-        const sheet = document.querySelector<HTMLElement>('.ui-sheet.board-dock');
+        const sheets = [...document.querySelectorAll<HTMLElement>('.ui-sheet.board-dock')];
         const area = root.current;
-        if (!sheet || !area) return;
+        if (!sheets.length || !area) return;
         const measure = () => {
-            if (sheet.offsetHeight <= 0 || sheet.offsetWidth <= 0) return false;
             const board = area.getBoundingClientRect();
-            const layer = sheet.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
-            setRead({ layout, box: { x: layer.left + sheet.offsetLeft - board.left, y: layer.top + sheet.offsetTop - board.top, w: sheet.offsetWidth, h: sheet.offsetHeight } });
-            return true;
-        };
-        let observer: ResizeObserver | null = null;
-        if (typeof ResizeObserver === 'undefined') measure();
-        else {
-            const once = new ResizeObserver(() => {
-                if (measure()) once.disconnect();
+            const boxes = sheets.filter((sheet) => sheet.offsetHeight > 0 && sheet.offsetWidth > 0).map((sheet) => {
+                const layer = sheet.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+                const x = layer.left + sheet.offsetLeft - board.left;
+                const y = layer.top + sheet.offsetTop - board.top;
+                return { x0: x, y0: y, x1: x + sheet.offsetWidth, y1: y + sheet.offsetHeight };
             });
-            once.observe(sheet);
-            observer = once;
-        }
+            if (!boxes.length) return;
+            const x0 = Math.min(...boxes.map((b) => b.x0));
+            const y0 = Math.min(...boxes.map((b) => b.y0));
+            const box = { x: x0, y: y0, w: Math.max(...boxes.map((b) => b.x1)) - x0, h: Math.max(...boxes.map((b) => b.y1)) - y0 };
+            setRead((was) => (was?.layout === layout && was.box.x === box.x && was.box.y === box.y && was.box.w === box.w && was.box.h === box.h ? was : { layout, box }));
+        };
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        if (observer) sheets.forEach((sheet) => observer.observe(sheet));
+        else measure();
         return () => {
             observer?.disconnect();
             setRead(null);
@@ -492,11 +544,15 @@ function useFlights(cards: CardId[], flies: boolean): Flight[] {
 /** The compact deck and its counter (§5.8), display-only; its minis fly in from the trick's centre. */
 function LessonDeck({ deck, room, layout, reduced }: { deck: CoachDeck; room: Rect; layout: Layout; reduced: boolean }) {
     const t = useT();
-    // a room too low for the grid (the smallest windows: Ruling R14) keeps the counter and Exit only
-    const grid = room.h >= GRID_H;
+    // a room too low for the grid (the smallest windows: Ruling R14), or where its counter would run off the board's
+    // bottom (812×375's end sheet, Task 4c), keeps the counter and Exit only; one narrower than the grid (the sideways
+    // phones' result) Exit alone
+    const wide = room.w >= GRID_W;
+    const grid = wide && room.h >= GRID_H && room.y + PANEL_H <= layout.board.h;
     const flights = useFlights(deck.cards, grid && !reduced);
     const flying = new Set(flights.map((flight) => flight.id));
     const centre = trickCentre(layout);
+    if (!wide) return null;
     return (
         <div data-testid="guide-deck" data-count={deck.cards.length} className="board-lesson__deck-panel">
             {grid && <DeckGrid cards={flying.size ? deck.cards.filter((id) => !flying.has(id)) : deck.cards} trump={deck.trump} size="compact" />}

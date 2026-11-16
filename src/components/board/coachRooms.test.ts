@@ -1,13 +1,18 @@
 import { describe, test, expect } from 'vitest'
 import { coachRooms, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
 import { EDGE, largest, obstacles, type Box } from './coachSpot'
+import { declaredStep, seatSpot } from './seatSpot'
 import { layoutFor } from './model/fit'
-import { pilePlaces, type Layout, type Rect } from './model/cardTargets'
+import { pilePlaces, type Layout, type Rect, type Targets } from './model/cardTargets'
+import type { SeatModel } from './model/boardModel'
 
 // the redesign's checked windows (spec §7.3, §8): desktop, upright and sideways phones at the visual scenes' sizes,
 // board-fit's tightest upright, sideways and short-desktop windows, its mid-size upright phones and 812×375 at @2
+// (Task 4c) and f0's fit-check's sideways phones and short desktops, where the lesson met plates, declared cards and
+// piles: 844×340, 851×329, 915×332, 1366×500 and 1280×600 at their DPRs
 const SIZES: [number, number, number][] = [
     [1440, 900, 1], [375, 812, 3], [812, 375, 3], [375, 553, 2], [667, 323, 2], [1280, 480, 1.5], [390, 664, 3], [430, 739, 3], [812, 375, 2],
+    [844, 340, 3], [851, 329, 2.75], [915, 332, 2.625], [1366, 500, 1.75], [1280, 600, 1.5],
 ]
 const layouts = SIZES.map(([width, height, dpr]) => layoutFor({ width, height, dpr }))
 const name = (layout: Layout) => `${layout.viewport.width}x${layout.viewport.height}@${layout.viewport.dpr}`
@@ -35,10 +40,71 @@ const piles = (layout: Layout): Box[] => Array.from({ length: 9 }, (_, n) => pil
     return { x0: left - 8, x1: left + w + 8, y0: top - 8, y1: top + h + 8 }
 }))
 /**
- * What the rooms leave alone: coachSpot's obstacles; at the result (the trick swept, the declared cards gone: Seats,
- * "until the first trick is down") the seats, fans, hand and HUD as while bidding, and the sheet; and the piles (R22).
+ * My partner's declared cards aside (seatSpot's `aside`: sideways, and on wide windows, where its row has no room for
+ * them) as the busy column draws them (Seats): six, each `declaredStep` past the last within the aside's room, ending
+ * where four would. seatBoxes models a common column's four; f0's busy-alice draws six, further from the fan (Task 4c).
  */
-const blocking = (layout: Layout, at: LessonAt): Box[] => [...(at === 'result' ? [...obstacles(layout, 'bidding'), boxOf(sheetOf(layout))] : obstacles(layout, at)), ...piles(layout)]
+function busyAside(layout: Layout): Box[] {
+    const spot = seatSpot({ position: 'partner', isMe: false } as SeatModel, {} as Targets, layout)
+    if (!spot.aside) return []
+    const { w, h } = layout.declared
+    const x1 = spot.left - spot.aside.offset
+    const y0 = spot.top + (spot.aside.drop ?? 0)
+    return [{ x0: x1 - (w + 5 * declaredStep(w, 6, spot.aside.room)), x1, y0, y1: y0 + h, of: 'partner' }]
+}
+/**
+ * What the rooms leave alone: coachSpot's obstacles, in play with my partner's busy declared cards aside; at the result
+ * (the trick swept, the declared cards gone: Seats, "until the first trick is down") the seats, fans, hand and HUD as
+ * while bidding, and the sheet; and the piles (R22).
+ */
+const blocking = (layout: Layout, at: LessonAt, sheet: Rect = sheetOf(layout)): Box[] => [
+    ...(at === 'result' ? [...obstacles(layout, 'bidding'), boxOf(sheet)] : obstacles(layout, at)),
+    ...(at === 'play' ? busyAside(layout) : []),
+    ...piles(layout),
+]
+/**
+ * Exit's 44-px hit area (R20) at the deck room's bottom right: up to 56 wide (its chip and the 12 px left of it), or 44
+ * from the room's right where the room is narrower than the chip and its padding (Task 4c: the padding goes there),
+ * from 38 over the room's bottom (its chip's 18 and 20 more) to 6 under it.
+ */
+const exitHit = (deck: Rect): Box => {
+    const w = deck.w < 51 ? 44 : 56
+    return { x0: deck.x + deck.w - w, x1: deck.x + deck.w, y0: deck.y + deck.h - 38, y1: deck.y + deck.h + 6 }
+}
+/** Exit's chip (38.8 × 18, "Izađi") and its hit area's 20 px over it: the least deck room that holds Exit tappably. */
+const EXIT = { w: 38.8, h: 38 }
+/**
+ * The docked sheets as the dev board draws them (Task 4c, measured in Chromium; board coordinates): the hand result
+ * (560 × 253.6) and the end sheet with its actions, at the bottom middle of the sideways phones f0's fit-check failed.
+ */
+const DOCKED: Record<string, { result: Rect; end: Rect }> = {
+    '667x323@2': { result: { x: 53.5, y: 69.4, w: 560, h: 253.6 }, end: { x: 53.5, y: 32.3, w: 560, h: 290.7 } },
+    '844x340@3': { result: { x: 142, y: 86.4, w: 560, h: 253.6 }, end: { x: 142, y: 34, w: 560, h: 306 } },
+    '812x375@2': { result: { x: 126, y: 121.4, w: 560, h: 253.6 }, end: { x: 126, y: 65.8, w: 560, h: 309.2 } },
+    '915x332@2.625': { result: { x: 177.5, y: 78.4, w: 560, h: 253.6 }, end: { x: 177.5, y: 33.2, w: 560, h: 298.8 } },
+    '851x329@2.75': { result: { x: 145.5, y: 75.4, w: 560, h: 253.6 }, end: { x: 145.5, y: 32.9, w: 560, h: 296.1 } },
+}
+/**
+ * What those sheets leave the lesson (Task 4c: pinned as measured, reported to the owner, not loosened): the goal's and
+ * the deck's [w, h] to 0.1 px, and the seat taken. No room of 200 × 44 is left anywhere, free or on the right seat's
+ * place (its column is 112–128 wide beside the sheet), so the goal takes what is left down to 110 (the R14 tier): its
+ * title gives way, "Zašto?" stays. R15 (2) before (3): no seat is taken where that leaves the deck room only Exit.
+ * - 667×323: the sheet leaves a column 39.5 wide at the right edge and nothing else: no goal (0 × 0), and the deck room
+ *   holds Exit alone, beside the sheet.
+ * - 844×340, 851×329: the goal (44) free in the bottom right beside the sheet, under the right seat's column; over it,
+ *   under the right seat's fan, a deck room for Exit alone (42.6 wide).
+ * - 812×375: at the hand result the goal 173.6 wide over the sheet, between the HUD's second line and my partner's fan,
+ *   the deck whole beside the sheet at the bottom right; the end sheet, taller, leaves only that column (112): the goal
+ *   and under it the deck, 54.4 tall (the counter and Exit).
+ * - 915×332: the goal 163.5 wide at the top left, the deck whole beside the sheet at the bottom right.
+ */
+const DOCKED_ROOMS: Record<string, { result: { goal: number[]; deck: number[] }; end: { goal: number[]; deck: number[] } }> = {
+    '667x323@2': { result: { goal: [0, 0], deck: [39.5, 72] }, end: { goal: [0, 0], deck: [39.5, 72] } },
+    '844x340@3': { result: { goal: [128, 44], deck: [42.6, 56.6] }, end: { goal: [128, 44], deck: [42.6, 56.6] } },
+    '812x375@2': { result: { goal: [173.6, 57.4], deck: [110, 72] }, end: { goal: [112, 44], deck: [110, 54.4] } },
+    '915x332@2.625': { result: { goal: [163.5, 62.6], deck: [110, 72] }, end: { goal: [163.5, 62.6], deck: [110, 72] } },
+    '851x329@2.75': { result: { goal: [131.5, 44], deck: [42.6, 51.1] }, end: { goal: [131.5, 44], deck: [42.6, 51.1] } },
+}
 /** The rooms a lesson draws in, named. */
 const placed = (rooms: LessonRooms): [string, Box][] =>
     ([['goal', rooms.goal], ['strip', rooms.strip], ['deck', rooms.deck]] as const)
@@ -108,6 +174,15 @@ const SHORT: Record<string, Partial<Record<LessonAt, { covers?: LessonRooms['cov
     '390x664@3': { play: { covers: 'partner', strip: null }, myBid: { deck: [98, 72], strip: null } },
     // 430×739 in play, the piles kept clear (R22): the goal and its row narrow to 218.7, left of the opponents' pile (x 358.7)
     '430x739@3': { play: { covers: 'partner', strip: [218.7, 40] }, myBid: { deck: [104.9, 72], strip: [306.5, 40] } },
+    // R34 (Rulings 87/89/92): 844×340 and 851×329 sideways take the right seat's place at every moment, as 812×375@3 does in
+    // play (as before Task 4c): my partner's row, the side seats' columns and the trick or my bid panel leave no free room
+    // of 200 × 44 (the result here: the tests' sheet over the bottom 40 %)
+    '844x340@3': { play: { covers: 'right' }, bidding: { covers: 'right' }, myBid: { covers: 'right' }, result: { covers: 'right' } },
+    '851x329@2.75': { play: { covers: 'right' }, bidding: { covers: 'right' }, myBid: { covers: 'right' }, result: { covers: 'right' } },
+    // R34 named 915×332 (the right seat) and 1280×600@1.5 (my partner in play) too: f0 counted bubbles over their own seat
+    // and over the right seat's busy plate there; the rooms take no seat at either, at any moment
+    '915x332@2.625': { play: { covers: null }, bidding: { covers: null }, myBid: { covers: null }, result: { covers: null } },
+    '1280x600@1.5': { play: { covers: null }, bidding: { covers: null }, myBid: { covers: null }, result: { covers: null } },
 }
 
 describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fit\'s layout (redesign spec §7.3)', () => {
@@ -245,6 +320,41 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
             }
         }
         expect(met).toEqual([])
+    })
+
+    test.each(['915x332@2.625', '1280x480@1.5', '1366x500@1.75'])('in play no room meets my partner\'s six declared cards aside, as the busy column draws them (f0: the goal over them at %s)', (which) => {
+        const layout = layoutOf(which)
+        const [aside] = busyAside(layout)
+        expect(aside, 'my partner\'s cards go aside here').toBeDefined()
+        const rooms = roomsAt(layout, 'play')
+        for (const [what, room] of placed(rooms)) expect(overlap(room, aside), `${what} ${show(room)} meets ${show(aside)}`).toBe(false)
+    })
+
+    test.each(Object.keys(DOCKED))('at the result with the sheets docked as the dev board draws them (%s), every room and Exit\'s hit area keep off the sheet, every plate, chip and declared card, the piles and the HUD; the deck room holds Exit', (which) => {
+        const [width, height, dpr] = which.split(/[x@]/).map(Number)
+        const layout = layoutFor({ width, height, dpr })
+        for (const docked of ['result', 'end'] as const) {
+            const sheet = DOCKED[which][docked]
+            const rooms = coachRooms(layout, 'result', sheet)
+            expect({ goal: size(rooms.goal), deck: size(rooms.deck), covers: rooms.covers }, docked).toEqual({ ...DOCKED_ROOMS[which][docked], covers: null })
+            const boxes = blocking(layout, 'result', sheet)
+            expect(meetings(layout, rooms, boxes), `sheet ${JSON.stringify(sheet)}`).toEqual([])
+            const hit = exitHit(rooms.deck)
+            const met = boxes.filter((box) => !(box.of !== undefined && box.of === rooms.covers) && overlap(hit, box)).map(show)
+            expect(met, `Exit ${show(hit)}, sheet ${JSON.stringify(sheet)}`).toEqual([])
+            expect(rooms.deck.w, 'Exit\'s chip fits the deck room').toBeGreaterThanOrEqual(EXIT.w)
+            expect(rooms.deck.h, 'Exit\'s hit area over its chip fits the deck room').toBeGreaterThanOrEqual(EXIT.h)
+        }
+    })
+
+    test.each(['844x340@3', '915x332@2.625', '851x329@2.75', '812x375@2'])('Exit\'s hit area never meets my hand, the HUD, a pile or a seat it isn\'t ruled to cover (%s, at every moment)', (which) => {
+        const layout = layoutOf(which)
+        for (const at of AT) {
+            const rooms = roomsAt(layout, at)
+            const hit = exitHit(rooms.deck)
+            const met = blocking(layout, at).filter((box) => !(box.of !== undefined && box.of === rooms.covers) && overlap(hit, box)).map(show)
+            expect(met, `${at}: Exit ${show(hit)}`).toEqual([])
+        }
     })
 
     test('it is pure: the same layout and moment give the same rooms', () => {

@@ -468,6 +468,8 @@ export function Board(props: BoardProps) {
     const shownHands = frozen ? frozen.hands : hands;
     // the sheet keeps its rule: held during play until the banner is done (resultOpen); frozen in the window
     const sheet = frozen?.model.handComplete ? frozen : null;
+    // the end sheet rises once the game is over and nothing holds it (a live belot's moment)
+    const endOpen = model.end !== null && current.held === null && !holding;
 
     // the felt (Škola bele redesign §5.5): a tap on it, not on a control, or Enter/Space with focus on the board itself,
     // skips the lesson's hold. Only with the coach's onFelt; a tap in a sheet (a portal) is no tap on the felt
@@ -518,8 +520,8 @@ export function Board(props: BoardProps) {
                             onPress={onCard} />
                         <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} names={coach?.names} />
                         {coach && layered && (
-                            <CoachLayer coach={coach} model={shown} targets={targets} layout={layout} where={where} docked={resultOpen}
-                                moment={momentUp} phone={phone} reduced={reduced} />
+                            <CoachLayer coach={coach} model={shown} targets={targets} layout={layout} where={where}
+                                docked={resultOpen ? 'result' : endOpen ? 'end' : null} moment={momentUp} phone={phone} reduced={reduced} />
                         )}
                         {placed && (
                             <div className="board-region board-coach">
@@ -552,7 +554,7 @@ export function Board(props: BoardProps) {
                     waits for a right challenge's banner (resultOpen) */}
                 <HandResult model={sheet ? sheet.model : model} open={resultOpen} hands={sheet ? sheet.hands : hands} delta={sheet ? sheet.delta : current.handDelta}
                     onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null} challengeRinged={coach?.liftChallenge} />
-                <EndSheet model={model} open={model.end !== null && current.held === null && !holding} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} />
+                <EndSheet model={model} open={endOpen} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} />
                 <GameMenu model={model} open={panel === 'menu'} onClose={() => setPanel(null)} onBlok={layout.blok ? null : () => open('blok')} leave={coach?.leave} guest={guest} />
                 <Sheet open={panel === 'blok' && !layout.blok} onClose={() => setPanel(null)} title={t.board.blok.title} showClose data-testid="bela-blok">
                     <BlokTable model={shown} hands={shownHands} />
