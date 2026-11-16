@@ -2,6 +2,7 @@ import { describe, test, expect, vi, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CapacityNotice } from './CapacityNotice'
+import { Sheet } from '../ui/Sheet'
 import { setLang } from '../../i18n/lang'
 
 afterEach(() => setLang('en'))
@@ -78,6 +79,56 @@ describe('CapacityNotice (capacity spec §8)', () => {
         expect(focused).toHaveAttribute('tabindex', '-1')
         expect(focused).toHaveClass('focus-inside')
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    test("doesn't take focus from an open modal it isn't in: the dialog's trap keeps working", async () => {
+        const user = userEvent.setup()
+        const onClose = vi.fn()
+        const page = (notice: boolean) => (
+            <>
+                <Sheet open title="Menu" onClose={onClose}><button type="button">Bela blok</button></Sheet>
+                {notice && <CapacityNotice refusal="newGamesPaused" guest={false} onRetry={vi.fn()} />}
+            </>
+        )
+        const { rerender } = render(page(false))
+        const inDialog = screen.getByRole('button', { name: 'Bela blok' })
+        expect(inDialog).toHaveFocus()
+        rerender(page(true))
+        expect(screen.getByRole('region', { name: 'New games are paused for a moment' })).toBeInTheDocument()
+        expect(inDialog).toHaveFocus()
+        // the trap is a keydown handler on the panel: it hears Escape only while focus is inside
+        await user.keyboard('{Escape}')
+        expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    test("doesn't take focus from a text field someone is typing in", () => {
+        const page = (notice: boolean) => (
+            <>
+                <input aria-label="Table name" />
+                {notice && <CapacityNotice refusal="guestsPaused" guest onRetry={vi.fn()} onSignUp={vi.fn()} />}
+            </>
+        )
+        const { rerender } = render(page(false))
+        const field = screen.getByRole('textbox', { name: 'Table name' })
+        field.focus()
+        rerender(page(true))
+        expect(screen.getByRole('region', { name: 'Lots of players right now' })).toBeInTheDocument()
+        expect(field).toHaveFocus()
+    })
+
+    test('inside the open modal itself it still takes focus: focus stays in the dialog', () => {
+        const page = (notice: boolean) => (
+            <Sheet open title="New table" onClose={vi.fn()}>
+                <button type="button">Start</button>
+                {notice && <CapacityNotice refusal="newGamesPaused" guest={false} onRetry={vi.fn()} />}
+            </Sheet>
+        )
+        const { rerender } = render(page(false))
+        expect(screen.getByRole('button', { name: 'Start' })).toHaveFocus()
+        rerender(page(true))
+        const notice = screen.getByRole('region', { name: 'New games are paused for a moment' })
+        expect(notice.parentElement).toHaveFocus()
+        expect(screen.getByRole('dialog', { name: 'New table' })).toContainElement(notice)
     })
 
     test('paused, in English', () => {

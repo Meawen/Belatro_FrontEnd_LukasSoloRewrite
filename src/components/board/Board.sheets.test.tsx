@@ -263,6 +263,29 @@ describe('Board: a game cut to make room, and a refused rematch (capacity spec �
         expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual(['Try again'])
     })
 
+    test("a refused rematch leaves one primary button: the guest line's Registriraj se, and Ajmo još jednu! goes secondary (hr)", () => {
+        setLang('hr')
+        try {
+            const finished = () => ended({ gameState: 'COMPLETED', winnerTeamId: 'B' })
+            renderBoard({ state: finished(), rematch: rematch({ refused: 'guestsPaused' }), guest: true, onSignUp: vi.fn() })
+            const notice = screen.getByRole('region', { name: 'Puno je igrača' })
+            expect(primaries()).toEqual(['Registriraj se'])
+            expect(within(notice).getByRole('button', { name: 'Registriraj se' })).toHaveClass('ui-btn--primary')
+            expect(screen.getByRole('button', { name: 'Ajmo još jednu!' })).toHaveClass('ui-btn--secondary')
+            cleanup()
+
+            // a line without a main button of its own leaves Play again the one (Doma's Igraj odmah beside its banner, mockup 3)
+            renderBoard({ state: finished(), rematch: rematch({ refused: 'newGamesPaused' }) })
+            expect(screen.getByRole('region', { name: 'Nove partije su na kratkoj pauzi' })).toBeInTheDocument()
+            expect(primaries()).toEqual(['Ajmo još jednu!'])
+            cleanup()
+            renderBoard({ state: finished(), rematch: rematch({ refused: 'newGamesPaused' }), guest: true, onSignUp: vi.fn() })
+            expect(primaries()).toEqual(['Ajmo još jednu!'])
+        } finally {
+            setLang('en')
+        }
+    })
+
     test('no refusal line once the rematch is off: someone left, or the two minutes passed', () => {
         renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'newGamesPaused', cancelledBy: 'bob' }) })
         expect(screen.queryByRole('region', { name: 'New games are paused for a moment' })).not.toBeInTheDocument()

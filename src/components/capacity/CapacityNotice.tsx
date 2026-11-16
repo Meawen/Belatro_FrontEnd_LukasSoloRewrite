@@ -17,6 +17,20 @@ export interface CapacityNoticeProps {
     className?: string;
 }
 
+const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+/**
+ * Focus is busy elsewhere, so the notice leaves it be: in a field being typed in, or in an open modal the notice
+ * isn't in (a sheet's trap is a keydown handler on its panel: focus pulled out of it leaves Tab and Escape dead).
+ */
+function focusBusyElsewhere(notice: HTMLElement): boolean {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return false;
+    if (active.matches(EDITABLE)) return true;
+    const modal = active.closest('[aria-modal="true"]');
+    return modal !== null && !modal.contains(notice);
+}
+
 /**
  * Why the server won't start a new game now (capacity spec §8), where the game was to start: the site's banner with the
  * yellow bar, never an error. Its title (also its name) and line, then the way on: a guest refused while guests wait
@@ -24,7 +38,8 @@ export interface CapacityNoticeProps {
  * everyone.
  * It takes focus when it appears: it isn't an alert, so that is how a screen reader hears it, and focus has a place once
  * the button that had it is gone (Try again unmounts it while the next try runs). A second refusal mounts a new notice,
- * which takes focus again: a refusal is said again on a repeat.
+ * which takes focus again: a refusal is said again on a repeat. It doesn't take focus from a text field or from an
+ * open modal it isn't in (the game menu over the end sheet, a sheet over a page whose list redraws).
  */
 export function CapacityNotice({ refusal, guest, signupFull = false, onRetry, onSignUp, className }: CapacityNoticeProps) {
     const t = useT();
@@ -34,7 +49,8 @@ export function CapacityNotice({ refusal, guest, signupFull = false, onRetry, on
     const signUp = guest && guests && onSignUp;
     const box = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        box.current?.focus();
+        const notice = box.current;
+        if (notice && !focusBusyElsewhere(notice)) notice.focus();
     }, []);
     return (
         // full width and left-aligned in any column (a door's foot, a centred empty state). Focusable from script only;

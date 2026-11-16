@@ -40,6 +40,11 @@ export function EndSheet({ model, open, rematch, onLeave, guest, onSignUp, signu
     // open beta §6: a member goes Doma, a guest back to the landing page; a guest may also sign up
     const away = guest ? t.common.back : t.titles.home;
     const signUp = guest && onSignUp && <Button variant="secondary" onClick={onSignUp}>{t.board.end.withPeople}</Button>;
+    // capacity spec §8: the server cleared the votes; its Try again is a new vote, so only while one may go out
+    const refused = rematch && refusal && rematch.cancelledBy === null && !rematch.expired ? refusal : null;
+    // one main button (spec §8): a guest's line while guests wait leads with Sign up, as the notice decides; a line
+    // with Try again alone leaves Play again the main one, as Doma's Igraj odmah beside its banner (mockup 3)
+    const lineLeads = refused === 'guestsPaused' && guest && onSignUp;
     return (
         <Sheet open={open && end !== null} onClose={() => {}} title={end?.title ?? t.game.end.over} modal={false} dismissible={false} side="bottom" className="board-dock">
             {end && (
@@ -61,15 +66,18 @@ export function EndSheet({ model, open, rematch, onLeave, guest, onSignUp, signu
                             {rematch.expired && !rematch.cancelledBy && <p className="t-callout text-danger-text">{t.board.end.expired}</p>}
                             <div className="board-end__actions">
                                 {/* one vote: off once mine went out, until the rematch starts, is declined or expires (R29) */}
-                                <Button onClick={rematch.playAgain} disabled={rematch.voted || rematch.cancelledBy !== null || rematch.expired}>
+                                <Button
+                                    variant={lineLeads ? 'secondary' : 'primary'}
+                                    onClick={rematch.playAgain}
+                                    disabled={rematch.voted || rematch.cancelledBy !== null || rematch.expired}
+                                >
                                     {t.board.end.playAgain}
                                 </Button>
                                 {signUp}
                                 <Button variant="secondary" onClick={onLeave}>{away}</Button>
                             </div>
-                            {/* capacity spec §8: the server cleared the votes; its Try again is a new vote, so only while one may go out */}
-                            {refusal && rematch.cancelledBy === null && !rematch.expired && (
-                                <CapacityNotice refusal={refusal} guest={guest === true} signupFull={signupFull} onRetry={rematch.playAgain} onSignUp={onSignUp} />
+                            {refused && (
+                                <CapacityNotice refusal={refused} guest={guest === true} signupFull={signupFull} onRetry={rematch.playAgain} onSignUp={onSignUp} />
                             )}
                         </div>
                     ) : end.madeRoom && guest && onSignUp ? (

@@ -126,4 +126,20 @@ describe('/dev/board (spec §4.17)', () => {
         open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&endReason=MADE_ROOM')
         expect(within(screen.getByRole('region', { name: 'We needed your seat.' })).getByRole('button', { name: 'Home' })).toBeInTheDocument()
     })
+
+    test('refusal=guestsPaused&guest=1 at a finished game: the end sheet with the refused rematch and the guest line (capacity spec §8)', () => {
+        open('?seat=carol&scores=990,900&at=game-over&controls=0&skip=1&refusal=guestsPaused&guest=1')
+        const notice = screen.getByRole('region', { name: 'Lots of players right now' })
+        const area = document.querySelector<HTMLElement>('.board-end__rematch')!
+        expect(area).toContainElement(notice)
+        expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up', 'Try again'])
+        // as after the REFUSED frame (useRematch): the server cleared the votes, so Play again is on again
+        expect(screen.getByTestId('rematch-votes').textContent).toBe('0/4 want to play again')
+        expect(within(area).getByRole('button', { name: 'Play again' })).toBeEnabled()
+        cleanup()
+        // without it, the same end has no line
+        open('?seat=carol&scores=990,900&at=game-over&controls=0&skip=1&guest=1')
+        expect(within(document.querySelector<HTMLElement>('.board-end__rematch')!).getByRole('button', { name: 'Play again' })).toBeInTheDocument()
+        expect(screen.queryByRole('region', { name: 'Lots of players right now' })).not.toBeInTheDocument()
+    })
 })

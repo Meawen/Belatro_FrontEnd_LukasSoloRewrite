@@ -11,8 +11,13 @@ describe('the dev board’s data (spec §4.17)', () => {
             seat: 'alice', seed: 7, trump: 'HERC', hands: 2, scores: null, at: null, chaos: false, layout: 'fit',
             reduced: false, effects: null, controls: true, skip: false, play: false, speed: 1, names: false, fixture: null,
             bots: [], live: false, t: 0, belot: null, challenge: null, busy: false, coach: null, endReason: null, guest: false,
+            refusal: null,
         })
         expect(parseDevOptions('?endReason=MADE_ROOM&guest=1')).toMatchObject({ endReason: 'MADE_ROOM', guest: true })
+        expect(parseDevOptions('?refusal=guestsPaused').refusal).toBe('guestsPaused')
+        expect(parseDevOptions('?refusal=newGamesPaused').refusal).toBe('newGamesPaused')
+        // the SPA's names, not the wire codes
+        expect(parseDevOptions('?refusal=GUESTS_PAUSED').refusal).toBeNull()
         expect(parseDevOptions('?endReason=CUT&guest=yes')).toMatchObject({ endReason: null, guest: false })
         // a belot is a played-out end, not a cancel: belot= makes one
         expect(parseDevOptions('?endReason=BELOT').endReason).toBeNull()

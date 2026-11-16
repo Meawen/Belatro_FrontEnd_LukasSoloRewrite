@@ -156,6 +156,8 @@ export default function DevBoardPage() {
             : null;
         return { hands: stored, ended, loading: false, error: null, refresh: () => {} };
     }, [run.table, run.fanOut, state]);
+    // refusal=: as a REFUSED frame leaves the rematch (useRematch): the votes cleared, Play again on again
+    const rematch = useMemo<RematchState>(() => (options.refusal ? { ...REMATCH, votes: 0, refused: options.refusal } : REMATCH), [options.refusal]);
 
     const preset = options.layout === 'fit' ? null : options.layout.split('x').map(Number);
     const viewport = preset
@@ -202,7 +204,7 @@ export default function DevBoardPage() {
                             error={null}
                             isConnected
                             hands={hands}
-                            rematch={REMATCH}
+                            rematch={rematch}
                             onLeave={() => {}}
                             guest={options.guest}
                             onSignUp={options.guest ? () => {} : undefined}
