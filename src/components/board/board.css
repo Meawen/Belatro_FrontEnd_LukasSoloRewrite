@@ -1119,30 +1119,34 @@
 .board-lesson__tail[data-side="bottom-left"] { bottom: -4px; left: 10px; }
 /* away from its seat (Task 10c, S3) the tail is on the edge facing the speaker's plate (CoachLayer's data-tail), in the
    4 px the bubble keeps on that side, so the strip, measuring its bubbles, counts it: up and down at the edge's middle,
-   left and right (4 × 6) by the name's line */
+   left and right (4 × 6) by the name's line. The compact form (R51) spends no height on it: a speaker above or under it
+   has it on the side toward the speaker, at that edge's top or bottom end ("left-top", …) */
 .board-lesson__bubble[data-tail="up"] { padding-top: 4px; }
 .board-lesson__bubble[data-tail="down"] { padding-bottom: 4px; }
-.board-lesson__bubble[data-tail="left"] { padding-left: 4px; }
-.board-lesson__bubble[data-tail="right"] { padding-right: 4px; }
+.board-lesson__bubble[data-tail^="left"] { padding-left: 4px; }
+.board-lesson__bubble[data-tail^="right"] { padding-right: 4px; }
 .board-lesson__tail[data-side="up"] { top: 0; left: calc(50% - 3px); }
 .board-lesson__tail[data-side="down"] { bottom: 0; left: calc(50% - 3px); }
-.board-lesson__tail[data-side="left"] {
+.board-lesson__tail[data-side^="left"] {
     top: 8px;
     left: 0;
     width: 4px;
     height: 6px;
 }
-.board-lesson__tail[data-side="right"] {
+.board-lesson__tail[data-side^="right"] {
     top: 8px;
     right: 0;
     width: 4px;
     height: 6px;
 }
+.board-lesson__tail[data-side$="-top"] { top: 3px; }
+.board-lesson__tail[data-side$="-bottom"] { top: auto; bottom: 3px; }
 /* the lesson strip (upright, a seat the lesson takes or whose bubble would meet another piece, the declaration moment):
    under the goal, the newest on top, two at most and as many as fit; where there is none, in the goal room under the goal line, or
-   in the goal's place while the goal fades out (Ruling R19). Each bubble in the anchored form (Task 10c, S3): its name
-   over its line, as wide as its text up to the strip's width, in the middle of the strip, toward its speaker where that
-   is to a side */
+   in the goal's place while the goal fades out (Ruling R19). Its bubbles as wide as their text up to the strip's width,
+   in the middle of the strip, toward their speaker where that is to a side; in the form its place holds (CoachLayer's
+   data-form, R51): stacked, the name over the line, as at a seat; else compact, the name inline before the line, as the
+   bar before Task 10c had it */
 .board-lesson__strip {
     position: absolute;
     display: flex;
@@ -1150,25 +1154,41 @@
     align-items: center;
     gap: 2px;
 }
-/* a strip bubble grows to its text, never shrunk by the strip: the strip shows as many as fit (CoachLayer). One line with
-   its tail is 45.4 tall (3 + 16.2 + 18.2 + 4, and 4), two 63.6: its line runs to as many lines as one bubble in the
-   strip's room holds, two at most (CoachLayer's --lines; lines are ≤ 60 characters, and past them the clamp's ellipsis
-   is the last resort) */
+/* a strip bubble grows to its text, never shrunk by the strip: the strip shows as many as fit (CoachLayer). Stacked, one
+   line with a tail above or under it is 45.4 tall (3 + 16.2 + 18.2 + 4, and 4), two 63.6; compact, 25.2 and 43.4. Its
+   line runs to as many rows as its place holds (CoachLayer's --lines, set where the model says it fits whole; past them
+   the clamp's ellipsis is a guard only) */
 .board-lesson__strip .board-lesson__bubble {
     flex-shrink: 0;
 }
-.board-lesson__strip .board-lesson__bubble[data-tail="left"] {
+.board-lesson__strip .board-lesson__bubble[data-tail^="left"] {
     align-self: flex-start;
 }
-.board-lesson__strip .board-lesson__bubble[data-tail="right"] {
+.board-lesson__strip .board-lesson__bubble[data-tail^="right"] {
     align-self: flex-end;
 }
-.board-lesson__strip .board-lesson__line {
+.board-lesson__strip[data-form="stacked"] .board-lesson__line {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: var(--lines, 2);
     line-clamp: var(--lines, 2);
+}
+/* compact: one flow of footnote text (its own type, so each line box is 18.2: the inherited strut made two lines 50),
+   the name leading it; the same padding as stacked */
+.board-lesson__strip[data-form="compact"] .board-lesson__body {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines, 2);
+    line-clamp: var(--lines, 2);
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-wrap: balance;
+}
+.board-lesson__strip[data-form="compact"] .board-lesson__name {
+    margin-right: 6px;
 }
 /* the deck room (≥ 110 × 72): the compact grid (86 × 54) with its counter under it, and Exit at the bottom right */
 .board-lesson__deck {
