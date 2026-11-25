@@ -215,7 +215,8 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
     const [removing, setRemoving] = useState('');
     const [busy, setBusy] = useState<SeatBusy | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
-    // the capacity gate's no to the host's Start (capacity spec §8): the host's banner, until the next Start
+    // the capacity gate's no to the host's Start (capacity spec §8): the host's banner, until the next Start, another
+    // action, or the table no longer being ready (its Try again would get round the disabled Start)
     const [startRefusal, setStartRefusal] = useState<CapacityRefusal | null>(null);
     const [starting, setStarting] = useState(false);
     const [joining, setJoining] = useState(false);
@@ -237,6 +238,9 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
     const host = isHost(lobby, me);
     const role: LobbyRole = host ? 'host' : isMember(lobby, me) ? 'member' : 'outsider';
     const { ready, reason } = startReadiness(lobby);
+    useEffect(() => {
+        if (!ready) setStartRefusal(null);
+    }, [ready]);
     const hint = lobbyHint(lobby, me) ?? hostHint(lobby, me);
     const mySeat = tableSeats(lobby, me).find((seat) => seat.player !== null && seat.player.id === me);
     const launching = starting || following;
@@ -268,6 +272,7 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
         if (busy) return;
         const wasAtTable = inTable(document.activeElement);
         setActionError(null);
+        setStartRefusal(null);
         setBusy(pending);
         let ok = false;
         try {
@@ -373,6 +378,7 @@ function LobbyView({ lobbyId, lobby, me, refresh, notice, following, away }: Lob
         }
         setJoining(true);
         setActionError(null);
+        setStartRefusal(null);
         join(null)
             .catch((e) => setActionError(errorMessage(e, cat().table.failed.join)))
             .finally(() => setJoining(false));
