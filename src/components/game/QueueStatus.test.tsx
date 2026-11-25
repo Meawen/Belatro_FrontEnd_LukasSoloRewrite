@@ -83,6 +83,22 @@ describe('QueueStatus (spec §4.5; US-20)', () => {
         }
     })
 
+    test('the paused line is said: its status region is there, empty, before the flag turns on (WCAG 4.1.3; US-12)', () => {
+        queue(true, { paused: false })
+        const { rerender } = render(<QueueStatus />)
+        const region = screen.getByRole('status')
+        expect(region).toBeEmptyDOMElement()
+        queue(true, { paused: true })
+        rerender(<QueueStatus />)
+        // the same region, still mounted: only its text came
+        expect(screen.getByRole('status')).toBe(region)
+        expect(region).toHaveTextContent(/^New games are paused for a moment\. Your place in the queue is kept for up to 10 minutes\.$/)
+        queue(true, { paused: false })
+        rerender(<QueueStatus />)
+        expect(screen.getByRole('status')).toBe(region)
+        expect(region).toBeEmptyDOMElement()
+    })
+
     // today's idle and connecting lines ("Ready to queue when you are!", "Establishing connection...") go
     test('nothing while not queued', () => {
         queue(false, null, null)

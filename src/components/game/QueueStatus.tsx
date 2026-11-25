@@ -67,8 +67,12 @@ export const QueueStatus: React.FC = () => {
                     </div>
                 ))}
             </dl>
-            {/* capacity spec §8: matchmaking's last pass was refused; the place is kept within the queue's 10 minutes */}
-            {queueStatus?.paused && <p className="t-footnote">{t.capacity.queuePaused}</p>}
+            {/* capacity spec §8: matchmaking's last pass was refused; the place is kept within the queue's 10 minutes. The
+                region is always there and only its text comes and goes, so a screen reader says it (a live region mounted
+                with its text often isn't); empty, it takes back the column's gap */}
+            <div role="status" className="empty:-mt-3">
+                {queueStatus?.paused && <p className="t-footnote">{t.capacity.queuePaused}</p>}
+            </div>
         </div>
     );
 };
