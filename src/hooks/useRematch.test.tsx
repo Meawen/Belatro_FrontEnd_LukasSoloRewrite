@@ -115,6 +115,15 @@ describe('useRematch (R-45)', () => {
         expect(result.current.refused).toBe('guestsPaused')
     })
 
+    test("REFUSED with a code the SPA doesn't know still says why: the paused line, as for NEW_GAMES_PAUSED", () => {
+        const { result } = renderHook(() => useRematch('g1', true))
+        act(() => result.current.playAgain())
+        act(() => ws.options.onRematchUpdate?.({ type: 'REFUSED', code: 'SOME_LATER_GATE' }))
+        expect(result.current.refused).toBe('newGamesPaused')
+        expect(result.current.voted).toBe(false)
+        expect(result.current.votes).toBe(0)
+    })
+
     test('a vote the socket could not send after a refusal keeps the refusal on show', () => {
         const { result } = renderHook(() => useRematch('g1', true))
         act(() => result.current.playAgain())

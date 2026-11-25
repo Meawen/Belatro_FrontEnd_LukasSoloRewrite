@@ -50,8 +50,9 @@ export function useRematch(gameId: string, offered: boolean): RematchState {
             else if (frame.type === 'START') navigate(`/game/${frame.newGameId}`, { replace: true });
             else if (frame.type === 'CANCEL') setCancelledBy(frame.by);
             else if (frame.type === 'REFUSED') {
-                // the gate said no and the server dropped every vote (RematchService): Play again is on again
-                setRefused(capacityRefusal(frame.code));
+                // the gate said no and the server dropped every vote (RematchService): Play again is on again. A code
+                // this SPA doesn't know yet (a later gate) still says why, with the paused line
+                setRefused(capacityRefusal(frame.code) ?? 'newGamesPaused');
                 setVotes(0);
                 sent.current = false;
                 setVoted(false);
