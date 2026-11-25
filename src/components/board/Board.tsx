@@ -32,7 +32,7 @@ import {
     answerBela, challengePending, pendingUntil, pressBid, pressCard, pressChallenge, unlock, waitingForDeclarations, type ChallengeSent, type InputResult,
     type Move,
 } from './model/input';
-import { coachMove, lessonLayer, type Coach, type CoachMove } from './coach';
+import { QUIET, coachMove, lessonLayer, type Coach, type CoachMove, type CoachVoices } from './coach';
 import { CoachLayer } from './CoachLayer';
 import { coachSpot, type CoachAt } from './coachSpot';
 import { dropLeaving, emptyStage, landTrick, settleStage, shownPiles, stepStage, sweepHeld, tableTrick, withInput, type Stage } from './stage';
@@ -396,6 +396,9 @@ export function Board(props: BoardProps) {
     // Škola bele hand 1's lesson layer (redesign §7.3) replaces the panel: a goal, bubbles or the deck; hand 2 passes a panel only
     const lesson = lessonLayer(coach);
     const layered = lesson || coach?.exit !== undefined;
+    // who speaks where, as the lesson layer places its bubbles (Task 10c): the seats' cue and their bid chips under a
+    // bubble, read by the seats only with the lesson layer's fields (G6)
+    const [voices, setVoices] = useState<CoachVoices>(QUIET);
     const placed = Boolean(coach?.panel) && !lesson;
     const coachAt = useMemo(() => {
         if (!placed) return undefined;
@@ -518,10 +521,11 @@ export function Board(props: BoardProps) {
                         <TrickRegion stage={current} model={model} targets={targets} reduced={reduced} />
                         <Hand cards={coachedHand} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} slide={slid}
                             onPress={onCard} />
-                        <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} names={coach?.names} />
+                        <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} names={coach?.names}
+                            voices={lesson ? voices : undefined} />
                         {coach && layered && (
                             <CoachLayer coach={coach} model={shown} targets={targets} layout={layout} where={where}
-                                docked={resultOpen ? 'result' : endOpen ? 'end' : null} moment={momentUp} phone={phone} reduced={reduced} />
+                                docked={resultOpen ? 'result' : endOpen ? 'end' : null} moment={momentUp} phone={phone} reduced={reduced} onVoices={setVoices} />
                         )}
                         {placed && (
                             <div className="board-region board-coach">

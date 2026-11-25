@@ -206,7 +206,8 @@
     font-size: 0.875rem;
 }
 
-/* Seat chips (§5.3.3): ink chips on the felt; the seat to act in the accent */
+/* Seat chips (§5.3.3): ink chips on the felt; the seat to act in the accent. The plate holds Škola bele's speaker cue
+   (its ring, below) */
 .board-seat {
     position: absolute;
     display: flex;
@@ -216,6 +217,7 @@
     white-space: nowrap;
 }
 .board-seat__name {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -227,6 +229,18 @@
 /* a long name ends in an ellipsis inside the seat's width (Seats' maxWidth); the dealer chip and seconds stay whole */
 .board-seat__name {
     max-width: 100%;
+}
+/* Škola bele's speaker (Task 10c, M4a): while a seat's bubble shows away from it, a 2-px ring inside its plate in its
+   team's colour, drawn inside the notch (its clip would cut a ring outside). Not the turn's yellow fill, nor the focus
+   ring (a 2-px accent outline outside): a team colour, inside. Seats fades it in and out by opacity */
+.board-seat__speaking {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 2px var(--team-a);
+}
+.board-seat__speaking[data-team="B"] {
+    box-shadow: inset 0 0 0 2px var(--team-b);
 }
 .board-seat__name > * {
     flex-shrink: 0;
@@ -1089,6 +1103,10 @@
     color: var(--text);
     clip-path: var(--notch);
 }
+/* its line breaks into even lines (Task 10c, C2), never one word alone on the last */
+.board-lesson__line {
+    text-wrap: balance;
+}
 /* the pixel tail toward the seat: a 6 × 4 block of the bubble's ink at the corner its seat is at */
 .board-lesson__tail {
     position: absolute;
@@ -1099,34 +1117,58 @@
 .board-lesson__tail[data-side="top-left"] { top: -4px; left: 10px; }
 .board-lesson__tail[data-side="top-right"] { top: -4px; right: 10px; }
 .board-lesson__tail[data-side="bottom-left"] { bottom: -4px; left: 10px; }
+/* away from its seat (Task 10c, S3) the tail is on the edge facing the speaker's plate (CoachLayer's data-tail), in the
+   4 px the bubble keeps on that side, so the strip, measuring its bubbles, counts it: up and down at the edge's middle,
+   left and right (4 × 6) by the name's line */
+.board-lesson__bubble[data-tail="up"] { padding-top: 4px; }
+.board-lesson__bubble[data-tail="down"] { padding-bottom: 4px; }
+.board-lesson__bubble[data-tail="left"] { padding-left: 4px; }
+.board-lesson__bubble[data-tail="right"] { padding-right: 4px; }
+.board-lesson__tail[data-side="up"] { top: 0; left: calc(50% - 3px); }
+.board-lesson__tail[data-side="down"] { bottom: 0; left: calc(50% - 3px); }
+.board-lesson__tail[data-side="left"] {
+    top: 8px;
+    left: 0;
+    width: 4px;
+    height: 6px;
+}
+.board-lesson__tail[data-side="right"] {
+    top: 8px;
+    right: 0;
+    width: 4px;
+    height: 6px;
+}
 /* the lesson strip (upright, a seat the lesson takes or whose bubble would meet another piece, the declaration moment):
    under the goal, the newest on top, two at most and as many as fit; where there is none, in the goal room under the goal line, or
-   in the goal's place while the goal fades out (Ruling R19). Each row: the name leads its line, two lines at most */
+   in the goal's place while the goal fades out (Ruling R19). Each bubble in the anchored form (Task 10c, S3): its name
+   over its line, as wide as its text up to the strip's width, in the middle of the strip, toward its speaker where that
+   is to a side */
 .board-lesson__strip {
     position: absolute;
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 2px;
 }
-/* a strip bubble grows to its text, two lines at most (lines are ≤ 60 characters; past two, the clamp's ellipsis is the
-   last resort), never shrunk by the strip: the strip shows as many as fit (CoachLayer). The body's own type is the
-   footnote's, so each line box is 18.2 tall (the inherited strut made two lines 50) */
+/* a strip bubble grows to its text, never shrunk by the strip: the strip shows as many as fit (CoachLayer). One line with
+   its tail is 45.4 tall (3 + 16.2 + 18.2 + 4, and 4), two 63.6: its line runs to as many lines as one bubble in the
+   strip's room holds, two at most (CoachLayer's --lines; lines are ≤ 60 characters, and past them the clamp's ellipsis
+   is the last resort) */
 .board-lesson__strip .board-lesson__bubble {
     flex-shrink: 0;
 }
-.board-lesson__strip .board-lesson__body {
+.board-lesson__strip .board-lesson__bubble[data-tail="left"] {
+    align-self: flex-start;
+}
+.board-lesson__strip .board-lesson__bubble[data-tail="right"] {
+    align-self: flex-end;
+}
+.board-lesson__strip .board-lesson__line {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    padding: 1px 8px;
-    font-family: var(--font-sys);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-}
-.board-lesson__strip .board-lesson__name {
-    margin-right: 6px;
+    -webkit-line-clamp: var(--lines, 2);
+    line-clamp: var(--lines, 2);
 }
 /* the deck room (≥ 110 × 72): the compact grid (86 × 54) with its counter under it, and Exit at the bottom right */
 .board-lesson__deck {
@@ -1210,7 +1252,8 @@
         color: var(--text);
     }
 }
-/* off a phone the line under Exit says where it goes (Ruling 69): under the deck room, right-aligned, its width at most */
+/* off a phone the line under Exit says where it goes (Ruling 69): under the deck room, right-aligned, in one short row
+   that never wraps (Task 10c, M5: "na početnu"; the whole sentence is Exit's description) */
 .board-lesson__exit-line {
     position: absolute;
     top: calc(100% + 2px);
@@ -1220,4 +1263,9 @@
     background: var(--material-ink);
     color: var(--text-2);
     text-align: right;
+    white-space: nowrap;
+}
+/* a coach without the short form: the whole line, wrapping within the deck room's width (CoachLayer's max-width) */
+.board-lesson__exit-line[data-whole] {
+    white-space: normal;
 }

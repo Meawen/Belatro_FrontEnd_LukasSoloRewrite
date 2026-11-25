@@ -1156,6 +1156,10 @@ export const hr = {
             label: 'Izađi',
             home: 'Natrag Doma',
             start: 'Natrag na početnu stranicu',
+            to: {
+                home: 'Doma',
+                start: 'na početnu',
+            },
             menuHome: 'Vraćaš se Doma. Školu bele možeš ponoviti kad god želiš.',
             menuStart: 'Vraćaš se na početnu stranicu. Školu bele možeš ponoviti kad god želiš.',
         },

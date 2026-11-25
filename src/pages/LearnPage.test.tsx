@@ -53,9 +53,9 @@ afterEach(() => {
 })
 
 const ROLES = [
-    { name: 'signed out', isAuthenticated: false, guest: false, line: 'Back to the start page', note: en.guide.exit.menuStart, to: '/' },
-    { name: 'a guest', isAuthenticated: true, guest: true, line: 'Back to the start page', note: en.guide.exit.menuStart, to: '/' },
-    { name: 'a member', isAuthenticated: true, guest: false, line: 'Back to Home', note: en.guide.exit.menuHome, to: '/dashboard' },
+    { name: 'signed out', isAuthenticated: false, guest: false, line: 'Back to the start page', short: 'to start', note: en.guide.exit.menuStart, to: '/' },
+    { name: 'a guest', isAuthenticated: true, guest: true, line: 'Back to the start page', short: 'to start', note: en.guide.exit.menuStart, to: '/' },
+    { name: 'a member', isAuthenticated: true, guest: false, line: 'Back to Home', short: 'Home', note: en.guide.exit.menuHome, to: '/dashboard' },
 ] as const
 
 /** Where the page went: each other route prints its path, and its search (hand 2's guide mode is in it). */
@@ -169,6 +169,23 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         expect(bubbleOf('ana')[0]).toHaveTextContent(`Ana${en.guide.bid.pass}`)
         expect(said()).toHaveTextContent(`Mara: ${en.guide.bid.pass}`)
         expect(plate('ti')).toHaveTextContent(/^You$/)
+    })
+
+    test('S5: the cast\'s plates read Mara, Ivo and Ana for the whole hand, never the recording\'s ids', async () => {
+        fake()
+        renderLearn()
+        click(button('Take a seat'))
+        const cast = () => ['mara', 'ivo', 'ana'].map((id) => plate(id).textContent)
+        expect(cast()).toEqual(['Mara', 'Ivo', 'Ana'])
+        expect(plate('ti')).toHaveTextContent(/^Stipe$/)
+        await reach('dalje')
+        expect(cast()).toEqual(['Mara', 'Ivo', 'Ana'])
+        // Stipe hands me the cards (my plate's cross-fade to Ti: the opener's test); the cast's names stay
+        await reach('mus')
+        expect(cast()).toEqual(['Mara', 'Ivo', 'Ana'])
+        // through play to the hand's result
+        await playHand1({ from: 'mus', until: 'challenge' })
+        expect(cast()).toEqual(['Mara', 'Ivo', 'Ana'])
     })
 
     test('mus: the four suits ringed, the goal says Mus!', async () => {
@@ -433,12 +450,14 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
             expect(screen.getByText(`at ${role.to}`), role.name).toBeInTheDocument()
             cleanup()
 
-            // on the board, beside the deck; off a phone (jsdom lays out as a desktop) its line shows
+            // on the board, beside the deck; off a phone (jsdom lays out as a desktop) its destination shows in one short
+            // row (M5), and Exit still says the whole way
             renderLearn()
             await user.click(button('Take a seat'))
             const exit = within(screen.getByTestId('coach-exit')).getByRole('button', { name: 'Exit' })
             expect(exit, role.name).toHaveAccessibleDescription(role.line)
-            expect(within(screen.getByTestId('coach-exit')).getByText(role.line)).not.toHaveClass('sr-only')
+            expect(within(screen.getByTestId('coach-exit')).getByText(role.line)).toHaveClass('sr-only')
+            expect(screen.getByTestId('coach-exit').querySelector('.board-lesson__exit-line')!.textContent, role.name).toBe(role.short)
             await user.click(exit)
             expect(screen.getByText(`at ${role.to}`), role.name).toBeInTheDocument()
             cleanup()
@@ -479,6 +498,8 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         await playHand1()
         expect(screen.queryByText(en.guide.finish.guest)).not.toBeInTheDocument()
         expect(button('Exit')).toHaveAccessibleDescription('Back to Home')
+        // the finish keeps the whole sentence, shown (M5: only the board's is short)
+        expect(within(finish()).getByText('Back to Home')).toBeVisible()
         bots.startBotGame.mockRejectedValue(new ApiError({ message: 'Service unavailable', status: 503 }))
         click(button('Play hand 2'))
         await advance(0)

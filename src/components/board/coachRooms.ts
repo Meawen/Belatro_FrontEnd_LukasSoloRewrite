@@ -1,6 +1,7 @@
 import { CLEAR, EDGE, largest, obstacles, type Box, type CoachAt } from './coachSpot';
 import { declaredStep, seatSpot } from './seatSpot';
-import { boundsOf, pilePlaces, tableTargets, trickCentre, trickSlots, type Layout, type Rect } from './model/cardTargets';
+import { boundsOf, pilePlaces, tableTargets, trickCentre, trickSlots, type Layout, type Rect, type Targets } from './model/cardTargets';
+import type { BoardModel, SeatModel } from './model/boardModel';
 
 /** Where the board is for the lesson: coachSpot's three moments, and the hand's result with its sheet docked (spec §7.3). */
 export type LessonAt = CoachAt | 'result';
@@ -106,6 +107,37 @@ export function lessonObstacles(layout: Layout, at: LessonAt, sheet?: Rect): Box
         ...pileBoxes(layout),
         ...(at === 'play' ? busyAside(layout) : []),
     ];
+}
+
+/**
+ * A seat's column as Seats draws it (board.css, seatSpot): the plate 26 tall, then 4 px, and under the plate of the seat
+ * to act its turn timer bar (3) and 4 px more; a row of chips 20 tall (Chip.tsx's Tag); a bid chip at least 40 wide
+ * (a Tag's 6-px sides round "PASS", the narrowest).
+ */
+const COLUMN = { plate: 26, gap: 4, timer: 3, chip: 20, bidChip: 40 };
+
+/**
+ * Where a seat's bid chip is (Task 10c, M2), in board coordinates, as Seats draws it: the first chip of its chip row,
+ * from where the row starts, at its narrowest. A side seat's in its column under its plate (seatSpot's `under`), from
+ * the column's edge (the right seat's from its right); my partner's sideways on its plate's row, after the plate (here
+ * the row from the plate's left), elsewhere under its plate and its turn timer bar; mine sideways over my plate (the
+ * line nearest it: a bid chip never lifts it), upright beside it (`beside.from`), elsewhere under it. A seat's bubble
+ * (CoachLayer) that meets it hides it while it shows.
+ */
+export function bidChipBox(seat: SeatModel, model: BoardModel, targets: Targets, layout: Layout): Box {
+    const { left, top, transform, maxWidth, under, beside } = seatSpot(seat, targets, layout);
+    const { plate, gap, timer, chip, bidChip } = COLUMN;
+    const row = (x: number, y: number, w = bidChip): Box =>
+        transform?.includes('translateX(-100%)') ? { x0: x - w, x1: x, y0: y, y1: y + chip, of: seat.position } : { x0: x, x1: x + w, y0: y, y1: y + chip, of: seat.position };
+    if (under !== undefined) return row(left, top + under);
+    const timed = seat.current && model.turn?.playerId === seat.id && model.turn.expiresAt != null;
+    const below = top + plate + gap + (timed ? timer + gap : 0);
+    if (seat.isMe) {
+        if (layout.kind === 'landscape') return row(left, top - gap - chip);
+        if (layout.kind === 'portrait') return row(left + (beside?.from ?? 0), top + plate - chip);
+        return row(left, below);
+    }
+    return layout.kind === 'landscape' ? row(left, top, maxWidth ?? bidChip) : row(left, below);
 }
 
 type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';

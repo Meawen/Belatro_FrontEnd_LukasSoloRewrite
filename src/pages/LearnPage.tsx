@@ -30,8 +30,13 @@ type T = ReturnType<typeof useT>;
 /** The speakers by the recording's player ids (redesign §5.6): my seat is Stipe's while he deals (§5.3). */
 const NAMES: Readonly<Record<string, string>> = { mara: 'Mara', ivo: 'Ivo', ana: 'Ana', ti: 'Stipe' };
 const nameOf = (seat: string) => NAMES[seat] ?? seat;
-/** My plate during the opener (§5.3): Stipe deals, then hands me the cards. One object, so the board sees no change. */
-const STIPE: Readonly<Record<string, string>> = { [HAND1.me]: NAMES.ti };
+/**
+ * The plates (Task 10c, S5): the cast by name for the whole hand, not the recording's ids ("mara"); during the opener
+ * (§5.3) Stipe's on mine too, as he deals and then hands me the cards (my plate then says Ti, the board's own). Each one
+ * object, so the board sees no change while it holds.
+ */
+const CAST: Readonly<Record<string, string>> = { mara: NAMES.mara, ivo: NAMES.ivo, ana: NAMES.ana };
+const STIPE: Readonly<Record<string, string>> = { ...CAST, [HAND1.me]: NAMES.ti };
 
 /** A beat's lines (t.guide.beat), in BEAT_SEATS' order; none for a move. */
 const beatLines = (t: T, lesson: LessonKey): readonly string[] => (t.guide.beat as Partial<Record<LessonKey, string[]>>)[lesson] ?? [];
@@ -170,11 +175,11 @@ function GuideHand({ member, exit, said, onDone }: {
         liftChallenge: move?.kind === 'challenge' || undefined,
         slideBack: move !== null || undefined,
         goal: moveLesson && <GoalLine lesson={moveLesson} onWhy={() => openWhy(moveLesson)} />,
-        // Stipe's plate from the hand's first render until his line has held (§5.3)
-        names: step === null || (step.lesson === HAND1.steps[0].lesson && ready) ? STIPE : undefined,
+        // the cast's plates all hand; Stipe's on mine from the hand's first render until his line has held (§5.3)
+        names: step === null || (step.lesson === HAND1.steps[0].lesson && ready) ? STIPE : CAST,
         bubbles,
         deck: { cards: deck, trump },
-        exit: { label: t.guide.exit.label, line: exit.line, onExit: exit.onExit },
+        exit: { label: t.guide.exit.label, line: exit.line, short: member ? t.guide.exit.to.home : t.guide.exit.to.start, onExit: exit.onExit },
         onFelt: r.skip,
         onPause: (paused) => holdOn('menu', paused),
         leave: { label: t.guide.exit.label, note: member ? t.guide.exit.menuHome : t.guide.exit.menuStart, onLeave: exit.onExit },

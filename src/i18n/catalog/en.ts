@@ -1531,6 +1531,11 @@ export const en = {
             label: 'Exit',
             home: 'Back to Home',
             start: 'Back to the start page',
+            // on the board, off a phone: where it goes, in one short row under the button (Exit, then "to start")
+            to: {
+                home: 'Home',
+                start: 'to start',
+            },
             menuHome: 'You go back Home. You can replay Bela school any time.',
             menuStart: 'You go back to the start page. You can replay Bela school any time.',
         },

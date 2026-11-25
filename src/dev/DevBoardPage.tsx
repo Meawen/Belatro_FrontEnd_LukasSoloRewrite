@@ -92,7 +92,7 @@ function lessonCoach(state: BoardState, me: string): Coach {
             { key: 'lesson-left', seat: left, name: left, line: 'E, ne može! Imaš Tref.' },
         ],
         deck: { cards: DECK, trump: 'HERC' },
-        exit: { label: 'Izađi', line: 'Natrag Doma', onExit: () => {} },
+        exit: { label: 'Izađi', line: 'Natrag Doma', short: 'Doma', onExit: () => {} },
     };
 }
 

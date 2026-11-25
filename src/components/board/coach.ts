@@ -49,8 +49,11 @@ export interface Coach {
     /** Seat bubbles, newest last; one per seat is shown (a newer one replaces an older one). */
     bubbles?: CoachBubble[];
     deck?: CoachDeck;
-    /** Exit on the board, beside the deck (Ruling 69): its line shows off a phone. */
-    exit?: { label: string; line: string; onExit: () => void };
+    /**
+     * Exit on the board, beside the deck (Ruling 69): `line` says where it goes (its description); off a phone it shows,
+     * as `short` where there is one (Task 10c, M5: one row under the button that never wraps, "na početnu"), else whole.
+     */
+    exit?: { label: string; line: string; short?: string; onExit: () => void };
     /** A tap on the felt, or Enter/Space with focus on the board region itself. */
     onFelt?: () => void;
     /** The board's menu, Bela Blok or peek opened (true) or closed (false). */
@@ -94,6 +97,20 @@ export function goalDensity(roomHeight: number): GoalDensity {
     if (roomHeight >= GOAL_HEIGHT.compact) return 'compact';
     return roomHeight >= GOAL_HEIGHT.short ? 'short' : 'tight';
 }
+
+/**
+ * Who speaks where, as the lesson layer places the bubbles on show (Task 10c; CoachLayer derives it, Board hands it to
+ * the seats; not a field the page sets): `speaking`, the seats whose bubble shows away from their seat, in the strip or
+ * the goal room (their plate's cue, M4a); `hushed`, the seats whose bubble at their seat covers their bid chip (it fades
+ * out while the bubble shows, M2). Player ids.
+ */
+export interface CoachVoices {
+    speaking: readonly string[];
+    hushed: readonly string[];
+}
+
+/** Nobody speaking. */
+export const QUIET: CoachVoices = { speaking: [], hushed: [] };
 
 /** The lesson layer replaces the panel (Škola bele redesign §7.1): with a goal, bubbles or the deck, no panel shows. */
 export const lessonLayer = (coach: Coach | undefined): boolean =>
