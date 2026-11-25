@@ -92,6 +92,28 @@ describe('CapacityPanel: New games on /admin (capacity spec §6)', () => {
         expect(capacity.setLimits).not.toHaveBeenCalled()
     })
 
+    test('while a press is being saved: "Saving…" under the switch and the group busy; both go with the answer', async () => {
+        const answer = deferred<CapacityStatus>()
+        capacity.setNewGames.mockReturnValue(answer.promise)
+        const user = userEvent.setup()
+        render(<CapacityPanel />)
+        const group = await screen.findByRole('group', { name: 'New games' })
+        // there before the press (the form's "Limits saved." isn't), so a screen reader says it
+        const saving = screen.getByRole('status')
+        expect(saving).toBeEmptyDOMElement()
+        expect(group).not.toHaveAttribute('aria-busy')
+        await user.click(screen.getByRole('button', { name: 'Paused' }))
+        expect(saving).toHaveTextContent(/^Saving…$/)
+        expect(group).toHaveAttribute('aria-busy', 'true')
+        // a second press meanwhile goes nowhere, and the line says why
+        await user.click(screen.getByRole('button', { name: 'Accounts only' }))
+        expect(capacity.setNewGames).toHaveBeenCalledTimes(1)
+        answer.resolve({ ...STATUS, newGames: 'PAUSED' })
+        expect(await screen.findByRole('button', { name: 'Paused', pressed: true })).toBeInTheDocument()
+        expect(saving).toBeEmptyDOMElement()
+        expect(group).not.toHaveAttribute('aria-busy')
+    })
+
     test("a failed switch says so, and the switch stays where the server has it", async () => {
         capacity.setNewGames
             .mockRejectedValueOnce(new ApiError({ status: 0, message: 'Failed to fetch' }))
@@ -120,7 +142,7 @@ describe('CapacityPanel: New games on /admin (capacity spec §6)', () => {
         await user.click(screen.getByRole('button', { name: 'Save limits' }))
         expect(capacity.setLimits).toHaveBeenCalledTimes(1)
         expect(capacity.setLimits).toHaveBeenCalledWith({ botGameCeiling: 6, guestShare: 4, tableCap: 8, cpuLowerMs: 300, cpuHigherMs: 1200 })
-        expect(await screen.findByRole('status')).toHaveTextContent('Limits saved.')
+        expect(await screen.findByText('Limits saved.')).toHaveAttribute('role', 'status')
         expect(tile('Bot games now')).toBe('4 / 6')
         expect(tile('Held by guests')).toBe('2 / 4')
         expect(tile('Tables playing')).toBe('1 / 8')
@@ -150,7 +172,7 @@ describe('CapacityPanel: New games on /admin (capacity spec §6)', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent("Those limits don't fit together. Check them and save again.")
         expect(share).toHaveValue('9')
         expect(tile('Held by guests')).toBe('2 / 3')
-        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(screen.queryByText('Limits saved.')).not.toBeInTheDocument()
         await user.click(screen.getByRole('button', { name: 'Save limits' }))
         expect(await screen.findByText("The limits weren't saved. Try again.")).toBeInTheDocument()
         expect(screen.queryByText('Service Unavailable')).not.toBeInTheDocument()
@@ -175,7 +197,25 @@ describe('CapacityPanel: New games on /admin (capacity spec §6)', () => {
         expect(share).not.toHaveAttribute('aria-invalid')
         await user.click(screen.getByRole('button', { name: 'Save limits' }))
         expect(capacity.setLimits).toHaveBeenCalledWith({ botGameCeiling: 5, guestShare: 0, tableCap: 5, cpuLowerMs: 250, cpuHigherMs: 1000 })
-        expect(await screen.findByRole('status')).toHaveTextContent('Limits saved.')
+        expect(await screen.findByText('Limits saved.')).toHaveAttribute('role', 'status')
+    })
+
+    test('0 is refused on the client for the ceiling, the table cap and both CPU levels (the server wants 1 or more); the helper says so', async () => {
+        const user = userEvent.setup()
+        render(<CapacityPanel />)
+        await screen.findByLabelText('Bot games at once')
+        expect(screen.getByText(/Each is at least 1, except the guests' share, which can be 0\./)).toBeInTheDocument()
+        for (const label of ['Bot games at once', 'Tables playing at once', 'Lower CPU level (ms late)', 'Higher CPU level (ms late)']) {
+            const field = screen.getByLabelText(label)
+            await user.clear(field)
+            await user.type(field, '0')
+            await user.click(screen.getByRole('button', { name: 'Save limits' }))
+            expect(field, label).toHaveAccessibleDescription('Type a whole number, 1 or more.')
+            expect(screen.getByLabelText('Of those, guests'), label).not.toHaveAttribute('aria-invalid')
+            await user.clear(field)
+            await user.type(field, '1')
+        }
+        expect(capacity.setLimits).not.toHaveBeenCalled()
     })
 
     test('refreshReloads: Refresh reads the numbers again and keeps the section up meanwhile', async () => {
@@ -201,6 +241,35 @@ describe('CapacityPanel: New games on /admin (capacity spec §6)', () => {
         expect(screen.getByLabelText('Lower CPU level (ms late)')).toHaveValue('260')
     })
 
+    test('a failed Refresh keeps the last numbers, the switch and the limits, with a line under Refresh; the next one clears it', async () => {
+        capacity.getCapacity
+            .mockResolvedValueOnce(STATUS)
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'Service Unavailable' }))
+            .mockResolvedValueOnce({ ...STATUS, botGames: 5 })
+        capacity.setNewGames.mockResolvedValue({ ...STATUS, newGames: 'PAUSED' })
+        const user = userEvent.setup()
+        render(<CapacityPanel />)
+        await screen.findByRole('heading', { level: 2, name: 'New games' })
+        const refresh = screen.getByRole('button', { name: 'Refresh' })
+        await user.click(refresh)
+        const line = await screen.findByRole('alert')
+        expect(line).toHaveTextContent("Couldn't refresh the running games. The numbers below may be out of date.")
+        expect(screen.queryByText('Service Unavailable')).not.toBeInTheDocument()
+        // under Refresh, above the switch
+        expect(refresh.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(line.compareDocumentPosition(screen.getByRole('group', { name: 'New games' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        // the first load's error page isn't shown: the last snapshot stays, and works
+        expect(screen.queryByText("Couldn't load the running games")).not.toBeInTheDocument()
+        expect(tile('Bot games now')).toBe('4 / 5')
+        expect(fields()[0]).toEqual(['Bot games at once', '5'])
+        await user.click(screen.getByRole('button', { name: 'Paused' }))
+        expect(await screen.findByRole('button', { name: 'Paused', pressed: true })).toBeInTheDocument()
+        expect(capacity.setNewGames).toHaveBeenCalledWith('PAUSED')
+        await user.click(refresh)
+        expect(await screen.findByText('5 / 5')).toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
     test('aLoadFailureShowsRetry: a failed load offers Try again, which loads', async () => {
         capacity.getCapacity.mockRejectedValueOnce(new ApiError({ status: 503, message: 'Service Unavailable' }))
         const user = userEvent.setup()
@@ -224,6 +293,7 @@ describe('CapacityPanel: New games on /admin (capacity spec §6)', () => {
         expect(screen.getByText('CPU: kasni 1.250 ms', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Viša razina')
         expect(screen.getByText('Prekinute partije gostiju danas', { selector: 'dt' }).nextElementSibling?.textContent).toBe('1.234')
         expect(screen.getByLabelText('Od toga za goste')).toHaveValue('3')
+        expect(screen.getByText(/Svako je najmanje 1, osim udjela gostiju, koji smije biti i 0\./)).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Spremi ograničenja' })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Osvježi' })).toBeInTheDocument()
         // gone before the language is reset after the test

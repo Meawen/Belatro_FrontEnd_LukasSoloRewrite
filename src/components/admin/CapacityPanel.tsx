@@ -14,6 +14,8 @@ type Limit = keyof CapacityLimits;
 // the switch's positions and the form's fields, in the page's order, with the wire's names
 const POSITIONS: NewGames[] = ['OPEN', 'ACCOUNTS_ONLY', 'PAUSED'];
 const LIMITS: Limit[] = ['botGameCeiling', 'guestShare', 'tableCap', 'cpuLowerMs', 'cpuHigherMs'];
+/** The least each limit takes, as the server checks it: a guest share of 0 (no guest games) is valid; the rest need 1. */
+const MINIMUM: Record<Limit, number> = { botGameCeiling: 1, guestShare: 0, tableCap: 1, cpuLowerMs: 1, cpuHigherMs: 1 };
 
 /** The fields' texts from the server's limits. */
 const limitTexts = (limits: CapacityLimits) => Object.fromEntries(LIMITS.map((key) => [key, String(limits[key])])) as Record<Limit, string>;
@@ -33,6 +35,7 @@ export function CapacityPanel() {
     const t = useT();
     const headingId = useId();
     const [status, setStatus] = useState<CapacityStatus | null>(null);
+    // the last read failed: the first one shows an error page, a later one (Refresh) a line over the last numbers
     const [loadFailed, setLoadFailed] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [switchError, setSwitchError] = useState<string | null>(null);
@@ -42,8 +45,9 @@ export function CapacityPanel() {
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
-    // one switch press at a time
+    // one switch press at a time; the state shows it ("Saving…", the group busy), the ref drops a press meanwhile
     const switching = useRef(false);
+    const [switchSaving, setSwitchSaving] = useState(false);
     // no answer lands after unmount
     const mounted = useRef(true);
 
@@ -87,6 +91,7 @@ export function CapacityPanel() {
     const choose = async (newGames: NewGames) => {
         if (switching.current) return;
         switching.current = true;
+        setSwitchSaving(true);
         setSwitchError(null);
         try {
             const fresh = await capacityService.setNewGames(newGames);
@@ -95,14 +100,15 @@ export function CapacityPanel() {
             if (mounted.current) setSwitchError(failure(error, cat().admin.capacity.switchFailed));
         } finally {
             switching.current = false;
+            if (mounted.current) setSwitchSaving(false);
         }
     };
 
     const save = async (e: FormEvent) => {
         e.preventDefault();
         clearNotes();
-        // a whole number, 0 or more (a guest share of 0 is valid); the server checks how they fit together
-        const bad = LIMITS.filter((key) => !/^\d{1,9}$/.test(fields[key].trim()));
+        // a whole number, at least its MINIMUM (the server's); the server checks how they fit together
+        const bad = LIMITS.filter((key) => !/^\d{1,9}$/.test(fields[key].trim()) || Number(fields[key].trim()) < MINIMUM[key]);
         if (bad.length > 0) {
             setInvalid(bad);
             return;
@@ -125,7 +131,7 @@ export function CapacityPanel() {
 
     const c = t.admin.capacity;
 
-    if (loadFailed) {
+    if (loadFailed && !status) {
         return (
             <Panel>
                 <ErrorState title={c.loadFailed} action={<Button variant="secondary" onClick={load}>{t.common.retry}</Button>} />
@@ -157,14 +163,20 @@ export function CapacityPanel() {
                     {t.common.refresh}
                 </Button>
             </div>
+            <ErrorAlert message={loadFailed ? c.refreshFailed : null} />
             <p className="t-callout text-text-2">{c.lead}</p>
             <Segmented
                 label={c.title}
                 options={POSITIONS.map((value) => ({ value, label: c.newGames[value] }))}
                 value={status.newGames}
                 onChange={choose}
+                busy={switchSaving}
                 className="self-start"
             />
+            {/* always there, so a screen reader says it; empty, it takes back the section's gap */}
+            <p role="status" className="t-footnote text-text-2 empty:-mt-3">
+                {switchSaving && c.switchSaving}
+            </p>
             <ErrorAlert message={switchError} />
             <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {tiles.map((tile) => (
@@ -187,7 +199,7 @@ export function CapacityPanel() {
                                     setFields((was) => ({ ...was, [key]: text }));
                                     clearNotes();
                                 }}
-                                error={invalid.includes(key) ? c.wholeNumber : undefined}
+                                error={invalid.includes(key) ? (MINIMUM[key] > 0 ? c.atLeastOne : c.wholeNumber) : undefined}
                             />
                         ))}
                     </div>

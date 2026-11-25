@@ -923,6 +923,8 @@ export const en = {
             title: 'New games',
             loading: 'Loading the running games...',
             loadFailed: "Couldn't load the running games",
+            // under Refresh when a later read fails: the section keeps the last numbers it had
+            refreshFailed: "Couldn't refresh the running games. The numbers below may be out of date.",
             // under the title, above the switch
             lead: 'Running games always finish. "Accounts only" stops new guest games; "Paused" stops every new game.',
             // the switch's three positions, keyed by the wire's NewGames (its group is named by the title); a press saves
@@ -931,6 +933,8 @@ export const en = {
                 ACCOUNTS_ONLY: 'Accounts only',
                 PAUSED: 'Paused',
             },
+            // under the switch while a press is being saved (a press meanwhile is dropped)
+            switchSaving: 'Saving…',
             // under the switch: a network or server failure (the switch stays where the server has it)
             switchFailed: "That change wasn't saved. Try again.",
             // the six tiles: bot games against the ceiling ("4 / 5"), guests' games against their share, tables playing
@@ -959,9 +963,11 @@ export const en = {
                 cpuHigherMs: 'Higher CPU level (ms late)',
             },
             // under the five fields
-            limitsHelper: "They take effect at once and stay after a restart. The guests' share can't be more than the bot games at once, and the lower CPU level must be below the higher one. A CPU level is how many ms late the server runs its own work: above the lower level new guest games pause, and above the higher level every new game does.",
-            // a field that isn't a whole number, 0 or more; nothing is sent
+            limitsHelper: "They take effect at once and stay after a restart. Each is at least 1, except the guests' share, which can be 0. The guests' share can't be more than the bot games at once, and the lower CPU level must be below the higher one. A CPU level is how many ms late the server runs its own work: above the lower level new guest games pause, and above the higher level every new game does.",
+            // the guests' share when it isn't a whole number, 0 or more; nothing is sent
             wholeNumber: 'Type a whole number.',
+            // any other limit when it isn't a whole number, 1 or more (the server's minimum); nothing is sent
+            atLeastOne: 'Type a whole number, 1 or more.',
             save: 'Save limits',
             saved: 'Limits saved.',
             // a network or server failure; the server's refusal of a bad set is errors.codes.CAPACITY_LIMITS_INVALID
