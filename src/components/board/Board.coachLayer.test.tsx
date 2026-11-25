@@ -943,23 +943,25 @@ describe('Task 4b: the goal\'s mark follows the layout; a strip bubble grows to 
     }))
 
     test('two bubbles that don\'t both fit the strip show only the newest; the older one comes back when the newest goes', () => atDpr(3, () => {
-        // as laid out: 63.6 + 2 + 45.4 > the 72 under the strip's 8-px gap (R51)
-        bubbleHeights({ [LONG]: 63.6, 'Dalje, i to je to.': 45.4 })
-        renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG), say('2', 'bob', 'Dalje, i to je to.')] }) })
+        // two lines the place's model lets share the 72 under the strip's 8-px gap (R51: compact, 43.4 + 2 + 25.2); the
+        // strip then shows as many as it measures to fit. As laid out: 63.6 + 2 + 45.4 > 72
+        const MID = 'Može, ali 10 Tref je sad najjači Tref.'
+        bubbleHeights({ [MID]: 63.6, 'Dalje, i to je to.': 45.4 })
+        renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', MID), say('2', 'bob', 'Dalje, i to je to.')] }) })
         expect(bubbles().map((one) => one.dataset.seat)).toEqual(['bob'])
-        // the strip shows what it measures to fit: compact (R51), 43.4 + 2 + 25.2 ≤ 72, both do, newest on top
+        // as laid out at 43.4 and 25.2, both fit, newest on top
         cleanup()
         vi.restoreAllMocks()
-        bubbleHeights({ [LONG]: 43.4, 'Dalje, i to je to.': 25.2 })
-        const two = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG), say('2', 'bob', 'Dalje, i to je to.')] }) })
+        bubbleHeights({ [MID]: 43.4, 'Dalje, i to je to.': 25.2 })
+        const two = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', MID), say('2', 'bob', 'Dalje, i to je to.')] }) })
         expect(bubbles().map((one) => one.dataset.seat)).toEqual(['bob', 'alice'])
         two.unmount()
         // back to the stacked heights: the newest leaves, and the older one shows alone
         vi.restoreAllMocks()
-        bubbleHeights({ [LONG]: 63.6, 'Dalje, i to je to.': 45.4 })
-        const again = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG), say('2', 'bob', 'Dalje, i to je to.')] }) })
+        bubbleHeights({ [MID]: 63.6, 'Dalje, i to je to.': 45.4 })
+        const again = renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', MID), say('2', 'bob', 'Dalje, i to je to.')] }) })
         expect(bubbles().map((one) => one.dataset.seat)).toEqual(['bob'])
-        again.rerenderWith({ coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', LONG)] }) })
+        again.rerenderWith({ coach: lesson({ goal: GOAL, bubbles: [say('1', 'alice', MID)] }) })
         expect(bubbles().map((one) => one.dataset.seat)).toEqual(['alice'])
     }))
 })
@@ -1494,10 +1496,45 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
         return at === 'myBid' ? other.filter((one) => one.key === 'other.mus') : [...other, ...illegal]
     }
     /**
-     * Rows of text `chars` long after a `name` (inline, or none) in `w` px, as Chromium lays them out: footnote 5.34 px a
-     * character (the widest draft: 320.2 px for 60), caption 7.9 (12 px, uppercase, 0.04em), 6 px after an inline name.
+     * Chromium's widths, in px, of the lines and names these tests show, in system-ui with board.css's type (t-footnote
+     * 13 px, 0.005em; t-caption 12 px, 600, 0.04em, uppercase), as laid out on one row. Source: the re-review's
+     * scratchpad rereview10c/measure.mjs over its lines.json (rerun in task10c/fix2/widths.txt), and the same type over
+     * the other strings (task10c/fix2/widths-extra.txt). Measured, not modelled: a string missing here fails its test.
      */
-    const rows = (line: string, name: string | null, w: number) => Math.ceil(((name === null ? 0 : name.length * 7.9 + 6) + line.length * 5.34) / w)
+    const LINE_PX: Record<string, number> = {
+        "Može, ali imaš tri Herca, i Kralja i Babu.": 236.9, // hr other.mus
+        "Može, ali Ivo nosi štih. Daj mu 9, ne vrijedi ništa.": 291.7, // hr other.followSuit
+        "Može, ali Kralja i Babu čuvaj za belu.": 221.0, // hr other.mustTrump
+        "Može, ali 10 Tref je sad najjači Tref.": 213.0, // hr other.lead
+        "Može i Baba, ali sad baci Kralja i zovi belu.": 257.0, // hr other.bela
+        "Može, ali štih nosi Ana. Daj joj manje: Dečka.": 270.9, // hr other.followAfterCut
+        "E, ne može! Imaš Tref.": 134.2, // hr illegal.followSuit
+        "Nemaš Karo, moraš rezati Hercom.": 212.6, // hr illegal.mustTrump
+        "Ivo je otvorio Hercom, a ti imaš Herc.": 225.0, // hr illegal.bela
+        "Imaš Tref, iako sam ja rezala.": 175.2, // hr illegal.followAfterCut
+        "Otvorila sam adutom, a ti imaš Herc.": 221.5, // hr illegal.followTrump
+        "Imaš Pik, moraš na Pik.": 140.6, // hr illegal.followPik
+        "You can, but you've three Herc, Kralj and Baba too.": 310.9, // en other.mus
+        "Allowed, but Ivo takes it. Give him the 9, it's worth 0.": 320.2, // en other.followSuit
+        "Allowed, but keep Kralj and Baba for bela.": 254.4, // en other.mustTrump
+        "Allowed, but the 10 is the top Tref now.": 237.2, // en other.lead
+        "The Baba's fine too, but play the Kralj and call bela.": 313.4, // en other.bela
+        "Allowed, but Ana takes it. Give her less: the Decko.": 310.0, // en other.followAfterCut
+        "Nope! You have a Tref.": 137.1, // en illegal.followSuit
+        "No Karo, so you must trump with a Herc.": 247.2, // en illegal.mustTrump
+        "Ivo led Herc, and you have Herc.": 197.8, // en illegal.bela
+        "You have Tref, even though I trumped.": 231.9, // en illegal.followAfterCut
+        "I led trump, and you have a Herc.": 201.4, // en illegal.followTrump
+        "You have a Pik, so Pik it is.": 161.2, // en illegal.followPik
+        "Dalje.": 34.3,
+    }
+    const NAME_PX: Record<string, number> = { Mara: 38.0, Ivo: 22.6, Ana: 27.7, Stipe: 37.1, alice: 37.8, bob: 27.2, dave: 34.0, carol: 44.1, zed: 25.7 }
+    const measured = (table: Record<string, number>, text: string) => {
+        expect(table[text], `a measured width for "${text}"`).toBeDefined()
+        return table[text]
+    }
+    /** Rows of `line` after a `name` (inline, 6 px after it, or none) in `w` px, from Chromium's widths (LINE_PX, NAME_PX). */
+    const rows = (line: string, name: string | null, w: number) => Math.ceil(((name === null ? 0 : measured(NAME_PX, name) + 6) + measured(LINE_PX, line)) / w)
     /** A bubble away from its seat as the strip shows it (its form, tail and clamp), and whether its place holds it whole. */
     function whole(one: HTMLElement): { ok: boolean; why: string } {
         if (one.dataset.place === 'seat') return { ok: true, why: 'at its seat (no clamp)' }
@@ -1547,6 +1584,24 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
         }
         expect(cases).toBe(at === 'myBid' ? 2 : 24)
         expect(failed).toEqual([])
+    }))
+
+    // the re-review's 9 (fix round 1): cut in Chromium at ffe3c41, where the bar showed each whole in 2 rows
+    test.each([
+        ['667x323', { width: 667, height: 323 }, 2, hr, 'illegal', 'bela'], ['667x323', { width: 667, height: 323 }, 2, hr, 'illegal', 'followTrump'],
+        ['667x323', { width: 667, height: 323 }, 2, en, 'illegal', 'followAfterCut'], ['375x553', { width: 375, height: 553 }, 2, hr, 'illegal', 'bela'],
+        ['375x553', { width: 375, height: 553 }, 2, hr, 'illegal', 'followTrump'], ['375x553', { width: 375, height: 553 }, 2, en, 'illegal', 'followAfterCut'],
+        ['360x640', { width: 360, height: 640 }, 2, hr, 'illegal', 'followAfterCut'], ['430x739', { width: 430, height: 739 }, 3, hr, 'illegal', 'followAfterCut'],
+        ['812x375', LAND, 2, en, 'other', 'followSuit'],
+    ] as const)('I1 (fix round 2): at %s in play, the line Chromium lays out in two rows shows them both, by its measured width (%#)', (_, size, dpr, copy, kind, move) => atDpr(dpr, () => {
+        const line = copy.guide.say[kind][move]
+        const seat = speakerOf(move, kind === 'other' ? 'otherCard' : 'illegal')
+        renderBoard({ state: skola({ gameState: 'PLAYING', currentTrick: { leadPlayerId: 'ti', trump: 'HERC', plays: {} }, currentPlayerId: 'ti' }, true, HAND), me: 'ti', viewport: size,
+            coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: '1', seat, name: CAST_NAMES[seat], line }] }) })
+        const one = bubbleOf(seat)[0]
+        expect(one, 'shown').toBeDefined()
+        const { ok, why } = whole(one)
+        expect(ok, why).toBe(true)
     }))
 
     test.each([

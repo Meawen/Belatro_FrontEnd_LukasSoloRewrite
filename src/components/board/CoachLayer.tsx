@@ -32,10 +32,15 @@ const STRIP_GAP = 2;
  * sits a timer bar lower (bubbleSpot: 3 + 4).
  */
 const BUBBLE = { pad: 7, name: 16.2, line: 18.2, lineW: 330, sides: 16, tail: 4, timer: 7 };
-/** A footnote character as the line's model counts it: the widest draft's 330 px over its 60 characters. */
-const CHAR_W = BUBBLE.lineW / 60;
-/** A caption character as the model counts the name (12 px, uppercase, 0.04em: about 8), and the 6 px after it inline. */
-const NAME_W = 8.5;
+/**
+ * The line model's character widths away from a seat (heightOf; Task 10c fix round 2), so it never counts a real line
+ * narrower than Chromium lays it out: hand 1's 24 refusal lines and the cast's names measured in system-ui with
+ * board.css's type (the re-review's rereview10c/measure.mjs, rerun in task10c/fix2/widths.txt). A footnote character
+ * is at most 6.64 px (hr illegal.mustTrump: 212.6 px for 32; the old 5.5 underestimated every one of the 24), a
+ * caption character at most 9.5 (MARA: 38.0 px for 4); rounded up. After an inline name, 6 px (board.css).
+ */
+const CHAR_W = 6.7;
+const NAME_W = 9.5;
 const NAME_GAP = 6;
 /** What an upright strip keeps between the goal block over it and its bubbles (C1, R51). */
 const UNDER_GOAL = 8;
@@ -413,7 +418,7 @@ type Form = 'stacked' | 'compact';
 /**
  * A bubble with its tail in a room `w` wide (R51), as the model counts it: its line wrapped at the room's width less its
  * sides and a side tail, at CHAR_W a character (compact: after its name inline, NAME_W a character and 6 px), the name's
- * line over it (stacked), its padding, and a tail above or under it.
+ * line over it (stacked), its padding, and a tail above or under it. Never lower than Chromium lays out hand 1's lines.
  */
 function heightOf(bubble: CoachBubble, w: number, form: Form, tail: Tail): number {
     const text = bubble.line.length * CHAR_W + (form === 'compact' ? bubble.name.length * NAME_W + NAME_GAP : 0);
