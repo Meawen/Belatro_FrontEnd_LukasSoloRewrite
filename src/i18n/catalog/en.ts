@@ -1636,12 +1636,12 @@ export const en = {
     // make room. Shown in the site's banner and end sheet, never as an error; the buttons are guest.needsAccount.signUp
     // (auth.waitlist.title while signup is full), common.retry and common.back
     capacity: {
-        // a guest refused (GUESTS_PAUSED): the banner where a bot game starts (the landing's Bots door, a guest's Play
-        // again), with Sign up and Try again
+        // a guest refused (GUESTS_PAUSED): the banner where a bot game starts: the landing's Bots door, with Sign up and
+        // Try again; a guest's Play again, in the end sheet, with Sign up only
         guestsTitle: 'Lots of players right now',
         guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
-        // anyone refused (NEW_GAMES_PAUSED): the banner on Doma's Play now, a host's Start at a table and Play again,
-        // with Try again
+        // anyone refused (NEW_GAMES_PAUSED): the banner on Doma's Play now and a host's Start at a table, with Try again;
+        // on Play again, in the end sheet, with no button (Play again is the retry)
         pausedTitle: 'New games are paused for a moment',
         pausedBody: 'The server is busy. Games already running carry on. Try again in a few minutes.',
         // Ranked: the line under the queue status while matchmaking is paused (QueueStatusDTO.paused)
