@@ -1214,6 +1214,22 @@
     white-space: nowrap;
     vertical-align: bottom;
 }
+/* compact at its seat too (Task 10d fix round 1, I3: Stipe's handover where only its own line, name inline, fits over
+   my plate): the strip's compact flow */
+.board-lesson__spot[data-form="compact"] .board-lesson__body {
+    display: -webkit-box;
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-wrap: balance;
+}
+.board-lesson__spot[data-form="compact"] .board-lesson__name {
+    margin-right: 6px;
+}
+.board-lesson[data-scale="desktop"] .board-lesson__spot[data-form="compact"] .board-lesson__body {
+    font-size: 0.9375rem;
+    line-height: 1.45;
+}
 /* desktop (Task 10d, S1, R44, R49): a strip bubble 280 wide at most; compact, its flow in the line's callout type */
 .board-lesson[data-scale="desktop"] .board-lesson__strip .board-lesson__bubble {
     max-width: min(100%, 280px);

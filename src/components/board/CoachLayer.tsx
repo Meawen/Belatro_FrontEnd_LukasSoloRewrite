@@ -6,7 +6,7 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { BUBBLE, BUBBLE_TYPE, COUNTER_H, COUNTER_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, gridOf, lessonObstacles, lessonScale, type LessonAt } from './coachRooms';
+import { BUBBLE, BUBBLE_TYPE, COUNTER_H, COUNTER_W, LEAST_ROW, SUB_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, gridOf, lessonObstacles, lessonScale, type LessonAt } from './coachRooms';
 import { CLEAR, EDGE, largest, type CoachAt } from './coachSpot';
 import { bubbleSpot, seatSpot } from './seatSpot';
 import { trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
@@ -41,7 +41,7 @@ const NAME_GAP = 6;
  * The least a bubble takes away from its seat (R51): the compact form's one line, its tail at a side, 25.2 (the bar it
  * stands for took 20.2). The declaration moment's band needs as much.
  */
-const LEAST = BUBBLE.pad + BUBBLE_TYPE.phone.line;
+const LEAST = LEAST_ROW;
 /**
  * The narrowest a bubble at its seat may be (Task 10d, S3): where its widest doesn't fit beside its plate, it tries
  * narrower in 20-px steps down to this, its line on more rows.
@@ -50,6 +50,8 @@ const ANCHOR_MIN: Record<LessonScale, number> = { phone: 100, desktop: 160 };
 const ANCHOR_STEP = 20;
 /** The declaration moment's bubble (board.css `.board-moment__bubble`): 24 tall at its seat's bubble spot. */
 const MOMENT_H = 24;
+/** The goal's densities, least first. */
+const DENSITY_ORDER = ['tight', 'short', 'compact', 'roomy'] as const;
 /** Which seats keep their bubble at the seat when two would meet (R19): my partner first, then the opponents, me last. */
 const ANCHOR_ORDER: readonly SeatPosition[] = ['partner', 'left', 'right', 'me'];
 
@@ -122,23 +124,45 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // the goal line where its room has any (667×323's result has none), stepping aside for the declaration moment
     const goal = coach.goal != null && !moment && rooms.goal.w > 0;
     // R18: the goal's density by its room; it takes its density's height from the room's top where no strip is under it
-    const density = goalDensity(rooms.goal.h, scale);
-    const goalH = rooms.strip ? rooms.goal.h : Math.min(rooms.goal.h, goalHeights(scale)[density]);
+    const roomDensity = goalDensity(rooms.goal.h, scale);
+    const goalH = rooms.strip ? rooms.goal.h : Math.min(rooms.goal.h, goalHeights(scale)[roomDensity]);
+    const goalBox = boxOf({ ...rooms.goal, h: goalH });
+    // the goal room and, upright, the strip under it; what upright keeps between the goal block and the bubbles (C1)
+    const stack = rooms.strip ? rooms.strip.y + rooms.strip.h - rooms.goal.y : rooms.goal.h;
+    const gap = layout.kind === 'portrait' ? UNDER_GOAL : 0;
+    // the goal's density, ranked, once bubbles under it take `used` (R54: it gives up no more than they need)
+    const shownFor = (used: number) => Math.max(Math.min(goalH, goalHeights(scale).short), Math.min(goalH, stack - gap - used));
+    const rankAfter = (used: number) => DENSITY_ORDER.indexOf(goalDensity(shownFor(used), scale));
 
     // the seats whose bubble stays at the seat, and where by its plate (Task 10d, S3): off a phone, not a seat the lesson
     // takes, and off what the lesson leaves alone but its own seat, the goal room, the deck room and the seats before it in
     // ANCHOR_ORDER (R19, R33), from the layout and the moment alone
     const seatKey = model.seats.map((seat) => `${seat.id}:${seat.position}:${seat.isMe}`).join();
+    const bubbleBlocked = useMemo(() => bubbleObstacles(layout, at, sheet), [layout, at, sheet]);
     const anchors = useMemo(
-        () => anchorSeats(model, targets, layout, rooms, bubbleObstacles(layout, at, sheet)),
+        () => anchorSeats(model, targets, layout, rooms, bubbleBlocked),
         // the seats' places, not the model's every change
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [seatKey, layout, rooms, at, sheet],
+        [seatKey, layout, rooms, bubbleBlocked],
     );
     const seatOf = (bubble: CoachBubble) => model.seats.find((seat) => seat.id === bubble.seat);
-    const inStrip = (seat: SeatModel | undefined) => moment || !seat || !anchors.has(seat.position);
-    const atSeats = shown.filter((bubble) => !inStrip(seatOf(bubble)));
-    const stripped = shown.filter((bubble) => inStrip(seatOf(bubble))).reverse();
+    // Stipe's handover while someone else bids (I3, M4b): where no anchor holds my seat's bubble at its tallest, the first
+    // that its own line holds, stacked, else compact (the same R33 check)
+    const anchorOf = (bubble: CoachBubble): Anchor | undefined => {
+        const seat = seatOf(bubble);
+        if (!seat) return undefined;
+        const kept = anchors.get(seat.position);
+        if (kept || !seat.isMe || at !== 'bidding' || layout.kind === 'portrait' || seat.position === rooms.covers) return kept;
+        const taken = [boxOf(rooms.goal), boxOf(rooms.deck), ...[...anchors.values()].map((one) => one.box)];
+        for (const form of ['stacked', 'compact'] as const) {
+            const found = anchorsOf(seat, model, targets, layout, { text: bubble.line, name: bubble.name, form }).find((one) => fitsAt(one, seat.position, taken, bubbleBlocked, layout));
+            if (found) return { ...found, form };
+        }
+        return undefined;
+    };
+    const inStrip = (bubble: CoachBubble) => moment || !anchorOf(bubble);
+    const atSeats = shown.filter((bubble) => !inStrip(bubble));
+    const stripped = shown.filter((bubble) => inStrip(bubble)).reverse();
     // where the others show, newest on top (R48, R51). Off upright phones and the declaration moment, each first in a
     // free room by its speaker's plate (Task 10d, S3: the free room nearest the speaker before the goal room; the oldest
     // first, so a newer bubble never moves an older one), where one holds it whole. The rest: the first place below that
@@ -151,9 +175,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // last one shows it compact, its clamp the guard. Where the goal room is empty, none shows but at its seat or by its
     // speaker. While the declaration moment is up the goal steps aside: its bubbles take the goal's place too, clear of the
     // moment's (no growing there: the moment's bubbles aren't in `blocked`)
-    const goalBox = boxOf({ ...rooms.goal, h: goalH });
-    const atSeatBoxes = atSeats.map((bubble) => anchors.get(seatOf(bubble)!.position)!.box);
-    const pieces = (replaces: boolean, more: Box[] = []) => [...blocked, boxOf(rooms.deck), ...(goal && !replaces ? [goalBox] : []), ...atSeatBoxes, ...more];
+    const atSeatBoxes = atSeats.map((bubble) => anchorOf(bubble)!.box);
     const isFree = (box: Box, others: Box[]) => box.y1 <= layout.board.h - EDGE && !others.some((one) => meets(box, { x0: one.x0 - CLEAR, x1: one.x1 + CLEAR, y0: one.y0 - CLEAR, y1: one.y1 + CLEAR }));
     const tailOf = (bubble: CoachBubble, room: Rect, form: Form) => {
         const seat = seatOf(bubble);
@@ -165,35 +187,51 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
         const left: CoachBubble[] = [];
         for (const bubble of [...stripped].reverse()) {
             const seat = seatOf(bubble);
-            const taken = near.map((one) => boxOf(one.room));
-            const room = seat ? nearRoom(seat, targets, layout, pieces(false, taken)) : null;
+            // off every lesson box placed so far, in one pass (I2): the whole goal room (where the other bubbles go), the
+            // deck room, the bubbles at their seats and the rooms by the speakers before it
+            const taken = [boxOf(rooms.goal), ...(rooms.strip ? [boxOf(rooms.strip)] : []), ...atSeatBoxes, ...near.map((one) => boxOf(one.room))];
+            const room = seat ? nearRoom(seat, targets, layout, [...blocked, boxOf(rooms.deck), ...taken]) : null;
             const one = room && placeAway([bubble], [{ room, replaces: false, grows: false }], { scale, tailOf, free: () => false }, false);
             if (one) near.push(one);
             else left.unshift(bubble);
         }
-        rest = left.reverse();
+        // newest first, as `stripped`
+        rest = left;
     }
     const places: Place[] = [];
     if (moment) {
         const band = clearOfMoment(rooms.strip ? { ...rooms.goal, h: rooms.strip.y + rooms.strip.h - rooms.goal.y } : rooms.goal, model, targets, layout);
         if (band) places.push({ room: band, replaces: false, grows: false });
     } else if (rooms.strip) {
-        places.push({ room: { ...rooms.strip, y: rooms.strip.y + UNDER_GOAL, h: rooms.strip.h - UNDER_GOAL }, replaces: false, grows: true });
-        places.push({ room: { ...rooms.goal, h: rooms.strip.y + rooms.strip.h - rooms.goal.y }, replaces: goal, grows: true });
+        // under the goal, 8 px down (C1): as much of the goal room and the strip as the goal at its least leaves (R54), the
+        // goal giving up only what the bubbles shown need (rest: the strip's own, without that)
+        const least = goalHeights(scale).short;
+        places.push({ room: { ...rooms.strip, y: rooms.goal.y + least + gap, h: stack - least - gap }, replaces: false, grows: true, rest: rooms.strip.h - gap, rankAfter });
+        places.push({ room: { ...rooms.goal, h: stack }, replaces: goal, grows: true });
     } else if (goal) {
-        const gap = layout.kind === 'portrait' ? UNDER_GOAL : 0;
-        const under = rooms.goal.h - goalH - gap;
-        if (under > 0) places.push({ room: { ...rooms.goal, y: rooms.goal.y + goalH + gap, h: under }, replaces: false, grows: true });
+        // under the goal line (upright 8 px down, C1), the goal giving up room down to its least as the bubbles need (R54,
+        // R55: a goal that shrinks beats one that steps aside). Upright, and on desktop where its room is wide enough for
+        // its sub-line on one row (SUB_W); sideways it keeps its own (R56: whole wherever it was)
+        const yields = layout.kind === 'portrait' || (scale === 'desktop' && rooms.goal.w >= SUB_W);
+        const least = yields ? Math.min(goalH, goalHeights(scale).short) : goalH;
+        const under = rooms.goal.h - least - gap;
+        if (under > 0) places.push({ room: { ...rooms.goal, y: rooms.goal.y + least + gap, h: under }, replaces: false, grows: true, rest: rooms.goal.h - goalH - gap, rankAfter });
         places.push({ room: rooms.goal, replaces: true, grows: true });
     } else {
         places.push({ room: rooms.goal, replaces: false, grows: true });
     }
     const nearBoxes = near.map((one) => boxOf(one.room));
-    const away = placeAway(rest, places.filter((place) => place.room.w > 0 && place.room.h > 0), {
+    const placedAway = placeAway(rest, places.filter((place) => place.room.w > 0 && place.room.h > 0), {
         scale,
         tailOf,
-        free: (box, replaces) => isFree(box, pieces(replaces, nearBoxes)),
+        free: (box, replaces) => isFree(box, [...blocked, boxOf(rooms.deck), ...(goal && !replaces ? [goalBox] : []), ...atSeatBoxes, ...nearBoxes]),
     });
+    // the goal gives up only what the bubbles under it need, never below its least (R54); its density follows
+    const goalShown = placedAway?.rest !== undefined ? shownFor(placedAway.used) : goalH;
+    const shrunk = goalShown < goalH;
+    const away = placedAway && placedAway.rest !== undefined
+        ? { ...placedAway, room: { ...placedAway.room, y: rooms.goal.y + goalShown + gap, h: stack - goalShown - gap } }
+        : placedAway;
     const awayBubbles = away?.bubbles ?? [];
     const replaced = goal && away !== null && away.replaces;
 
@@ -208,7 +246,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const speaking = [...new Set([...near.flatMap((one) => one.bubbles), ...awayBubbles.slice(0, n)].map((bubble) => bubble.seat))];
     const hushed = atSeats.filter((bubble) => {
         const seat = seatOf(bubble)!;
-        return seat.bid !== null && meets(anchors.get(seat.position)!.box, bidChipBox(seat, model, targets, layout));
+        return seat.bid !== null && meets(anchorOf(bubble)!.box, bidChipBox(seat, model, targets, layout));
     }).map((bubble) => bubble.seat);
     const voices = `${speaking.join()}|${hushed.join()}`;
     useLayoutEffect(() => {
@@ -223,7 +261,9 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
         <div ref={root} className="board-region board-coach board-lesson" data-scale={scale}>
             <AnimatePresence>
                 {goal && (
-                    <Goal key="goal" room={{ ...rooms.goal, h: goalH }} density={density} onStrip={rooms.strip !== null} replaced={replaced} reduced={reduced}>
+                    // a goal that gives way to a bubble under it cross-fades into its smaller self and back (R55)
+                    <Goal key={shrunk ? 'goal:shrunk' : 'goal'} room={{ ...rooms.goal, h: goalShown }} density={shrunk ? goalDensity(goalShown, scale) : roomDensity}
+                        onStrip={rooms.strip !== null} replaced={replaced} reduced={reduced}>
                         {coach.goal}
                     </Goal>
                 )}
@@ -232,7 +272,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                 <AnimatePresence>
                     {atSeats.map((bubble) => {
                         const seat = seatOf(bubble)!;
-                        return <SeatBubble key={bubble.key} bubble={bubble} seat={seat} anchor={anchors.get(seat.position)!} scale={scale} reduced={reduced} />;
+                        return <SeatBubble key={bubble.key} bubble={bubble} seat={seat} anchor={anchorOf(bubble)!} scale={scale} reduced={reduced} />;
                     })}
                 </AnimatePresence>
                 <AnimatePresence>
@@ -343,6 +383,8 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
             className="board-lesson__goal"
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             {...appear(reduced)}
+            // upright, where it gives way to a bubble under it and back, a cross-fade of spring.ui (R55; reduced, the fade)
+            transition={reduced ? fade : onStrip ? spring.ui : spring.quick}
             animate={{ opacity: replaced ? 0 : 1 }}
         >
             {children}
@@ -379,6 +421,8 @@ interface Anchor {
     spot: { left: number; top: number; transform?: string; maxWidth: number };
     side: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'left' | 'right';
     box: Box;
+    /** Set where the box is its own line's (I3): stacked, or compact (the name inline before the line). */
+    form?: Form;
 }
 
 /**
@@ -393,18 +437,22 @@ function anchorSeats(model: BoardModel, targets: Targets, layout: Layout, rooms:
     const kept = new Map<SeatPosition, Anchor>();
     if (layout.kind === 'portrait') return kept;
     const taken = [boxOf(rooms.goal), boxOf(rooms.deck)];
-    const { w: W, h: H } = layout.board;
     for (const position of ANCHOR_ORDER) {
         const seat = model.seats.find((one) => one.position === position);
         if (!seat || position === rooms.covers) continue;
-        const fits = ({ box }: Anchor) => box.x0 >= 0 && box.x1 <= W && box.y0 >= 0 && box.y1 <= H
-            && !taken.some((one) => meets(box, one)) && !blocked.some((one) => one.of !== position && meets(box, one));
-        const anchor = anchorsOf(seat, model, targets, layout).find(fits);
+        const anchor = anchorsOf(seat, model, targets, layout).find((one) => fitsAt(one, position, taken, blocked, layout));
         if (!anchor) continue;
         kept.set(position, anchor);
         taken.push(anchor.box);
     }
     return kept;
+}
+
+/** R33 for an anchor of `position`'s bubble: inside the board, off `taken` and off `blocked` but its own seat's column. */
+function fitsAt({ box }: Anchor, position: SeatPosition, taken: Box[], blocked: (Box & { of?: SeatPosition })[], layout: Layout): boolean {
+    const { w: W, h: H } = layout.board;
+    return box.x0 >= 0 && box.x1 <= W && box.y0 >= 0 && box.y1 <= H
+        && !taken.some((one) => meets(box, one)) && !blocked.some((one) => one.of !== position && meets(box, one));
 }
 
 /**
@@ -416,9 +464,12 @@ function anchorSeats(model: BoardModel, targets: Targets, layout: Layout, rooms:
  * width less its sides (and its tail, beside the plate), the name's line, its padding and its tail. The plate is a cast
  * name's (PLATE, as tailToward's); its tail faces it from the side chosen.
  */
-function anchorsOf(seat: SeatModel, model: BoardModel, targets: Targets, layout: Layout): Anchor[] {
+function anchorsOf(seat: SeatModel, model: BoardModel, targets: Targets, layout: Layout, said?: { text: string; name: string; form: Form }): Anchor[] {
     const scale = lessonScale(layout);
-    const { line, w: widest, lineW } = BUBBLE_TYPE[scale];
+    const { line, w: widest, lineW: tallestW } = BUBBLE_TYPE[scale];
+    // its own line (I3): its text by the line model, the name inline when compact; else the widest 60 characters
+    const lineW = said ? said.text.length * CHAR_W[scale] + (said.form === 'compact' ? said.name.length * NAME_W + NAME_GAP : 0) : tallestW;
+    const nameRow = said?.form === 'compact' ? 0 : BUBBLE.name;
     const W = layout.board.w;
     const plate = seatSpot(seat, targets, layout);
     const rightward = !(plate.transform?.includes('translateX(-100%)') ?? false);
@@ -426,7 +477,7 @@ function anchorsOf(seat: SeatModel, model: BoardModel, targets: Targets, layout:
     const px1 = px0 + PLATE.w;
     const py0 = plate.top;
     const py1 = plate.top + PLATE.h;
-    const body = (w: number, beside = false) => BUBBLE.pad + BUBBLE.name + line * Math.ceil(lineW / Math.max(1, w - BUBBLE.sides - (beside ? BUBBLE.tail : 0)));
+    const body = (w: number, beside = false) => BUBBLE.pad + nameRow + line * Math.ceil(lineW / Math.max(1, w - BUBBLE.sides - (beside ? BUBBLE.tail : 0)));
     const widths = (most: number) => {
         const out = [most];
         for (let w = most - ANCHOR_STEP; w >= ANCHOR_MIN[scale]; w -= ANCHOR_STEP) out.push(w);
@@ -544,11 +595,17 @@ function linesIn(h: number, form: Form, tail: Tail, scale: LessonScale): number 
     return Math.max(1, Math.floor((h - around) / BUBBLE_TYPE[scale].line + 1e-6));
 }
 
-/** A place for the bubbles away from their seats (R48): its room, whether it is the goal's (R19), whether it may grow. */
+/**
+ * A place for the bubbles away from their seats (R48): its room, whether it is the goal's (R19), whether it may grow, and
+ * upright (R54) how much of it is the strip's own (`rest`): the rest is the goal's, given up only as the bubbles need.
+ */
 interface Place {
     room: Rect;
     replaces: boolean;
     grows: boolean;
+    rest?: number;
+    /** With `rest`: the goal's density, ranked, once the bubbles take `used` of the place. */
+    rankAfter?: (used: number) => number;
 }
 
 /** Where the bubbles away from their seats show: the place's room (as grown), its form, the bubbles it holds and their tails. */
@@ -558,6 +615,10 @@ interface Away {
     form: Form;
     bubbles: CoachBubble[];
     tails: Map<string, Tail>;
+    /** How tall the bubbles it holds are, with their gaps. */
+    used: number;
+    /** Its place's `rest` (R54). */
+    rest?: number;
 }
 
 /**
@@ -589,17 +650,25 @@ function placeAway(bubbles: CoachBubble[], places: Place[], { scale, tailOf, fre
             used += BUBBLE.gap + height(bubble);
             held.push(bubble);
         }
-        return { room: { ...room, h }, replaces, form, bubbles: held, tails };
+        return { room: { ...room, h }, replaces, form, bubbles: held, tails, used, rest: place.rest };
+    };
+    // the stacked form where it holds as many as the compact one; where the place's goal gives up room (R54), of the forms
+    // that hold the most bubbles, first one that needs none of it (stacked first), else the one that needs the least
+    const pick = (place: Place, stacked: Away | null, compact: Away | null): Away | null => {
+        const usual = stacked && (!compact || stacked.bubbles.length >= compact.bubbles.length) ? stacked : compact;
+        if (place.rest === undefined || !stacked || !compact) return usual;
+        const most = [stacked, compact].filter((one) => one.bubbles.length === Math.max(stacked.bubbles.length, compact.bubbles.length));
+        const fits = most.filter((one) => one.used <= place.rest! + 0.5);
+        const after = (one: Away) => place.rankAfter?.(one.used) ?? -one.used;
+        return fits[0] ?? most.reduce((best, one) => (after(one) > after(best) ? one : best));
     };
     for (const place of places) {
-        const stacked = tryForm(place, 'stacked');
-        const compact = tryForm(place, 'compact');
-        const best = stacked && (!compact || stacked.bubbles.length >= compact.bubbles.length) ? stacked : compact;
+        const best = pick(place, tryForm(place, 'stacked'), tryForm(place, 'compact'));
         if (best) return best;
     }
     if (!lastResort) return null;
     const last = places[places.length - 1];
-    return { room: last.room, replaces: last.replaces, form: 'compact', bubbles: [bubbles[0]], tails: tailsIn(last.room, 'compact') };
+    return { room: last.room, replaces: last.replaces, form: 'compact', bubbles: [bubbles[0]], tails: tailsIn(last.room, 'compact'), used: heightOf(bubbles[0], last.room.w, 'compact', 'left', scale), rest: last.rest };
 }
 
 /**
@@ -734,12 +803,16 @@ function sideOf(seat: SeatModel): 'top-left' | 'top-right' | 'bottom-left' {
     return seat.position === 'right' ? 'top-right' : 'top-left';
 }
 
-/** A bubble at its seat, at its anchor (Task 10d, S3): `data-anchor` says which way by its plate it sits. */
+/**
+ * A bubble at its seat, at its anchor (Task 10d, S3): `data-anchor` says which way by its plate it sits; `data-sized`
+ * that its own line, not the tallest, decided it (I3), and `data-form` its compact form there.
+ */
 function SeatBubble({ bubble, seat, anchor, scale, reduced }: { bubble: CoachBubble; seat: SeatModel; anchor: Anchor; scale: LessonScale; reduced: boolean }) {
     const { side } = anchor;
     const beside = side === 'left' || side === 'right' ? side : undefined;
     return (
-        <span className="board-lesson__spot" data-anchor={anchor.at} style={anchor.spot}>
+        <span className="board-lesson__spot" data-anchor={anchor.at} data-form={anchor.form === 'compact' ? 'compact' : undefined} data-sized={anchor.form ? 'line' : undefined}
+            style={anchor.spot}>
             <Bubble bubble={bubble} team={seat.team} place="seat" side={beside ? undefined : side} tail={beside} scale={scale} reduced={reduced} />
         </span>
     );

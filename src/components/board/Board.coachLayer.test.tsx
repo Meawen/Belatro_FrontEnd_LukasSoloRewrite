@@ -23,6 +23,7 @@ import { speakerOf, type MoveLesson } from '../../guide/script'
 
 // board.css as written (Vitest doesn't load CSS); not new URL(…, import.meta.url), which Vite turns into an import
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'board.css'), 'utf8')
+const CoachLayerSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'CoachLayer.tsx'), 'utf8')
 /** board.css's declarations for `selector`, exactly as written. */
 const rule = (selector: string) => {
     const at = css.indexOf(`${selector} {`)
@@ -118,10 +119,13 @@ const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.
  * wrapped at its width less its 16-px sides (and its 4-px tail beside its plate, Task 10d), the name's caption line
  * (16.2), its padding (7), the 4-px tail, and under the others' plates a timer bar (7).
  */
-function tallest(spot: { left: number; top: number; maxWidth: number; transform?: string }, desktop = false, beside = false): Box {
+function tallest(spot: { left: number; top: number; maxWidth: number; transform?: string }, desktop = false, beside = false, said?: { text: string; name: string; compact: boolean }): Box {
     const w = spot.maxWidth
-    const { line, lineW } = BUBBLE_TYPE[desktop ? 'desktop' : 'phone']
-    const body = 7 + 16.2 + line * Math.ceil(lineW / (w - 16 - (beside ? 4 : 0)))
+    const { line, lineW: widest } = BUBBLE_TYPE[desktop ? 'desktop' : 'phone']
+    // a bubble its own line placed (Task 10d fix round 1, I3): that line by the line model (6.7 a footnote character, 7.5
+    // callout; a caption one 9.5 and 6 px after an inline name)
+    const lineW = said ? said.text.length * (desktop ? 7.5 : 6.7) + (said.compact ? said.name.length * 9.5 + 6 : 0) : widest
+    const body = 7 + (said?.compact ? 0 : 16.2) + line * Math.ceil(lineW / (w - 16 - (beside ? 4 : 0)))
     const x0 = spot.transform?.includes('translateX(-100%)') ? spot.left - w : spot.left
     if (spot.transform?.includes('translateY(-100%)')) return { x0, x1: x0 + w, y0: spot.top - body, y1: spot.top + 4 }
     return { x0, x1: x0 + w, y0: spot.top - 4, y1: spot.top + body + 7 }
@@ -130,7 +134,9 @@ const rendered = (one: HTMLElement) => {
     const spot = one.parentElement!.style
     const desktop = one.querySelector('.board-lesson__line')!.classList.contains('t-callout')
     const beside = one.dataset.tail === 'left' || one.dataset.tail === 'right'
-    return tallest({ left: Number.parseFloat(spot.left), top: Number.parseFloat(spot.top), maxWidth: Number.parseFloat(spot.maxWidth), transform: spot.transform }, desktop, beside)
+    const sized = one.parentElement!.dataset.sized === 'line'
+    const said = sized ? { text: one.querySelector('.board-lesson__line')!.textContent!, name: one.querySelector('.board-lesson__name')!.textContent!, compact: one.parentElement!.dataset.form === 'compact' } : undefined
+    return tallest({ left: Number.parseFloat(spot.left), top: Number.parseFloat(spot.top), maxWidth: Number.parseFloat(spot.maxWidth), transform: spot.transform }, desktop, beside, said)
 }
 
 /** Where bubbleSpot puts `seat`'s bubble at this size in this state (the declaration moment's own spot). */
@@ -685,11 +691,11 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
     test.each([
         ['spring.quick', undefined],
         ['reduced motion: a 75-ms fade', 'always'],
-    ] as const)('R19: where the goal room has no row left under the goal (812x375 in play, the right seat taken), a bubble replaces the goal while it shows (%s)', (_, reducedMotion) => atDpr(3, async () => {
+    ] as const)('R19: where the goal room has no row left under the goal even at its least (667x323 in play, the right seat taken: 44 tall; fix round 1, R55: a taller goal gives up room first), a bubble replaces the goal while it shows (%s)', (_, reducedMotion) => atDpr(2, async () => {
         vi.useFakeTimers()
-        const size = { width: 812, height: 375 }
-        const rooms = roomsOf(size, 3, 'play')
-        expect([rooms.covers, rooms.strip, goalDensity(rooms.goal.h)]).toEqual(['right', null, 'roomy'])
+        const size = { width: 667, height: 323 }
+        const rooms = roomsOf(size, 2, 'play')
+        expect([rooms.covers, rooms.strip, goalDensity(rooms.goal.h)]).toEqual(['right', null, 'short'])
         const { rerenderWith } = renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL }) }, { reducedMotion })
         await advance(500)
         const opacity = () => Number(goal().style.opacity === '' ? 1 : goal().style.opacity)
@@ -797,10 +803,11 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(anchors()).toEqual({ alice: 'away', bob: 'below', dave: 'below' })
         unmount()
         // 1366x641 in play: mine over my plate would meet the left seat's column and fan, beside it toward the felt it stays;
-        // the left seat's would meet my declared cards wherever it anchors (R33, Task 4c: never another seat), so it speaks
-        // in a free room by its plate, not in the goal room; my partner's and the right seat's stay where they were
+        // the left seat's would meet my declared cards wherever it anchors (R33, Task 4c: never another seat), and no free
+        // room by its plate keeps off the goal room (fix round 1, I2), so it speaks under the goal line; my partner's and the
+        // right seat's stay where they were
         renderBoard({ state: playing(), viewport: { width: 1366, height: 641 }, coach: lesson({ bubbles: [say('1', 'carol'), say('2', 'bob'), say('3', 'alice'), say('4', 'dave')] }) })
-        expect(anchors()).toEqual({ carol: 'toward', bob: 'near', alice: 'below', dave: 'below' })
+        expect(anchors()).toEqual({ carol: 'toward', bob: 'strip', alice: 'below', dave: 'below' })
     })
 
     test.each([
@@ -1422,8 +1429,9 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
             expect(plate(id), id).not.toHaveAttribute('data-speaking')
             expect(ring(id), id).toBeNull()
         }
-        rerenderWith({ coach: lesson({ bubbles: [say('bid:0', 'ivo', 'Dalje.'), say('beat:0', 'ti', 'Idem po kavu. Igraj ti.')] }) })
+        rerenderWith({ coach: lesson({ bubbles: [say('bid:0', 'ivo', 'Dalje.'), say('beat:0', 'ti', 'Idem po kavu. Igraj ti., i još malo da ne stane')] }) })
         expect(bubbleOf('ivo')[0]).toHaveAttribute('data-place', 'seat')
+        // a line too long for my seat's room over my plate (Task 10d fix round 1: Stipe's own line anchors there, I3)
         expect(bubbleOf('ti')[0]).toHaveAttribute('data-place', 'strip')
         expect(plate('ti')).toHaveAttribute('data-speaking', 'true')
         expect(ring('ti')).toHaveAttribute('data-team', 'A')
@@ -1685,7 +1693,8 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
                     const place = { x0: x, x1: x + w, y0: y, y1: y + h }
                     expect(place.x0 >= 0 && place.x1 <= layout.board.w && place.y0 >= 0 && place.y1 <= layout.board.h, `${where}: inside the board`).toBe(true)
                     const others: Box[] = [...lessonObstacles(layout, at).filter((b) => b.of === undefined || b.of !== rooms.covers), boxOf(rooms.deck)]
-                    if (!goal().hasAttribute('data-replaced')) others.push(boxOf({ ...rooms.goal }))
+                    // the goal as it shows (upright it gives up room to a bubble under it, R54)
+                    if (!goal().hasAttribute('data-replaced')) others.push(boxOf(Object.fromEntries((['x', 'y', 'w', 'h'] as const).map((k, i) => [k, Number.parseFloat(rect(goal())[i])])) as Rect))
                     const near = others.filter((b) => meets(place, { x0: b.x0 - 6 + 0.01, x1: b.x1 + 6 - 0.01, y0: b.y0 - 6 + 0.01, y1: b.y1 + 6 - 0.01 })).map(show)
                     expect(near, `${where} in ${show(place)}`).toEqual([])
                 }
@@ -1697,7 +1706,8 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
 
     test.each([
         ['1440x900 in play (the goal\'s place, 120 tall)', DESK, 1, playing, 'zed', 'stacked'],
-        ['1280x720 while someone else bids (the goal\'s place, 93 tall)', { width: 1280, height: 720 }, 1, othersBid, 'zed', 'stacked'],
+        // (fix round 1, R54/R55: under the goal, which gives up what the bubble needs; the compact form needs the least there)
+        ['1280x720 while someone else bids (under the goal, 93 tall in all)', { width: 1280, height: 720 }, 1, othersBid, 'zed', 'compact'],
         ['667x323 in play (the goal\'s place, 44 tall)', { width: 667, height: 323 }, 2, playing, 'alice', 'compact'],
     ] as const)('R51: the stacked form where the room holds it, the compact one where it doesn\'t (%s)', (_, size, dpr, state, seat, form) => atDpr(dpr, () => {
         // 'zed' sits at no seat: its bubble always shows away from one
@@ -1838,10 +1848,10 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
         ['1366x500', { width: 1366, height: 500 }, 1.75, 'above'],
         // over my plate it would meet the left seat's column; beside my plate, toward the felt, it stays (S3)
         ['1280x720', { width: 1280, height: 720 }, 1, 'toward'],
-        // the sideways phones: over my plate, the left seat's chip row and my hand leave no room for it (R33), so it speaks
-        // away from my seat, in the goal room (no free room by my plate holds it whole there)
-        ['667x323', { width: 667, height: 323 }, 2, 'strip'], ['844x340', { width: 844, height: 340 }, 3, 'strip'], ['812x375@2', { width: 812, height: 375 }, 2, 'strip'],
-        ['812x375@3', { width: 812, height: 375 }, 3, 'strip'], ['915x332', { width: 915, height: 332 }, 2.625, 'strip'], ['851x329', { width: 851, height: 329 }, 2.75, 'strip'],
+        // the sideways phones (fix round 1, I3): over my plate the tallest bubble meets the left seat's chip row or my hand,
+        // its own line doesn't (R33, the same check), so it anchors there; at 667x323 not even its own line fits
+        ['667x323', { width: 667, height: 323 }, 2, 'strip'], ['844x340', { width: 844, height: 340 }, 3, 'above'], ['812x375@2', { width: 812, height: 375 }, 2, 'above'],
+        ['812x375@3', { width: 812, height: 375 }, 3, 'above'], ['915x332', { width: 915, height: 332 }, 2.625, 'above'], ['851x329', { width: 851, height: 329 }, 2.75, 'above'],
     ] as const)('M4b: while Mara bids, Stipe\'s handover anchors over my plate where R33 allows, else where it may (%s: %s)', (_, size, dpr, where) => atDpr(dpr, () => {
         renderBoard({ state: ivoPassed(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: 'beat', seat: 'ti', name: 'Stipe', line: hr.guide.beat.dalje[0] }] }) })
         const [one] = bubbleOf('ti')
@@ -1923,7 +1933,7 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
 
     test.each([
         ['360x640', { width: 360, height: 640 }, 2], ['430x739', { width: 430, height: 739 }, 3],
-    ] as const)('item 10: at %s in play 22 of the 24 refusal lines show in the strip with the goal visible (9844cfa\'s bar kept it; 7236a70 replaced it for 21), en illegal.followPik among them', (_, size, dpr) => atDpr(dpr, () => {
+    ] as const)('item 10: at %s in play 22 (360x640) or all 24 (430x739) refusal lines show in the strip with the goal visible (9844cfa\'s bar kept it; 7236a70 replaced it for 21), en illegal.followPik among them', (_, size, dpr) => atDpr(dpr, () => {
         const replaced: string[] = []
         for (const [lang, copy] of [['hr', hr], ['en', en]] as const) {
             for (const { key, seat, line } of refusals(copy)) {
@@ -1934,10 +1944,15 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
             }
         }
         // the two longest en lines (56 and 54 characters: three compact rows) still take the goal's place (R19)
-        expect(replaced).toEqual(['en other.followSuit', 'en other.bela'])
-    }))
+        // the two longest en lines (56 and 54 characters: three compact rows) still take the goal's place at 360x640 (R19);
+        // at 430x739 the goal gives up the room they need (R54) and none does
+        expect(replaced).toEqual(size.width === 360 ? ['en other.followSuit', 'en other.bela'] : [])
+    }), 60_000)
 
-    test('item 10, parked: at 375x812 on my mus both mus refusals take the goal\'s place (the goal\'s 44 and C1\'s 8 leave 41.5 px of the 93.5 under my bid panel, 1.9 short of a two-row line)', () => atDpr(3, () => {
+    test('item 10, parked (corrected, fix round 1): at 375x812 on my mus the goal sits under my bid panel, compact over a 33.5-px strip (R54); the two-row mus refusals (43.4 compact) need more than the 41.5 px the goal at its least (44) and C1\'s 8 leave of the 93.5, so they take the goal\'s place (R19), as at 7236a70', () => atDpr(3, () => {
+        const rooms = roomsOf(UPRIGHT, 3, 'myBid')
+        expect([+rooms.goal.y.toFixed(1), rooms.goal.h, +rooms.strip!.h.toFixed(1)]).toEqual([374.3, 60, 33.5])
+        expect(rooms.goal.h + rooms.strip!.h - 44 - 8).toBeLessThan(7 + 2 * 18.2)
         for (const copy of [hr, en]) {
             const line = copy.guide.say.other.mus!
             const { unmount } = renderBoard({ state: myMus(), me: 'ti', viewport: UPRIGHT, coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: '1', seat: 'mara', name: 'Mara', line }] }) })
@@ -1945,6 +1960,108 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
             expect(goal()).toHaveAttribute('data-replaced')
             unmount()
         }
+    }))
+
+    test.each([
+        ['375x812', UPRIGHT, 3], ['430x739', { width: 430, height: 739 }, 3],
+    ] as const)('I1, R54: at %s on my mus Ana\'s "Dalje." shows under the goal, the goal visible (7236a70\'s 32-px strip showed it; a5095a6 replaced the goal)', (_, size, dpr) => atDpr(dpr, () => {
+        renderBoard({ state: myMus(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: '1', seat: 'ana', name: 'Ana', line: hr.guide.bid.pass }] }) })
+        expect(bubbleOf('ana')[0]).toHaveAttribute('data-place', 'strip')
+        expect(goal()).not.toHaveAttribute('data-replaced')
+        const [, goalTop, , goalH] = rect(goal()).map(Number.parseFloat)
+        expect(Number.parseFloat(rect(strip()!)[1]) - (goalTop + goalH)).toBeGreaterThanOrEqual(8)
+    }))
+
+    /**
+     * 7236a70's upright cases (rereview10c/placements-7236a70.json): the refusal lines it showed with the goal visible, and
+     * the goal's density there at each size and moment. R54: no case may be worse, the goal neither hidden where it showed
+     * nor less dense.
+     */
+    const BASE_SHOWN: Record<string, { density: string; shown: string[] }> = {
+        '375x812 myBid': { density: 'short', shown: [] },
+        '375x553 play': { density: 'short', shown: [] },
+        '360x640 play': { density: 'short', shown: ['hr illegal.followSuit', 'hr illegal.followPik', 'en illegal.followSuit'] },
+        '430x739 play': { density: 'short', shown: ['hr illegal.followSuit', 'hr illegal.followPik', 'en illegal.followSuit'] },
+        '375x812 play': { density: 'compact', shown: refusals(hr).map(({ key }) => `hr ${key}`).concat(refusals(en).map(({ key }) => `en ${key}`)) },
+    }
+    const DENSITY_RANK = ['tight', 'short', 'compact', 'roomy']
+
+    test.each([
+        ['375x812', UPRIGHT, 3, 'myBid'], ['375x553', { width: 375, height: 553 }, 2, 'play'], ['360x640', { width: 360, height: 640 }, 2, 'play'],
+        ['430x739', { width: 430, height: 739 }, 3, 'play'], ['375x812', UPRIGHT, 3, 'play'],
+    ] as const)('R54: at %s (%o @%d, %s) no refusal line, hr or en, shows the goal worse than 7236a70 did: hidden where it showed, or less dense', (label, size, dpr, at) => atDpr(dpr, () => {
+        const base = BASE_SHOWN[`${label} ${at}`]
+        const worse: string[] = []
+        for (const [lang, copy] of [['hr', hr], ['en', en]] as const) {
+            for (const { key, seat, line } of refusals(copy).filter((one) => at === 'play' || one.key === 'other.mus')) {
+                const { unmount } = renderBoard({ state: at === 'myBid' ? myMus() : inPlay(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: '1', seat, name: NAMES[seat], line }] }) })
+                const hidden = goal().hasAttribute('data-replaced')
+                const density = goal().dataset.density!
+                if (base.shown.includes(`${lang} ${key}`) && (hidden || DENSITY_RANK.indexOf(density) < DENSITY_RANK.indexOf(base.density))) worse.push(`${lang} ${key}: ${hidden ? 'hidden' : density}`)
+                unmount()
+            }
+        }
+        expect(worse).toEqual([])
+        // and with no bubble the goal is as dense as at 7236a70, or more
+        renderBoard({ state: at === 'myBid' ? myMus() : inPlay(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p> }) })
+        expect(DENSITY_RANK.indexOf(goal().dataset.density!)).toBeGreaterThanOrEqual(DENSITY_RANK.indexOf(base.density))
+    }), 60_000)
+
+    test('R54, R55: upright the goal gives up room to a two-row line under it while it shows, never below its least (44), and takes it back when it goes (360x640 in play)', () => atDpr(2, async () => {
+        vi.useFakeTimers()
+        const size = { width: 360, height: 640 }
+        const line = hr.guide.say.illegal.followAfterCut!
+        const { rerenderWith } = renderBoard({ state: inPlay(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [] }) })
+        await advance(500)
+        const [, , , restH] = rect(goal()).map(Number.parseFloat)
+        const restDensity = goal().dataset.density
+        rerenderWith({ coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: '1', seat: 'ana', name: 'Ana', line }] }) })
+        await advance(500)
+        expect(goal()).not.toHaveAttribute('data-replaced')
+        const [, , , shrunkH] = rect(goal()).map(Number.parseFloat)
+        expect(shrunkH).toBeLessThanOrEqual(restH)
+        expect(shrunkH).toBeGreaterThanOrEqual(44)
+        rerenderWith({ coach: lesson({ goal: <p>Goal</p>, bubbles: [] }) })
+        await advance(500)
+        expect([Number.parseFloat(rect(goal())[3]), goal().dataset.density]).toEqual([restH, restDensity])
+        // the cross-fade is spring.ui upright (R55), the goal's opacity alone
+        expect(CoachLayerSource).toMatch(/transition=\{reduced \? fade : onStrip \? spring\.ui : spring\.quick\}/)
+    }))
+
+    test.each([
+        ['1024x768', { width: 1024, height: 768 }], ['1024x740', { width: 1024, height: 740 }],
+    ] as const)('I2: at %s on my mus, three speakers with long lines: no two lesson boxes meet (the goal, the deck, the bubbles at their seats, the rooms by their speakers and under the goal)', (_, size) => atDpr(1, () => {
+        const lines = [en.guide.say.other.followSuit!, en.guide.say.other.bela!, en.guide.say.other.followAfterCut!]
+        renderBoard({ state: myMus(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, deck: { cards: [], trump: null }, bubbles: ['ivo', 'mara', 'ana'].map((seat, i) => ({ key: `${i}`, seat, name: NAMES[seat], line: lines[i] })) }) })
+        // as many as fit show (two at most in a place); those that do show keep apart
+        expect(bubbles().length).toBeGreaterThan(0)
+        const box = (one: Element) => { const [x, y, w, h] = rect(one).map(Number.parseFloat); return { x0: x, x1: x + w, y0: y, y1: y + h } }
+        const boxes: [string, Box][] = [['deck', box(deckRoom())]]
+        if (!goal().hasAttribute('data-replaced')) boxes.push(['goal', box(goal())])
+        document.querySelectorAll('.board-lesson__strip').forEach((one, i) => boxes.push([`strip ${i}${(one as HTMLElement).dataset.near ? ' (near)' : ''}`, box(one)]))
+        for (const one of bubbles().filter((b) => b.dataset.place === 'seat')) boxes.push([`${one.dataset.seat} at its seat`, rendered(one)])
+        expect(document.querySelectorAll('.board-lesson__strip').length, 'away from their seats').toBeGreaterThan(0)
+        const met: string[] = []
+        boxes.forEach(([a, one], i) => boxes.slice(i + 1).forEach(([b, other]) => { if (meets(one, other)) met.push(`${a} ${show(one)} meets ${b} ${show(other)}`) }))
+        expect(met).toEqual([])
+    }))
+
+    test('I4, R56: at 812x375@2 on my bid turn (and while someone else bids) the goal\'s room is wide enough for the en lead\'s sub-line on one row (225.1 px in Chromium), beside a deck of its counter and Exit (the deck is empty then); play keeps the deck whole in the same corner', () => atDpr(2, () => {
+        const layout = layoutFor({ width: 812, height: 375, dpr: 2 })
+        for (const at of ['myBid', 'bidding'] as const) {
+            const rooms = coachRooms(layout, at)
+            expect(goalDensity(rooms.goal.h), at).toBe('short')
+            expect(rooms.goal.w, at).toBeGreaterThanOrEqual(225.1 + 0.5)
+            expect([rooms.deck.w, rooms.deck.h], at).toEqual([110, 38])
+        }
+        const play = coachRooms(layout, 'play')
+        expect([play.deck.x, play.deck.y]).toEqual([coachRooms(layout, 'myBid').deck.x, coachRooms(layout, 'myBid').deck.y])
+        setLang('en')
+        renderBoard({ state: myMus(), me: 'ti', viewport: { width: 812, height: 375 }, coach: lesson({ goal: <p className="board-goal__title">{en.guide.goal.lead.goal}</p>, deck: { cards: [], trump: 'HERC' } }) })
+        expect(Number.parseFloat(rect(goal())[2])).toBeGreaterThanOrEqual(226)
+        // the counter and Exit, no grid
+        expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 0 / 32')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(0)
     }))
 
     /**

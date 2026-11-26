@@ -28,12 +28,21 @@ export const BUBBLE_TYPE: Record<LessonScale, { line: number; w: number; lineW: 
     desktop: { line: 21.75, w: 280, lineW: 360 },
 };
 /**
- * The upright strip (§5.6, Task 10d item 8) holds bubbles of the anchored form: a row is one stacked line with its tail
- * above or under it (45.4), the rows 2 px apart, under 8 px kept from the goal block (C1). Two rows make 100.8.
+ * The upright strip (§5.6, Task 10d item 8, R54), 8 px under the goal block (C1): at least one compact line (25.2, its
+ * tail at a side: the least a bubble takes), at most two rows of the anchored form, one stacked line with its tail above
+ * or under it (45.4), 2 px apart: 100.8. The bubble actually shown decides how much of it it takes (CoachLayer).
  */
 export const UNDER_GOAL = 8;
 export const STRIP_ROW = BUBBLE.pad + BUBBLE.name + BUBBLE_TYPE.phone.line + BUBBLE.tail;
-const stripHeight = (rows: number) => (rows > 0 ? UNDER_GOAL + rows * STRIP_ROW + (rows - 1) * BUBBLE.gap : 0);
+export const LEAST_ROW = BUBBLE.pad + BUBBLE_TYPE.phone.line;
+/** A strip of one compact line (R54): R15 tries it after a stacked row (1) and before none. */
+const ONE_LINE = 0.5;
+const stripHeight = (rows: number) => (rows <= 0 ? 0 : rows < 1 ? UNDER_GOAL + LEAST_ROW : UNDER_GOAL + rows * STRIP_ROW + (rows - 1) * BUBBLE.gap);
+/**
+ * The widest of hand 1's goal sub-lines (task10d/widths-goal-subs.txt: en lead's "The As Tref is gone. What's top now?",
+ * 225.1 px in Chromium's footnote): a goal of the short density shows its sub-line on one row the goal's width (I4, R56).
+ */
+export const SUB_W = 226;
 
 /** Where the board is for the lesson: coachSpot's three moments, and the hand's result with its sheet docked (spec §7.3). */
 export type LessonAt = CoachAt | 'result';
@@ -279,7 +288,8 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  *   trick's slots (§5.7). It is as wide as coachSpot's panel at most and no taller than a goal line needs, centred over
  *   the trick where the room lets it, else as near it as the room lets it.
  * - **Where not everything fits** (Ruling R15), the arrangements are compared in this order, the first difference
- *   deciding: (1) upright, at least one bubble row in the strip; (2) the lesson takes no seat (`covers` null); (3) the
+ *   deciding: (1) upright, at least one stacked bubble row in the strip (else one compact line, R54, before none); (2)
+ *   the lesson takes no seat (`covers` null); (3) the
  *   deck at its full size; (4) the strip's second row; (5) the larger deck. A seat is the spec's fallback (Rulings
  *   87/89/92): upright my partner's place, in play and at the result only (never while bidding, Ruling 89); sideways the
  *   right seat's place, from its fan's top. Where the deck can't be whole, the goal and its strip take their least room
@@ -405,21 +415,23 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     // result the sheet is at the bottom, sideways between the bottom corners), then over the seat
     const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
     // (where the moment may take the seat, the steady deck may be on its place: R34's sideways phones)
-    const offered = prefer && whole(prefer, DECK) ? prefer : null;
+    // (sideways while someone else bids, my bid turn's room even where it isn't whole: I4 makes it a counter-and-Exit one)
+    const lowOk = at === 'bidding' && layout.kind === 'landscape' && prefer !== undefined && prefer.w >= DECK.w && prefer.h >= EXIT.h;
+    const offered = prefer && (whole(prefer, DECK) || lowOk) ? prefer : null;
     const steady = offered && inside(boxOf(offered), bounds) && free(boxOf(offered), all) ? [offered] : [];
     const steadyOver = offered && mayCover && inside(boxOf(offered), area) && free(boxOf(offered), rest) ? [offered] : [];
     const freeDecks = only ? steady : [...steady, ...deckSpots(layout, bounds, all, corners, DECK)];
     const seen = new Set(freeDecks.map((d) => `${d.x},${d.y}`));
     const coverDecks = only ? steadyOver
         : mayCover ? [...steadyOver, ...freeDecks.filter((d) => !steadyOver.includes(d)), ...deckSpots(layout, area, rest, corners, DECK).filter((d) => !seen.has(`${d.x},${d.y}`))] : [];
-    // R15: by rows (upright: a strip row, then none), then free before over the seat
-    const groups: { rows: number[]; cover: boolean }[] = (upright ? [[ROWS, 1], [0]] : [[0]])
+    // R15: by rows (upright: a stacked row, then one compact line, then none), then free before over the seat
+    const groups: { rows: number[]; cover: boolean }[] = (upright ? [[ROWS, 1], [ONE_LINE], [0]] : [[0]])
         .flatMap((rows) => (mayCover ? [false, true] : [false]).map((cover) => ({ rows, cover })));
 
     // the goal at least 200 wide; where no room holds that, at least 110 (the R14 tier, Task 4c)
     for (const goalW of [GOAL.w, GOAL.least]) {
         const found = search(goalW);
-        if (found) return found;
+        if (found) return widened(found);
     }
     // no room holds even that (667×323's result): no goal, and the deck room the largest that holds Exit, free first
     const exitRoom = largest(bounds, all, EXIT.w, EXIT.h) ?? (mayCover ? largest(area, rest, EXIT.w, EXIT.h) : null);
@@ -528,16 +540,40 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     }
 
     /**
-     * The goal and, upright, its strip cut from `room` (Task 10d item 8): the goal as tall as the best density it keeps
-     * over one bubble row, and the strip the rest, up to `rows` rows (375×812's 148-px room: the goal compact, 60, and the
-     * strip 88.1, where two rows would leave the goal short, and its hint cut: R21).
+     * The goal and, upright, its strip cut from `room` (Task 10d item 8, R54): the goal as tall as the best density it keeps
+     * over the least row (one compact line), and the strip the rest, two stacked rows at most (375×812's 148-px room: the
+     * goal compact, 60, and the strip 88.1; on my bid turn there, 93.5 under my bid panel, where no stacked row fits beside
+     * the goal: 60 and 33.5). A bubble that needs more takes it from the goal while it shows (CoachLayer, R55).
      */
     function fewerRows(room: Box, rows: number): { goal: Rect; strip: Rect | null } {
         const all = cut(room, rows);
-        if (!all.strip || rows < 2) return all;
+        if (!all.strip) return all;
         const total = all.goal.h + all.strip.h;
-        const keep = Math.max(goalHeights(scale)[goalDensity(total - stripHeight(1), scale)], all.goal.h);
+        const keep = Math.max(goalHeights(scale)[goalDensity(total - stripHeight(ONE_LINE), scale)], total - stripHeight(2));
         return { goal: { ...all.goal, h: keep }, strip: { ...all.strip, y: all.goal.y + keep, h: total - keep } };
+    }
+
+    /**
+     * Sideways while bidding (I4, R56): a goal of the short density narrower than its widest sub-line (SUB_W) cuts it. The
+     * deck is empty then, so a deck room of its counter and Exit (no grid) beside a goal room that wide comes first, at the
+     * same seat taken and the same density or better (812×375@2 on my bid turn: the goal 332 wide, not 216).
+     */
+    function widened(found: LessonRooms): LessonRooms {
+        if (layout.kind !== 'landscape' || (at !== 'bidding' && at !== 'myBid') || found.goal.w >= SUB_W || found.goal.w === 0) return found;
+        const rank = (rooms: LessonRooms) => DENSITIES.indexOf(goalDensity(rooms.goal.h, scale));
+        if (rank(found) > DENSITIES.indexOf('short')) return found;
+        const low = deckSpots(layout, bounds, all, corners, { w: DECK.w, h: EXIT.h });
+        for (const deck of [...freeDecks, ...low]) {
+            const room = tiers.reduce<Box | null>((one, within) => one ?? largest(within, [...all, boxOf(deck)], SUB_W, goalTall.least), null);
+            if (!room) continue;
+            const { goal } = cut(room, 0);
+            // the deck as tall as the felt over it lets it, up to its whole room
+            const over = [...all, boxOf(goal)].filter((b) => b.x0 - CLEAR < deck.x + deck.w && deck.x < b.x1 + CLEAR && b.y1 + CLEAR <= deck.y + deck.h);
+            const top = Math.max(deck.y + deck.h - DECK.h, ...over.map((b) => b.y1 + CLEAR));
+            const rooms = placed({ goal, strip: null, deck: { ...deck, y: Math.min(deck.y, top), h: deck.y + deck.h - Math.min(deck.y, top) } });
+            if (rooms.covers === found.covers && rank(rooms) >= rank(found)) return rooms;
+        }
+        return found;
     }
 
     /** The rooms, and the seat any of them meets. */
