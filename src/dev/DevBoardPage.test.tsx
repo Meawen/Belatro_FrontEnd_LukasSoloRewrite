@@ -6,6 +6,9 @@ import { MotionGlobalConfig } from 'motion/react'
 import DevBoardPage from './DevBoardPage'
 import { RECORDINGS } from './recordings'
 import { playTable } from '../test/fixtures/views/table'
+import { en } from '../i18n/catalog/en'
+import { hr } from '../i18n/catalog/hr'
+import { setLang } from '../i18n/lang'
 
 // the whole board renders in every test: slower than a 5-s default on a busy machine
 vi.setConfig({ testTimeout: 20_000 })
@@ -117,25 +120,31 @@ describe('/dev/board (spec §4.17)', () => {
         expect(document.querySelectorAll('[data-testid="hand-card"][data-marked]')).toHaveLength(3)
     })
 
-    test('coach=lesson: a stand-in lesson layer, for fit-check: lifted cards, the longest goal, two bubbles, a 12-card deck and Exit, no panel (Škola bele redesign §5.4–§5.8)', () => {
-        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&coach=lesson')
-        expect(screen.queryByTestId('coach-panel')).not.toBeInTheDocument()
-        // every other card of my hand lifts; the rest dims
-        const cards = screen.getAllByTestId('hand-card')
-        expect(cards.filter((card) => card.hasAttribute('data-lifted'))).toHaveLength(4)
-        expect(cards.filter((card) => card.hasAttribute('data-dimmed'))).toHaveLength(cards.length - 4)
-        // the spec's §5.4 row 4 goal (its longest sub-line), as coach.ts says the page builds it
-        const goal = screen.getByTestId('coach-goal')
-        expect(within(goal).getByText('Ti otvaraš.')).toHaveClass('board-goal__title')
-        expect(within(goal).getByText('As Tref je pao. Što je sad najjače?')).toHaveClass('board-goal__sub')
-        expect(within(goal).getByRole('button', { name: 'Zašto?' })).toHaveClass('board-goal__why')
-        // carol's partner is alice and bob sits on her left (turn order alice, bob, carol, dave)
-        const bubbles = screen.getAllByTestId('coach-bubble')
-        expect(bubbles.map((bubble) => bubble.dataset.seat).sort()).toEqual(['alice', 'bob'])
-        expect(bubbles.every((bubble) => (bubble.querySelector('.board-lesson__line')?.textContent ?? '').length <= 60)).toBe(true)
-        expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-count', '12')
-        const exit = screen.getByTestId('coach-exit')
-        expect(within(exit).getByRole('button', { name: 'Izađi' })).toHaveAccessibleDescription('Natrag Doma')
+    test.each([['en', en], ['hr', hr]] as const)('coach=lesson (%s): a stand-in lesson layer, for fit-check: lifted cards, the longest goal, two bubbles, a 12-card deck and Exit, no panel, in the page\'s language (Škola bele redesign §5.4–§5.8; Task 10d: fit-check\'s en runs measure the English goal)', (lang, copy) => {
+        setLang(lang)
+        try {
+            open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&coach=lesson')
+            expect(screen.queryByTestId('coach-panel')).not.toBeInTheDocument()
+            // every other card of my hand lifts; the rest dims
+            const cards = screen.getAllByTestId('hand-card')
+            expect(cards.filter((card) => card.hasAttribute('data-lifted'))).toHaveLength(4)
+            expect(cards.filter((card) => card.hasAttribute('data-dimmed'))).toHaveLength(cards.length - 4)
+            // the spec's §5.4 row 4 goal (its longest sub-line), from the catalog's guide keys hand 1 uses, as coach.ts says
+            // the page builds it
+            const goal = screen.getByTestId('coach-goal')
+            expect(within(goal).getByText(copy.guide.goal.lead.goal)).toHaveClass('board-goal__title')
+            expect(within(goal).getByText(copy.guide.goal.lead.sub!)).toHaveClass('board-goal__sub')
+            expect(within(goal).getByRole('button', { name: copy.guide.why.label })).toHaveClass('board-goal__why')
+            // carol's partner is alice and bob sits on her left (turn order alice, bob, carol, dave), each with a hand-1 line
+            const bubbles = screen.getAllByTestId('coach-bubble')
+            expect(bubbles.map((bubble) => bubble.dataset.seat).sort()).toEqual(['alice', 'bob'])
+            expect(bubbles.map((bubble) => bubble.querySelector('.board-lesson__line')?.textContent).sort()).toEqual([copy.guide.say.other.lead, copy.guide.say.illegal.followSuit].sort())
+            expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-count', '12')
+            const exit = screen.getByTestId('coach-exit')
+            expect(within(exit).getByRole('button', { name: copy.guide.exit.label })).toHaveAccessibleDescription(copy.guide.exit.home)
+        } finally {
+            setLang('en')
+        }
     })
 
     test('coach=lesson: a press on a playable dimmed card is refused and slides back; a lifted one goes', async () => {

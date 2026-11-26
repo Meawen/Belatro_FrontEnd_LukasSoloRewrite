@@ -61,7 +61,7 @@ export interface Coach {
 }
 
 /**
- * How dense the goal line is (Rulings R18, R21), from its room's height (coachRooms' goal: 44 to 120 tall). The board
+ * How dense the goal line is (Rulings R18, R21), from its room's height (coachRooms' goal: 44 to 120 tall; on desktop 49.6 to 148, DESKTOP_GOAL_HEIGHT). The board
  * sets it as `data-density` on the goal's container (`coach-goal`), and board.css lays the goal's parts out by it, so
  * the page builds `goal` from these classes (its own test ids on the root):
  *
@@ -92,10 +92,29 @@ export type GoalDensity = 'roomy' | 'compact' | 'short' | 'tight';
 /** The most a goal of each density takes, from its room's top (R18, R21): what a bubble under it leaves alone (R19). */
 export const GOAL_HEIGHT: Record<GoalDensity, number> = { roomy: 120, compact: 60, short: 44, tight: 44 };
 
-export function goalDensity(roomHeight: number): GoalDensity {
-    if (roomHeight >= GOAL_HEIGHT.roomy) return 'roomy';
-    if (roomHeight >= GOAL_HEIGHT.compact) return 'compact';
-    return roomHeight >= GOAL_HEIGHT.short ? 'short' : 'tight';
+/**
+ * The lesson's scale (Task 10d, S1, R44): `desktop` where the board's cards are big (coachRooms' lessonScale), else
+ * `phone`. On desktop the goal's title is one type step up: roomy at t-display's 2.625rem, compact and short at 1.75rem
+ * (t-title's size); tight as on phones.
+ */
+export type LessonScale = 'phone' | 'desktop';
+
+/**
+ * GOAL_HEIGHT at desktop scale (Task 10d, S1), from board.css's desktop title (the pixel face at line-height 1.05): roomy
+ * two title lines of 44.1, two sub-lines of 18.2 and "Zašto?" (18.2), with the 2-px gaps (146.8); compact the title's
+ * 29.4, 2 and two sub-lines (67.8); short the title row's 29.4, 2 and the sub-line (49.6), the least a desktop goal room
+ * holds.
+ */
+export const DESKTOP_GOAL_HEIGHT: Record<GoalDensity, number> = { roomy: 148, compact: 68, short: 49.6, tight: 49.6 };
+
+/** A goal's heights at `scale`. */
+export const goalHeights = (scale: LessonScale = 'phone'): Record<GoalDensity, number> => (scale === 'desktop' ? DESKTOP_GOAL_HEIGHT : GOAL_HEIGHT);
+
+export function goalDensity(roomHeight: number, scale: LessonScale = 'phone'): GoalDensity {
+    const heights = goalHeights(scale);
+    if (roomHeight >= heights.roomy) return 'roomy';
+    if (roomHeight >= heights.compact) return 'compact';
+    return roomHeight >= heights.short ? 'short' : 'tight';
 }
 
 /**

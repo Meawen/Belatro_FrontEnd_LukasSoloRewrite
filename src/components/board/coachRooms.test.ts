@@ -1,9 +1,11 @@
 import { describe, test, expect } from 'vitest'
-import { coachRooms, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
+import { DECK_ROOM, STRIP_ROW, UNDER_GOAL, coachRooms, lessonScale, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
 import { EDGE, largest, obstacles, type Box } from './coachSpot'
 import { declaredStep, seatSpot } from './seatSpot'
 import { layoutFor } from './model/fit'
-import { pilePlaces, type Layout, type Rect, type Targets } from './model/cardTargets'
+import { boundsOf, pilePlaces, trickCentre, trickSlots, type Layout, type Rect, type Targets } from './model/cardTargets'
+import { BID } from './coachSpot'
+import { DESKTOP_GOAL_HEIGHT, goalDensity } from './coach'
 import type { SeatModel } from './model/boardModel'
 
 // the redesign's checked windows (spec §7.3, §8): desktop, upright and sideways phones at the visual scenes' sizes,
@@ -27,6 +29,9 @@ const size = (r: Rect) => [r.w, r.h].map((n) => +n.toFixed(1))
 /** The docked hand-result sheet, as the tests stand it in: over the board's bottom 40 %. */
 const sheetOf = (layout: Layout): Rect => ({ x: 0, y: 0.6 * layout.board.h, w: layout.board.w, h: 0.4 * layout.board.h })
 const roomsAt = (layout: Layout, at: LessonAt) => coachRooms(layout, at, at === 'result' ? sheetOf(layout) : undefined)
+/** The upright strip (Task 10d item 8): 8 px under the goal block, rows of one stacked line with its tail (45.4), 2 px apart. */
+const ONE_ROW = +(UNDER_GOAL + STRIP_ROW).toFixed(1)
+const TWO_ROWS = +(UNDER_GOAL + 2 * STRIP_ROW + 2).toFixed(1)
 /**
  * Each pile as Piles.tsx draws it and takes taps, at every hand size (my pile drops as my hand shrinks): its box, 8 px
  * of tap target round it (Ruling R22).
@@ -94,10 +99,11 @@ const DOCKED: Record<string, { result: Rect; end: Rect }> = {
  * - 844×340, 851×329 (R40, fix round 1): free, the goal fits beside the sheet only with a deck room of Exit alone (42.6
  *   wide); the deck must show at the result, and R34 lets the lesson take the right seat's place, so it does. Its
  *   column beside the sheet, [708, 130.6]–[836, 332] at 844×340 and [711.5, 127]–[843, 321] at 851×329 (the sheet's
- *   edge and 6, the right seat's top under my partner's row, the board's edges), holds both. At 844×340 the deck whole
- *   at its top right, on the seat's place, and the goal free under the right seat's column (71.1 tall: no whole deck
- *   fits there); at 851×329 the deck whole and free at the bottom right (where play has it: 81.4 tall there), and the
- *   goal over it on the seat's place.
+ *   edge and 6, the right seat's top under my partner's row, the board's edges), holds both. At 844×340 the deck stays
+ *   whole where it was from the deal on (Task 10d, S4: play's room, on the seat's place at the bottom right), the goal
+ *   over it on the seat's place, 120 tall (before Task 10d the deck moved to the column's top and left the goal 71.1);
+ *   at 851×329 the deck whole and free at the bottom right (where play has it: 81.4 tall there), and the goal over it
+ *   on the seat's place.
  * - 812×375: at the hand result the goal 173.6 wide over the sheet, between the HUD's second line and my partner's fan,
  *   the deck whole beside the sheet at the bottom right; the end sheet, taller, leaves only that column (112): the goal
  *   and under it the deck, 54.4 tall (the counter and Exit).
@@ -110,8 +116,8 @@ const DOCKED_ROOMS: Record<string, { result: Docked; end: Docked }> = {
         end: { goal: [619.5, 216.9, 0, 0], deck: [619.5, 216.9, 39.5, 72], covers: null },
     },
     '844x340@3': {
-        result: { goal: [708, 260.9, 128, 71.1], deck: [726, 130.6, 110, 72], covers: 'right' },
-        end: { goal: [708, 260.9, 128, 71.1], deck: [726, 130.6, 110, 72], covers: 'right' },
+        result: { goal: [708, 130.6, 128, 120], deck: [726, 260, 110, 72], covers: 'right' },
+        end: { goal: [708, 130.6, 128, 120], deck: [726, 260, 110, 72], covers: 'right' },
     },
     '812x375@2': {
         result: { goal: [182, 58, 173.6, 57.4], deck: [694, 295, 110, 72], covers: null },
@@ -155,9 +161,10 @@ function meetings(layout: Layout, rooms: LessonRooms, boxes: Box[]): string[] {
  * (2) no seat taken, (3) the deck whole, (4) the strip's second row, (5) the larger deck.
  */
 const SHORT: Record<string, Partial<Record<LessonAt, { covers?: LessonRooms['covers']; deck?: [number, number]; strip?: [number, number] | null }>>> = {
-    // on my bid turn the only room of 200 wide that holds the goal is the felt under my bid panel, 251.5 × 93.5 from 374.3
-    // to the side seats' chips: the goal (53.5) and one bubble row; over the panel only 52 px (two rooms, not one strip)
-    '375x812@3': { myBid: { strip: [251.5, 40] } },
+    // on my bid turn the felt under my bid panel is 251.5 × 93.5 from 374.3 to the side seats' chips, and over the panel
+    // 52.3 px: neither holds the goal and a strip row of the bubble's form (44 + 53.4, Task 10d item 8), so the goal alone
+    // takes the room over the panel, and the bubbles go under it or in its place (CoachLayer)
+    '375x812@3': { myBid: { strip: null } },
     // sideways no free room of 200 × 44 in play or on my bid turn: my partner's row with its declared cards (worst case,
     // a second line) spans x 228–800 from 58 to 151.3, the HUD's second line x 8–176 to 102, the side seats' columns
     // start at 148.1 and my hand at 314.8, and the trick (in play) or my bid panel fills the middle.
@@ -176,9 +183,9 @@ const SHORT: Record<string, Partial<Record<LessonAt, { covers?: LessonRooms['cov
     // hold less of it): R15 (2) before (3), over a whole deck beside a goal on my partner's place.
     '375x553@2': {
         play: { deck: [110, 68.6], strip: null },
-        bidding: { deck: [78.7, 72], strip: [251.5, 40] },
+        bidding: { deck: [78.7, 72], strip: [251.5, ONE_ROW] },
         myBid: { deck: [78.7, 72], strip: null },
-        result: { deck: [78.7, 72], strip: [251.5, 40] },
+        result: { deck: [78.7, 72], strip: [251.5, ONE_ROW] },
     },
     // the smallest sideways window: in play the right seat's place (230.4 × 115.3) holds the goal (44) and, under it, the
     // most of the deck: 110 × 65.3 (R15 (5): more than the 96 × 72 free beside my hand)
@@ -192,9 +199,19 @@ const SHORT: Record<string, Partial<Record<LessonAt, { covers?: LessonRooms['cov
     // 390×664 in play with the piles kept clear (R22): the opponents' pile (x 318.7 to 387.4, down to 131.3) takes my
     // partner's place's right end at its top, so no room of 200 wide holds the goal and a bubble row: R15 (1) can't be
     // met. The goal (46.9) on my partner's place under the pile, from 137.3, a whole deck over it (R15 (3))
-    '390x664@3': { play: { covers: 'partner', strip: null }, myBid: { deck: [98, 72], strip: null } },
-    // 430×739 in play, the piles kept clear (R22): the goal and its row narrow to 218.7, left of the opponents' pile (x 358.7)
-    '430x739@3': { play: { covers: 'partner', strip: [218.7, 40] }, myBid: { deck: [104.9, 72], strip: [306.5, 40] } },
+    // While someone else bids and at the result the trick's place holds the goal and one row of the bubble's form (Task
+    // 10d item 8: 53.4), not two (100.8)
+    '390x664@3': {
+        play: { covers: 'partner', strip: null }, bidding: { strip: [266.5, ONE_ROW] }, myBid: { deck: [98, 72], strip: null },
+        result: { strip: [266.5, ONE_ROW] },
+    },
+    // 430×739 in play, the piles kept clear (R22): the goal and its row narrow to 218.7, left of the opponents' pile (x 358.7).
+    // On my bid turn the felt under my bid panel (87.3) holds the goal alone (44 + 53.4 is 97.4), so the deck is whole;
+    // while someone else bids the deck keeps my bid turn's room (Task 10d, S4), the goal and its row 288 wide beside it
+    '430x739@3': {
+        play: { covers: 'partner', strip: [218.7, ONE_ROW] }, bidding: { strip: [288, ONE_ROW] }, myBid: { strip: null },
+        result: { strip: [306.5, ONE_ROW] },
+    },
     // R34 (Rulings 87/89/92): 844×340 and 851×329 sideways take the right seat's place at every moment, as 812×375@3 does in
     // play (as before Task 4c): my partner's row, the side seats' columns and the trick or my bid panel leave no free room
     // of 200 × 44 (the result here: the tests' sheet over the bottom 40 %)
@@ -213,21 +230,22 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
         expect(met).toEqual([])
     })
 
-    test('goal and deck meet their minimums: the goal ≥ 200 × 44, the deck ≥ 110 × 72', () => {
+    test('goal and deck meet their minimums: the goal ≥ 200 × 44, the deck ≥ 110 × 72 (on desktop the large grid\'s 133 × 103, Task 10d S1)', () => {
         const short: string[] = []
         for (const layout of layouts) {
+            const least = DECK_ROOM[lessonScale(layout)]
             for (const at of AT) {
                 const { goal, deck } = roomsAt(layout, at)
                 if (goal.w < 200 || goal.h < 44) short.push(`${name(layout)} ${at}: goal ${size(goal).join(' × ')}`)
                 const pinned = SHORT[name(layout)]?.[at]?.deck
                 if (pinned) expect(size(deck), `${name(layout)} ${at} deck`).toEqual(pinned)
-                else if (deck.w < 110 || deck.h < 72) short.push(`${name(layout)} ${at}: deck ${size(deck).join(' × ')}`)
+                else if (deck.w < least.w || deck.h < least.h) short.push(`${name(layout)} ${at}: deck ${size(deck).join(' × ')}`)
             }
         }
         expect(short).toEqual([])
     })
 
-    test('upright phones get a strip of two bubble rows (2 × 40) right under the goal, the goal\'s width; desktops and sideways phones don\'t', () => {
+    test('upright phones get a strip of the bubble\'s form right under the goal, the goal\'s width: at least a row (8 + 45.4), at most two (+ 2 + 45.4), the goal keeping the density it has over one (Task 10d item 8); desktops and sideways phones get none', () => {
         for (const layout of layouts) {
             for (const at of AT) {
                 const { goal, strip } = roomsAt(layout, at)
@@ -242,7 +260,11 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
                     if (strip === null) continue
                 } else {
                     expect(strip, where).not.toBeNull()
-                    expect(strip!.h, where).toBe(80)
+                    const h = +strip!.h.toFixed(1)
+                    expect(h, where).toBeGreaterThanOrEqual(ONE_ROW)
+                    expect(h, where).toBeLessThanOrEqual(TWO_ROWS)
+                    // short of two rows only where the goal would lose its density giving more (R21: its hint wraps, not cut)
+                    if (h < TWO_ROWS) expect(goalDensity(goal.h - 0.1), where).not.toBe(goalDensity(goal.h + h - ONE_ROW))
                 }
                 expect([strip!.x, strip!.w, strip!.y], where).toEqual([goal.x, goal.w, goal.y + goal.h])
             }
@@ -274,7 +296,8 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
             // a top corner: its middle in the board's top-left or top-right quarter (the middle line counts with the right)
             expect(deck.y + deck.h / 2, `${name(layout)}: the deck in the board's top half`).toBeLessThan(layout.board.h / 2)
             const pinned = SHORT[name(layout)]?.result?.deck
-            expect(size(deck), name(layout)).toEqual(pinned ?? [110, 72])
+            const whole = DECK_ROOM[lessonScale(layout)]
+            expect(size(deck), name(layout)).toEqual(pinned ?? [whole.w, whole.h])
         }
     })
 
@@ -286,7 +309,7 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
             expect(largest({ x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE }, obstacles(layout, 'play'), 200, 44)).toBeNull()
             const { strip, deck, covers } = roomsAt(layout, 'play')
             expect(strip).not.toBeNull()
-            expect(strip!.h).toBe(40)
+            expect(+strip!.h.toFixed(1)).toBe(ONE_ROW)
             expect(covers).toBe('partner')
             expect([deck.w, deck.h]).toEqual([110, 72])
         })
@@ -306,15 +329,18 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
         test('375x553 at the result: the goal and one row free over the sheet (2) rather than on my partner\'s place beside a whole deck (3)', () => {
             const rooms = roomsAt(layoutOf('375x553@2'), 'result')
             expect(rooms.covers).toBeNull()
-            expect(rooms.strip?.h).toBe(40)
+            expect(+rooms.strip!.h.toFixed(1)).toBe(ONE_ROW)
             expect(rooms.deck.w).toBeLessThan(110)
         })
 
-        test('430x739 on my bid turn: a strip row (1) rather than a whole deck (3)', () => {
-            const rooms = roomsAt(layoutOf('430x739@3'), 'myBid')
-            expect(rooms.strip?.h).toBe(40)
+        test('430x739 on my bid turn: no room holds the goal and a strip row of the bubble\'s form (44 + 53.4, Task 10d item 8), so (1) goes, and the deck is whole (3)', () => {
+            const layout = layoutOf('430x739@3')
+            const { w: W, h: H } = layout.board
+            expect(largest({ x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE }, [...obstacles(layout, 'myBid'), ...pileBoxes(layout)], 200, 44 + ONE_ROW)).toBeNull()
+            const rooms = roomsAt(layout, 'myBid')
+            expect(rooms.strip).toBeNull()
             expect(rooms.covers).toBeNull()
-            expect(rooms.deck.w).toBeLessThan(110)
+            expect(size(rooms.deck)).toEqual([110, 72])
         })
 
         test('812x375 at the result takes no seat (2): the deck between the side seats\' columns, the goal over the left seat\'s', () => {
@@ -385,5 +411,99 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
         for (const layout of layouts) {
             for (const at of AT) expect(roomsAt(layout, at), `${name(layout)} ${at}`).toEqual(roomsAt(layoutFor(layout.viewport), at))
         }
+    })
+})
+
+describe('Task 10d: the lesson\'s scale, the goal where the eye is, a deck that keeps its place (editor review S1, S2, S4; R44, R52, R53)', () => {
+    const at = (w: number, h: number, dpr: number) => layoutFor({ width: w, height: h, dpr })
+    const DESKTOPS: [number, number, number][] = [[1440, 900, 1], [1280, 720, 1], [1024, 768, 1], [1920, 1080, 1], [1366, 641, 1], [1536, 730, 1.25], [1440, 789, 2], [2560, 1300, 1]]
+
+    test('S1: desktop scale where the hand card is 100 px or more (1440x900, 1280x720), the large deck\'s room 133 × 103; phones keep 110 × 72', () => {
+        for (const [w, h, dpr] of [[1440, 900, 1], [1280, 720, 1]] as const) {
+            const layout = at(w, h, dpr)
+            expect(lessonScale(layout), `${w}x${h}`).toBe('desktop')
+            for (const moment of AT) expect(size(roomsAt(layout, moment).deck), `${w}x${h} ${moment}`).toEqual([133, 103])
+        }
+        for (const [w, h, dpr] of [[375, 812, 3], [812, 375, 3], [1280, 600, 1.5], [1280, 480, 1.5]] as const) {
+            const layout = at(w, h, dpr)
+            expect(lessonScale(layout), `${w}x${h}`).toBe('phone')
+            expect(DECK_ROOM.phone).toEqual({ w: 110, h: 72 })
+        }
+    })
+
+    /** The trick's slots at their widest tilt: its top and its lowest edge. */
+    const trickSpan = (layout: Layout) => {
+        const slots = Object.values(trickSlots(layout)).map((slot) => boundsOf({ ...slot, rotate: 4.8 }))
+        return { top: Math.min(...slots.map((b) => b.y0)), bottom: Math.max(...slots.map((b) => b.y1)) }
+    }
+    const ORDER = ['tight', 'short', 'compact', 'roomy']
+    /** The goal's density at desktop scale, ranked. */
+    const rank = (h: number) => ORDER.indexOf(goalDensity(h, 'desktop'))
+
+    test.each(DESKTOPS)('S2, R53: on desktop in play (%dx%d@%d) the goal sits over or under the trick, holding its middle, wherever that holds it at today\'s density or better; else in today\'s room, at a density no near-trick room matches', (w, h, dpr) => {
+        const layout = at(w, h, dpr)
+        const { goal } = roomsAt(layout, 'play')
+        const centre = trickCentre(layout)
+        const { top, bottom } = trickSpan(layout)
+        const near = (goal.y + goal.h <= top || goal.y >= bottom) && goal.x <= centre.x && centre.x <= goal.x + goal.w
+        const span = { x0: Math.max(EDGE, centre.x - 210), x1: Math.min(layout.board.w - EDGE, centre.x + 210) }
+        const blocks = [...blocking(layout, 'play'), boxOf(roomsAt(layout, 'play').deck)]
+        // the rooms over and under the trick, by its middle, that hold a desktop goal at its least (short)
+        const over = largest({ ...span, y0: 0, y1: top }, blocks, 200, DESKTOP_GOAL_HEIGHT.short)
+        const handTop = Math.min(...blocking(layout, 'play').filter((b) => b.y0 > bottom).map((b) => b.y0))
+        const under = largest({ ...span, y0: bottom, y1: handTop }, blocks, 200, DESKTOP_GOAL_HEIGHT.short)
+        const best = Math.max(...[over, under].map((room) => (room ? rank(Math.min(room.y1 - room.y0, DESKTOP_GOAL_HEIGHT.roomy)) : -1)))
+        if (near) expect(rank(goal.h), `${w}x${h}: near the trick at ${goalDensity(goal.h, 'desktop')}`).toBeGreaterThanOrEqual(best)
+        else expect(rank(goal.h), `${w}x${h}: today's room ${goalDensity(goal.h, 'desktop')}, a room by the trick ${best}`).toBeGreaterThan(best)
+    })
+
+    test('S2, R53: the pinned desktops in play: 1024x768 and 1920x1080 over the trick (compact both ways), 1440x900 and 1280x720 in today\'s room, roomy (over the trick nothing and compact)', () => {
+        const where = (w: number, h: number, dpr: number) => {
+            const layout = at(w, h, dpr)
+            const { goal } = roomsAt(layout, 'play')
+            const { top } = trickSpan(layout)
+            return [goal.y + goal.h <= top && goal.x <= trickCentre(layout).x && trickCentre(layout).x <= goal.x + goal.w ? 'over' : 'today', goalDensity(goal.h, 'desktop')]
+        }
+        expect(where(1024, 768, 1)).toEqual(['over', 'compact'])
+        expect(where(1920, 1080, 1)).toEqual(['over', 'compact'])
+        expect(where(1440, 900, 1)).toEqual(['today', 'roomy'])
+        expect(where(1280, 720, 1)).toEqual(['today', 'roomy'])
+    })
+
+    test.each([['812x375@3'], ['1440x900@1'], ['844x340@3']])('S4: the deck is the same box while someone else bids, on my bid turn and in play (%s)', (which) => {
+        const [w, h, dpr] = which.split(/[x@]/).map(Number)
+        const layout = at(w, h, dpr)
+        const decks = (['bidding', 'myBid', 'play'] as const).map((moment) => roomsAt(layout, moment).deck)
+        expect(decks[0], 'bidding').toEqual(decks[2])
+        expect(decks[1], 'my bid').toEqual(decks[2])
+    })
+
+    test('S4: 1280x720 keeps the deck in one box from the deal to the last trick', () => {
+        const layout = at(1280, 720, 1)
+        const decks = (['bidding', 'myBid', 'play'] as const).map((moment) => roomsAt(layout, moment).deck)
+        expect(decks[0]).toEqual(decks[2])
+        expect(decks[1]).toEqual(decks[2])
+    })
+
+    test('R52: at 375x812 the only deck room free at every moment ([134, 129.7], under my partner\'s fan) would cost the goal its compact density, so play\'s room holds; my bid panel covers it on my bid turn, so the deck moves once in the deal, when play opens (someone else\'s bid offers my bid turn\'s room)', () => {
+        const layout = layoutOf('375x812@3')
+        const [bidding, myBid, play] = (['bidding', 'myBid', 'play'] as const).map((moment) => roomsAt(layout, moment))
+        expect([goalDensity(play.goal.h), goalDensity(bidding.goal.h)]).toEqual(['compact', 'compact'])
+        // the goal compact (60), the strip the rest of the room: 88.1 and 89, more than a row (Task 10d item 8)
+        expect([play.goal.h, +play.strip!.h.toFixed(1)]).toEqual([60, 88.1])
+        expect([bidding.goal.h, +bidding.strip!.h.toFixed(1)]).toEqual([60, 89])
+        const { w: W, h: H } = layout.board
+        const panel = { x0: (W - BID.portrait.w) / 2, x1: (W + BID.portrait.w) / 2, y0: BID.portrait.at * H - BID.portrait.h / 2, y1: BID.portrait.at * H + BID.portrait.h / 2 }
+        expect(overlap(boxOf(play.deck), panel), 'play\'s room under my bid panel').toBe(true)
+        expect(myBid.deck).not.toEqual(play.deck)
+        expect(bidding.deck).toEqual(myBid.deck)
+    })
+
+    test('R52: at 812x375@2 play\'s goal keeps its 332-px room (the steady room would narrow it to 216); my bid turn can\'t take play\'s deck room, so the deck moves once, when play opens', () => {
+        const layout = layoutOf('812x375@2')
+        const [bidding, myBid, play] = (['bidding', 'myBid', 'play'] as const).map((moment) => roomsAt(layout, moment))
+        expect(size(play.goal)).toEqual([332, 46.2])
+        expect(myBid.deck).not.toEqual(play.deck)
+        expect(bidding.deck).toEqual(myBid.deck)
     })
 })

@@ -15,6 +15,8 @@ import { cardId, type CardId } from '../components/board/model/rules';
 import { seatsFromMe } from '../components/game/gameView';
 import type { BoardState } from '../components/board/model/accept';
 import type { Coach } from '../components/board/coach';
+import { useT } from '../i18n/t';
+import type { Catalog } from '../i18n/catalog/types';
 import type { Boja } from '../types/game';
 import type { FanOut } from '../test/fixtures/views/table';
 import type { GameActions } from '../hooks/useGameViews';
@@ -66,13 +68,16 @@ const DECK: CardId[] = [
 /**
  * coach=lesson: a stand-in for Škola bele's hand 1 lesson layer (redesign §5.4–§5.8), for fit-check and a look, built
  * from the lesson's fields only (no panel). Every other card of my hand lifts and the rest dim (a press on a dimmed one is
- * refused and slides back); the four suits carry the ring in my bid panel; the goal is §5.4 row 4's, the longest
- * sub-line, built as coach.ts says the page builds it; my partner and my left-hand seat each say one line; the deck holds
- * 12 cards; Exit sits beside it. The copy is hard-coded HR: the dev board isn't shipped.
+ * refused and slides back); the four suits carry the ring in my bid panel; the goal is §5.4 row 4's (the lead lesson's,
+ * the longest sub-line), built as coach.ts says the page builds it; my partner and my left-hand seat each say one line of
+ * hand 1's (the lead lesson's "Allowed, but" and the follow-suit refusal); the deck holds 12 cards; Exit sits beside it.
+ * The copy is the page's language's, from the guide's catalog keys hand 1 uses (Task 10d: fit-check's en runs measure
+ * the English goal, often longer).
  */
-function lessonCoach(state: BoardState, me: string): Coach {
+function lessonCoach(state: BoardState, me: string, t: Catalog): Coach {
     const lifted = (state.privateView?.hand ?? []).filter((_, i) => i % 2 === 0).map(cardId);
     const [, , partner, left] = seatsFromMe(state.publicView.seatingOrder ?? [], me).map((seat) => seat.id);
+    const { goal, say, why, exit } = t.guide;
     return {
         allowed: (move) => move.kind !== 'play' || lifted.includes(cardId(move.card)),
         lifted,
@@ -80,19 +85,20 @@ function lessonCoach(state: BoardState, me: string): Coach {
         liftedBids: SUITS,
         goal: (
             <div className="board-goal">
-                <p className="board-goal__title">Ti otvaraš.</p>
+                <p className="board-goal__title">{goal.lead.goal}</p>
                 <p className="board-goal__more">
-                    <span className="board-goal__sub">As Tref je pao. Što je sad najjače?</span>
-                    <button type="button" className="board-goal__why">Zašto?</button>
+                    <span className="board-goal__sub">{goal.lead.sub}</span>
+                    <button type="button" className="board-goal__why">{why.label}</button>
                 </p>
             </div>
         ),
         bubbles: [
-            { key: 'lesson-partner', seat: partner, name: partner, line: 'Može, ali 10 Tref je sad najjači Tref.' },
-            { key: 'lesson-left', seat: left, name: left, line: 'E, ne može! Imaš Tref.' },
+            // both catalogs have these lines (the guide's lesson tables are partial by move, so typed optional)
+            { key: 'lesson-partner', seat: partner, name: partner, line: say.other.lead ?? '' },
+            { key: 'lesson-left', seat: left, name: left, line: say.illegal.followSuit ?? '' },
         ],
         deck: { cards: DECK, trump: 'HERC' },
-        exit: { label: 'Izađi', line: 'Natrag Doma', short: 'Doma', onExit: () => {} },
+        exit: { label: exit.label, line: exit.home, short: exit.to.home, onExit: () => {} },
     };
 }
 
@@ -149,6 +155,7 @@ export default function DevBoardPage() {
     const [jump, setJump] = useState(String(run.fanOut));
     const [effects, setEffects] = useTableEffects();
     const windowSize = useWindowSize();
+    const t = useT();
 
     /** The next delivery, received `ago` ms before now (live=1 with t: the board's clock reads `at` as that long past). */
     const step = (ago = 0) => setRun((r) => {
@@ -239,7 +246,7 @@ export default function DevBoardPage() {
                             rematch={REMATCH}
                             onLeave={() => {}}
                             viewport={viewport}
-                            coach={options.coach === 'lesson' ? lessonCoach(state, me)
+                            coach={options.coach === 'lesson' ? lessonCoach(state, me, t)
                                 : options.coach ? demoCoach(state, options.coach === 'long') : undefined}
                         />
                     </MotionProvider>
