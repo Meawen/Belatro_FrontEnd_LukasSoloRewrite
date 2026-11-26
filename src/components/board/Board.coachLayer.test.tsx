@@ -1706,8 +1706,8 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
 
     test.each([
         ['1440x900 in play (the goal\'s place, 120 tall)', DESK, 1, playing, 'zed', 'stacked'],
-        // (fix round 1, R54/R55: under the goal, which gives up what the bubble needs; the compact form needs the least there)
-        ['1280x720 while someone else bids (under the goal, 93 tall in all)', { width: 1280, height: 720 }, 1, othersBid, 'zed', 'compact'],
+        // (fix round 2, N1: under the goal, the place grown into the free felt under the goal room, the goal compact over it)
+        ['1280x720 while someone else bids (under the goal, grown)', { width: 1280, height: 720 }, 1, othersBid, 'zed', 'stacked'],
         ['667x323 in play (the goal\'s place, 44 tall)', { width: 667, height: 323 }, 2, playing, 'alice', 'compact'],
     ] as const)('R51: the stacked form where the room holds it, the compact one where it doesn\'t (%s)', (_, size, dpr, state, seat, form) => atDpr(dpr, () => {
         // 'zed' sits at no seat: its bubble always shows away from one
@@ -2078,6 +2078,47 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
         "Allowed, but Ana takes it. Give her less: the Decko.": 346.1, "Nope! You have a Tref.": 153.3, "No Karo, so you must trump with a Herc.": 276.5,
         "Ivo led Herc, and you have Herc.": 221.1, "You have Tref, even though I trumped.": 259.4, "I led trump, and you have a Herc.": 225.1, "You have a Pik, so Pik it is.": 179.5,
     }
+
+    /** Chromium's caption widths of the cast's names (task10c/fix2/widths.txt) and footnote widths of the lines below. */
+    const NAME_W_PX: Record<string, number> = { Mara: 38.0, Ivo: 22.6, Ana: 27.7, Stipe: 37.1 }
+    const FOOTNOTE_PX: Record<string, number> = { 'Može, ali Ivo nosi štih. Daj mu 9, ne vrijedi ništa.': 291.7, "You can, but you've three Herc, Kralj and Baba too.": 310.9 }
+    /**
+     * A bubble away from its seat holds its line whole in the box the layer gave it (fix round 2, N1, R48): its rows by
+     * Chromium's widths (callout on desktop) within its clamp, and its height within its strip's box.
+     */
+    function holdsWhole(one: HTMLElement, desktop: boolean): { ok: boolean; why: string } {
+        const room = one.closest<HTMLElement>('.board-lesson__strip')!
+        const [, , w, h] = rect(room).map(Number.parseFloat)
+        const form = room.dataset.form
+        const tail = one.dataset.tail ?? ''
+        const vertical = tail === 'up' || tail === 'down'
+        const text = one.querySelector('.board-lesson__line')!.textContent!
+        const name = one.querySelector('.board-lesson__name')!.textContent!
+        const width = (desktop ? CALLOUT_PX : FOOTNOTE_PX)[text]
+        expect(width, `a measured width for "${text}"`).toBeDefined()
+        const rows = Math.ceil(((form === 'compact' ? NAME_W_PX[name] + 6 : 0) + width) / ((desktop ? Math.min(w, 280) : w) - 16 - (vertical ? 0 : 4)))
+        const clamp = Number(one.style.getPropertyValue('--lines') || 2)
+        const tall = 7 + (form === 'stacked' ? 16.2 : 0) + rows * (desktop ? 21.75 : 18.2) + (vertical ? 4 : 0)
+        return { ok: clamp >= rows && tall <= h + 0.5, why: `${form} ${w.toFixed(0)}x${h.toFixed(1)}: ${rows} rows, clamp ${clamp}, ${tall.toFixed(1)} tall` }
+    }
+
+    test.each([
+        ['1024x768 on my mus, Mara\'s en mus refusal', { width: 1024, height: 768 }, 1, myMus, 'mara', en.guide.say.other.mus!, true],
+        ['1024x768 while Mara bids, her hr followSuit', { width: 1024, height: 768 }, 1, ivoPassed, 'mara', hr.guide.say.other.followSuit!, true],
+        ['1920x1080 on my mus, my seat\'s long line', { width: 1920, height: 1080 }, 1, myMus, 'ti', en.guide.say.other.followSuit!, true],
+        ['1280x480@1.5 while Mara bids, her hr followSuit', { width: 1280, height: 480 }, 1.5, ivoPassed, 'mara', hr.guide.say.other.followSuit!, false],
+    ] as const)('N1 (fix round 2): a place grown past its bottom stays grown, the goal whole over it: %s shows whole in the box the layer gave it (R48), the goal visible at a5095a6\'s density', (_, size, dpr, state, seat, line, desktop) => atDpr(dpr, () => {
+        renderBoard({ state: state(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [{ key: '1', seat, name: NAMES[seat], line }] }) })
+        const [one] = bubbleOf(seat)
+        expect(one).toHaveAttribute('data-place', 'strip')
+        expect(goal()).not.toHaveAttribute('data-replaced')
+        const { ok, why } = holdsWhole(one, desktop)
+        expect(ok, why).toBe(true)
+        // the goal keeps its room's density (a5095a6: compact at 1024x768 and 1920x1080, short at 1280x480)
+        const layout = layoutFor({ ...size, dpr })
+        const at = state === myMus ? 'myBid' : 'bidding'
+        expect(goal().dataset.density).toBe(goalDensity(coachRooms(layout, at).goal.h, lessonScale(layout)))
+    }))
 
     test('item 11: on desktop every refusal line, hr and en, away from a seat shows whole by its measured callout width: a 280-px bubble at most, its rows within its clamp and its place (1440x900, the goal\'s place)', () => atDpr(1, () => {
         const cut: string[] = []

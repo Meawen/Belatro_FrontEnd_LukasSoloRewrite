@@ -203,19 +203,23 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
         const band = clearOfMoment(rooms.strip ? { ...rooms.goal, h: rooms.strip.y + rooms.strip.h - rooms.goal.y } : rooms.goal, model, targets, layout);
         if (band) places.push({ room: band, replaces: false, grows: false });
     } else if (rooms.strip) {
-        // under the goal, 8 px down (C1): as much of the goal room and the strip as the goal at its least leaves (R54), the
-        // goal giving up only what the bubbles shown need (rest: the strip's own, without that)
+        // the strip, 8 px under the goal (C1), growing past its bottom into free felt; then as much of the goal room and
+        // the strip as the goal at its least leaves (R54), the goal giving up only what the bubbles shown need (`yields`)
         const least = goalHeights(scale).short;
-        places.push({ room: { ...rooms.strip, y: rooms.goal.y + least + gap, h: stack - least - gap }, replaces: false, grows: true, rest: rooms.strip.h - gap, rankAfter });
+        places.push({ room: { ...rooms.strip, y: rooms.strip.y + gap, h: rooms.strip.h - gap }, replaces: false, grows: true });
+        places.push({ room: { ...rooms.strip, y: rooms.goal.y + least + gap, h: stack - least - gap }, replaces: false, grows: false, yields: rankAfter });
         places.push({ room: { ...rooms.goal, h: stack }, replaces: goal, grows: true });
     } else if (goal) {
-        // under the goal line (upright 8 px down, C1), the goal giving up room down to its least as the bubbles need (R54,
-        // R55: a goal that shrinks beats one that steps aside). Upright, and on desktop where its room is wide enough for
-        // its sub-line on one row (SUB_W); sideways it keeps its own (R56: whole wherever it was)
-        const yields = layout.kind === 'portrait' || (scale === 'desktop' && rooms.goal.w >= SUB_W);
-        const least = yields ? Math.min(goalH, goalHeights(scale).short) : goalH;
-        const under = rooms.goal.h - least - gap;
-        if (under > 0) places.push({ room: { ...rooms.goal, y: rooms.goal.y + least + gap, h: under }, replaces: false, grows: true, rest: rooms.goal.h - goalH - gap, rankAfter });
+        // under the goal line (upright 8 px down, C1), growing past the goal room's bottom into free felt; then (R54, R55: a
+        // goal that shrinks beats one that steps aside) the goal giving up room down to its least as the bubbles need:
+        // upright, and on desktop where its room is wide enough for its sub-line on one row (SUB_W); sideways it keeps its
+        // own (R56: whole wherever it was)
+        const under = rooms.goal.h - goalH - gap;
+        if (under > 0) places.push({ room: { ...rooms.goal, y: rooms.goal.y + goalH + gap, h: under }, replaces: false, grows: true });
+        const least = Math.min(goalH, goalHeights(scale).short);
+        if ((layout.kind === 'portrait' || (scale === 'desktop' && rooms.goal.w >= SUB_W)) && least < goalH) {
+            places.push({ room: { ...rooms.goal, y: rooms.goal.y + least + gap, h: rooms.goal.h - least - gap }, replaces: false, grows: false, yields: rankAfter });
+        }
         places.push({ room: rooms.goal, replaces: true, grows: true });
     } else {
         places.push({ room: rooms.goal, replaces: false, grows: true });
@@ -226,10 +230,11 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
         tailOf,
         free: (box, replaces) => isFree(box, [...blocked, boxOf(rooms.deck), ...(goal && !replaces ? [goalBox] : []), ...atSeatBoxes, ...nearBoxes]),
     });
-    // the goal gives up only what the bubbles under it need, never below its least (R54); its density follows
-    const goalShown = placedAway?.rest !== undefined ? shownFor(placedAway.used) : goalH;
+    // where the goal yields, it gives up only what the bubbles under it need, never below its least (R54); its density
+    // follows. A grown place stays grown (N1), the goal whole over it
+    const goalShown = placedAway?.yields ? shownFor(placedAway.used) : goalH;
     const shrunk = goalShown < goalH;
-    const away = placedAway && placedAway.rest !== undefined
+    const away = placedAway?.yields
         ? { ...placedAway, room: { ...placedAway.room, y: rooms.goal.y + goalShown + gap, h: stack - goalShown - gap } }
         : placedAway;
     const awayBubbles = away?.bubbles ?? [];
@@ -597,15 +602,13 @@ function linesIn(h: number, form: Form, tail: Tail, scale: LessonScale): number 
 
 /**
  * A place for the bubbles away from their seats (R48): its room, whether it is the goal's (R19), whether it may grow, and
- * upright (R54) how much of it is the strip's own (`rest`): the rest is the goal's, given up only as the bubbles need.
+ * whether the goal gives up room for it (R54, `yields`: the goal's density, ranked, once the bubbles take `used` of it).
  */
 interface Place {
     room: Rect;
     replaces: boolean;
     grows: boolean;
-    rest?: number;
-    /** With `rest`: the goal's density, ranked, once the bubbles take `used` of the place. */
-    rankAfter?: (used: number) => number;
+    yields?: (used: number) => number;
 }
 
 /** Where the bubbles away from their seats show: the place's room (as grown), its form, the bubbles it holds and their tails. */
@@ -617,8 +620,8 @@ interface Away {
     tails: Map<string, Tail>;
     /** How tall the bubbles it holds are, with their gaps. */
     used: number;
-    /** Its place's `rest` (R54). */
-    rest?: number;
+    /** Its place's `yields` (R54). */
+    yields?: (used: number) => number;
 }
 
 /**
@@ -650,25 +653,29 @@ function placeAway(bubbles: CoachBubble[], places: Place[], { scale, tailOf, fre
             used += BUBBLE.gap + height(bubble);
             held.push(bubble);
         }
-        return { room: { ...room, h }, replaces, form, bubbles: held, tails, used, rest: place.rest };
+        return { room: { ...room, h }, replaces, form, bubbles: held, tails, used, yields: place.yields };
     };
-    // the stacked form where it holds as many as the compact one; where the place's goal gives up room (R54), of the forms
-    // that hold the most bubbles, first one that needs none of it (stacked first), else the one that needs the least
+    // the stacked form where it holds as many as the compact one; where the goal gives up room for it (R54), of the forms
+    // that hold the most bubbles, the one that leaves the goal the densest, stacked on a tie (S3's one form)
     const pick = (place: Place, stacked: Away | null, compact: Away | null): Away | null => {
         const usual = stacked && (!compact || stacked.bubbles.length >= compact.bubbles.length) ? stacked : compact;
-        if (place.rest === undefined || !stacked || !compact) return usual;
+        if (!place.yields || !stacked || !compact) return usual;
         const most = [stacked, compact].filter((one) => one.bubbles.length === Math.max(stacked.bubbles.length, compact.bubbles.length));
-        const fits = most.filter((one) => one.used <= place.rest! + 0.5);
-        const after = (one: Away) => place.rankAfter?.(one.used) ?? -one.used;
-        return fits[0] ?? most.reduce((best, one) => (after(one) > after(best) ? one : best));
+        const after = (one: Away) => place.yields!(one.used);
+        return most.reduce((best, one) => (after(one) > after(best) ? one : best));
     };
-    for (const place of places) {
+    // a place where the goal keeps its room first; the goal gives up room (the next place) only where that shows more of
+    // the bubbles (R60) or where the first holds none
+    for (const [i, place] of places.entries()) {
         const best = pick(place, tryForm(place, 'stacked'), tryForm(place, 'compact'));
-        if (best) return best;
+        if (!best) continue;
+        const next = places[i + 1];
+        const more = next?.yields && !place.yields ? pick(next, tryForm(next, 'stacked'), tryForm(next, 'compact')) : null;
+        return more && more.bubbles.length > best.bubbles.length ? more : best;
     }
     if (!lastResort) return null;
     const last = places[places.length - 1];
-    return { room: last.room, replaces: last.replaces, form: 'compact', bubbles: [bubbles[0]], tails: tailsIn(last.room, 'compact'), used: heightOf(bubbles[0], last.room.w, 'compact', 'left', scale), rest: last.rest };
+    return { room: last.room, replaces: last.replaces, form: 'compact', bubbles: [bubbles[0]], tails: tailsIn(last.room, 'compact'), used: heightOf(bubbles[0], last.room.w, 'compact', 'left', scale), yields: last.yields };
 }
 
 /**
