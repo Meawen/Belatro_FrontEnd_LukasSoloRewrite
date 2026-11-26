@@ -4,21 +4,20 @@
 // landing page, Škola bele, the waitlist, a guest's locked page, a friend's table link) are new here, and so are the
 // capacity brakes' refusals there (capacity spec §8). The scene format is documented at the top of e2e/visual.mjs.
 // Selectors are the Croatian catalog's words (src/i18n/catalog/hr.ts).
-import { readFileSync } from 'node:fs';
-import { FROZEN_TIME, fakeToken } from '../lib.mjs';
 import board from './board.mjs';
 import bots from './bots.mjs';
-import capacity, { END_3X, GUESTS_PAUSED, NEW_GAMES_PAUSED, queuedPaused, refusedOn } from './capacity.mjs';
+import capacity, {
+    END_3X, GUEST, GUESTS_PAUSED, NEW_GAMES_PAUSED, door, guestMe, hand2Refused, madeGuest, queuedPaused, refusedOn, signup,
+} from './capacity.mjs';
 import home from './home.mjs';
 import lobby from './lobby.mjs';
 import shell from './shell.mjs';
 
 const BOTH = ['1440x900', '375x812'];
-// a guest (POST /api/auth/guest stores user.guest true; the server names it gost_ and four digits)
-const GUEST = { id: 'g1', username: 'gost_4821', guest: true };
+// the guest, GET /api/auth/signup-status, a guest's own questions and a visitor made a guest are capacity.mjs's
 
-/** GET /api/auth/signup-status (spec §2.2): open, or full (the waitlist). */
-const signup = (open) => ({ 'GET /api/auth/signup-status': { json: { open } } });
+/** The landing page's Botovi door. */
+const botsDoor = door('Botovi');
 
 /** Another area's scene in Croatian at both viewports, under its own name; `extra` overrides. */
 function hr(scenes, from, name, extra = {}) {
@@ -32,71 +31,6 @@ const hrEnd = (from, name) => ['', END_3X.suffix].map((suffix) => {
     const scene = capacity.find((candidate) => candidate.name === `${from}${suffix}`);
     return hr(capacity, `${from}${suffix}`, `${name}${suffix}`, { viewports: scene?.viewports });
 });
-
-/** A guest's own questions (GET /user/me, and no game running). */
-const guestMe = {
-    'GET /user/me': {
-        json: {
-            id: GUEST.id, username: GUEST.username, email: null, pendingEmail: null, emailVerified: false, roles: ['ROLE_USER'],
-            deletionRequested: false, guest: true,
-        },
-    },
-    'GET /user/me/active-game': { status: 204 },
-};
-
-/** A visitor made a guest on the way to a bot game (POST /api/auth/guest: a session the SPA accepts), then the guest's questions. */
-const madeGuest = { 'POST /api/auth/guest': { json: { token: fakeToken(GUEST), user: GUEST, message: null } }, ...guestMe };
-
-/** The landing page's Botovi door (an article named by its heading). */
-const botsDoor = (page) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Botovi', exact: true }) });
-
-/** B8's recording of hand 1, as Škola bele replays it: 16 steps, each a lesson and the move it asks for (or none). */
-const HAND1 = JSON.parse(readFileSync(new URL('../../../src/guide/hand1.recording.json', import.meta.url), 'utf8')).steps;
-
-/**
- * Škola bele's hand 1 on rails to its end, as e2e/gameplay.mjs's learn flow plays it: at each step its lesson shows and is
- * said, then Nastavi, the step's bid, its card (with "Baci + bela" for bela) or the challenge; then hand 2 is refused
- * (capacity spec §8 row 3: the existing bots-away line; Igraj drugo dijeljenje stays, it is the Try again). The guide
- * reads Date for its pauses (the declarations, when play opens), and the harness holds Date still: while this waits, the
- * page's Date moves on with the waiting.
- */
-async function hand2Refused(page) {
-    let now = FROZEN_TIME;
-    const until = async (ready, what) => {
-        for (let waited = 0; waited < 60000; waited += 250) {
-            if (await ready()) return;
-            now += 250;
-            await page.clock.setFixedTime(now);
-            await page.waitForTimeout(250);
-        }
-        throw new Error(`Škola bele never got to ${what}`);
-    };
-    const said = () => page.evaluate(() => (document.querySelector('[data-testid="guide-said"]')?.textContent ?? '').trim() !== '');
-    await page.getByRole('button', { name: 'Podijeli karte', exact: true }).click();
-    for (const { lesson, move } of HAND1) {
-        const panel = page.locator(`[data-testid="lesson-panel"][data-lesson="${lesson}"]`);
-        // the learner is at it: the lesson is said only then
-        await until(async () => (await panel.count()) > 0 && (await said()), `the step ${lesson}`);
-        if (!move) {
-            await panel.getByRole('button', { name: 'Nastavi', exact: true }).click();
-        } else if (move.kind === 'bid') {
-            await page.getByRole('button', { name: 'Zovi Herc', exact: true }).click();
-        } else if (move.kind === 'play') {
-            // the fan's cards overlap, so the click goes to the card itself
-            const card = page.locator(`[data-testid="hand-card"][data-card="${move.card.boja}-${move.card.rank}"]`);
-            await until(() => card.isEnabled(), `${lesson}'s card`);
-            await card.dispatchEvent('click');
-            if (move.declareBela) await page.getByRole('button', { name: 'Baci + bela', exact: true }).click();
-            await until(async () => (await card.count()) === 0, `${lesson}'s card leaving the hand`);
-        } else {
-            await page.getByTestId('hand-result').getByRole('button', { name: 'Prijavi prekršaj', exact: true }).click();
-        }
-    }
-    const done = page.getByRole('heading', { level: 1, name: 'Prvo dijeljenje je gotovo', exact: true });
-    await until(() => done.isVisible(), 'the end of hand 1');
-    await page.getByRole('button', { name: 'Igraj drugo dijeljenje', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: 'Botovi trenutno nisu dostupni.' }).waitFor();
-}
 
 /** Škola bele: deals hand 1 and waits for its first lesson ("Licitacija") with Nastavi. */
 async function firstLesson(page) {
@@ -196,10 +130,15 @@ export default [
     {
         name: 'hr-guide-hand2-refused', path: '/learn', viewports: BOTH, lang: 'hr', user: null, fullPage: true,
         api: [{ 'POST /api/public/guide-events': { status: 204 } }, madeGuest, { 'POST /lobbies/bot-game': NEW_GAMES_PAUSED }],
-        setup: hand2Refused,
+        setup: hand2Refused({
+            deal: 'Podijeli karte', next: 'Nastavi', call: 'Zovi Herc', playBela: 'Baci + bela', challenge: 'Prijavi prekršaj',
+            done: 'Prvo dijeljenje je gotovo', play: 'Igraj drugo dijeljenje', botsAway: 'Botovi trenutno nisu dostupni.',
+        }),
     },
     // Doma's Igraj odmah refused while new games are paused: the banner in Protiv botova, with Pokušaj ponovno
     hr(capacity, 'capacity-doma-paused', 'hr-doma-paused', { setup: refusedOn('Igraj odmah', 'Nove partije su na kratkoj pauzi') }),
+    // the host's Počni partiju at a full table (three bots) refused: the same banner above the table, host only
+    hr(capacity, 'capacity-table-paused', 'hr-table-paused', { setup: refusedOn('Počni partiju', 'Nove partije su na kratkoj pauzi') }),
     // queued while matchmaking is paused: the line under the queue status
     hr(capacity, 'capacity-ranked-paused', 'hr-ranked-paused', {
         setup: queuedPaused('Prekini potragu', 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.', 'Pokušaj odmah'),
@@ -209,6 +148,9 @@ export default [
     // a guest's Ajmo još jednu! refused while guests wait: Ajmo još jednu! (the retry) and Natrag, then Puno je igrača with
     // Registriraj se, the main button (no Pokušaj ponovno, no Igraj s ljudima)
     ...hrEnd('capacity-rematch-refused', 'hr-rematch-refused'),
+    // a member's Ajmo još jednu! refused while new games are paused: Ajmo još jednu! stays the main button (the retry),
+    // then the way home, the paused notice's words and the match's details
+    ...hrEnd('capacity-rematch-paused', 'hr-rematch-paused'),
     // /admin's Nove partije at a busy moment: Samo računi, the tiles, the limits and their footnote (a phone: the tiles)
     hr(capacity, 'capacity-admin', 'hr-admin-capacity'),
     // the same on a phone, scrolled to the limits and their footnote
