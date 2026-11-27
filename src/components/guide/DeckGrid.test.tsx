@@ -85,4 +85,43 @@ describe('DeckGrid (Škola bele redesign §5.8)', () => {
         expect(screen.queryAllByRole('button')).toHaveLength(0)
         expect(slots()).toHaveLength(32)
     })
+
+    test('finishLarge (Task 10b, S1): the finish\'s faces 44 wide off a phone, 3 apart, still buttons', () => {
+        const all = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+        render(<MotionProvider><DeckGrid cards={all} trump="HERC" size="finishLarge" onPick={vi.fn()} label="Deck 32 / 32" /></MotionProvider>)
+        const buttons = within(screen.getByRole('group', { name: 'Deck 32 / 32' })).getAllByRole('button')
+        expect(buttons).toHaveLength(32)
+        buttons.forEach((one) => expect(one.querySelector<HTMLElement>('[data-fill] .ui-card')!.style.width, one.dataset.slot).toBe('44px'))
+        expect(slots()[0]).toHaveClass('w-[44px]', 'aspect-[71/95]')
+        expect(document.querySelector('[data-size="finishLarge"]')).toHaveClass('gap-[3px]')
+    })
+
+    test('row labels (Task 10b, M3): each suit row starts with its suit\'s icon, and the trump row has its tag over it', () => {
+        const all = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+        render(<MotionProvider><DeckGrid cards={all} trump="KARA" size="finish" onPick={vi.fn()} label="Deck 32 / 32" rowLabels={{ trump: 'trump' }} /></MotionProvider>)
+        const rows = [...document.querySelectorAll<HTMLElement>('[data-row]')]
+        rows.forEach((row) => {
+            // the icon first, before the eight slots; decorative (the buttons name their cards)
+            const label = row.firstElementChild as HTMLElement
+            expect(label, row.dataset.row).toHaveAttribute('data-label', row.dataset.row)
+            expect(label.querySelector('img'), row.dataset.row).toHaveAttribute('src', expect.stringContaining(`${row.dataset.row!.toLowerCase()}Icon.png`))
+            expect(label).toHaveAttribute('aria-hidden', 'true')
+            expect(row.querySelectorAll('[data-slot]')).toHaveLength(8)
+        })
+        // one tag, in the accent, right over the trump row; it is read with the deck (the group's first words)
+        const tags = [...document.querySelectorAll<HTMLElement>('[data-trump-tag]')]
+        expect(tags).toHaveLength(1)
+        expect(tags[0].nextElementSibling).toBe(rows[1])
+        expect(tags[0]).toHaveTextContent(/^trump$/)
+        expect(tags[0].querySelector('.ui-tag')).toHaveClass('bg-accent', 'text-ink')
+        expect(within(screen.getByRole('group', { name: 'Deck 32 / 32' })).getByText('trump')).toBeInTheDocument()
+        // the 32 buttons stay what they were
+        expect(screen.getAllByRole('button')).toHaveLength(32)
+    })
+
+    test('no row labels without rowLabels: the board\'s decks look as before (G6)', () => {
+        render(<MotionProvider><DeckGrid cards={[]} trump="HERC" size="compact" /></MotionProvider>)
+        expect(document.querySelectorAll('[data-label], [data-trump-tag], img')).toHaveLength(0)
+        document.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => expect(row.firstElementChild).toHaveAttribute('data-slot'))
+    })
 })

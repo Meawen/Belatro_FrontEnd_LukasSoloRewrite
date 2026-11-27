@@ -93,3 +93,36 @@ export async function playHand1({ from, until }: { from?: LessonKey; until?: Les
     }
     await advanceUntil(() => screen.queryByTestId('guide-finish') !== null, 'the finish');
 }
+
+/** Does one media feature, "(min-width: 480px)" or "(orientation: landscape)", hold for a window this size? */
+function holds(feature: string, width: number, height: number): boolean {
+    const [name, value = ''] = feature.trim().replace(/^\(|\)$/g, '').split(':').map((part) => part.trim());
+    const px = Number.parseFloat(value);
+    switch (name) {
+        // MotionProvider's question: motion as usual
+        case 'prefers-reduced-motion': return false;
+        case 'orientation': return value === (width > height ? 'landscape' : 'portrait');
+        case 'min-width': return width >= px;
+        case 'max-width': return width <= px;
+        case 'min-height': return height >= px;
+        case 'max-height': return height <= px;
+        default: throw new Error(`no stub for ${feature}`);
+    }
+}
+
+/**
+ * The window is `width` × `height` (Task 10b: the start card's and the finish's layouts): innerWidth, innerHeight and
+ * matchMedia, whose features joined by "and" each hold or not. vi.unstubAllGlobals() undoes it.
+ */
+export function windowOf(width: number, height: number): void {
+    vi.stubGlobal('innerWidth', width);
+    vi.stubGlobal('innerHeight', height);
+    vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.split(/\s+and\s+/).every((feature) => holds(feature, width, height)),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+    }));
+}

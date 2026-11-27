@@ -1543,12 +1543,15 @@ export const en = {
         deck: {
             label: (n: number) => `Deck ${n} / 32`,
         },
-        // the finish (§5.9): its pixel title over the full deck, one line, the ways on (hand 2, again; Exit is
-        // guide.exit), the guest's line (signed out only), and a tapped card's points ("Decko Herc" as cards.card names it).
-        // The line says what the Croatian says since R28 (the deck holds a hand's 32 cards), not the sketch's draft.
+        // the finish (§5.9): its pixel title over the full deck, the ways on (hand 2, again; Exit is guide.exit), the
+        // guest's line (signed out only), and a tapped card's points ("Decko Herc" as cards.card names it). Task 10b
+        // (owner-gated drafts): the line under the deck invites a tap (M3, for R28's statement), Stipe's bubble as he comes
+        // back with the coffee (C8, a bubble line), and the tag over the trump row (its caption type sets it in capitals)
         finish: {
             title: 'THE DECK IS YOURS.',
-            line: 'All 32 cards of one hand are in your deck.',
+            tap: "Tap a card, see what it's worth.",
+            coffee: "Here's your coffee. The seat's yours.",
+            trump: 'trump',
             play: 'Play hand 2',
             again: 'Replay Bela school',
             guest: "You'll play as a guest: no account needed.",

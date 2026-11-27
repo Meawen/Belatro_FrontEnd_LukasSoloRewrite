@@ -1,0 +1,188 @@
+import { describe, test, expect, vi, afterEach } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { MotionProvider } from '../../motion/MotionProvider'
+import { en } from '../../i18n/catalog/en'
+import { windowOf } from '../../guide/testing'
+import { Finish, type FinishProps } from './Finish'
+
+// The finish (redesign §5.9, Task 10b): the full deck with its points, the hand's score, Stipe back with the coffee,
+// and the ways on, every one of them on screen at every size (editor review M1, M3, S1, C3, C4, C8)
+
+const SUITS = ['HERC', 'KARA', 'PIK', 'TREF']
+const RANKS = ['SEDMICA', 'OSMICA', 'DEVETKA', 'DESETKA', 'DECKO', 'BABA', 'KRALJ', 'AS']
+const ALL = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+
+afterEach(() => {
+    vi.unstubAllGlobals()
+})
+
+const props = (more: Partial<FinishProps> = {}): FinishProps => ({
+    deck: ALL,
+    trump: 'HERC',
+    score: { us: 232, them: 0 },
+    speaker: 'Stipe',
+    signedOut: true,
+    onAgain: vi.fn(),
+    exit: { line: 'Back to the start page', onExit: vi.fn() },
+    ...more,
+})
+
+function renderFinish(more: Partial<FinishProps> = {}) {
+    return render(<MemoryRouter><MotionProvider><Finish {...props(more)} /></MotionProvider></MemoryRouter>)
+}
+
+const finish = () => screen.getByTestId('guide-finish')
+const deckGroup = () => within(finish()).getByRole('group', { name: 'Deck 32 / 32' })
+const points = () => screen.getByTestId('guide-points')
+const column = (which: 'deck' | 'actions') => finish().querySelector<HTMLElement>(`[data-column="${which}"]`)!
+const ACTIONS = ['Play hand 2', 'Replay Bela school', 'Exit']
+
+describe('the finish on every screen (M1, S1)', () => {
+    test.each([[812, 375], [667, 323], [844, 340], [851, 329], [915, 332]])(
+        'a short landscape window, %i×%i: two columns, the deck on the left, the lines and every action on the right',
+        (width, height) => {
+            windowOf(width, height)
+            renderFinish()
+            expect(finish()).toHaveAttribute('data-layout', 'split')
+            // about 760 wide, two columns side by side
+            expect(finish()).toHaveClass('max-w-[760px]')
+            expect(finish().querySelector('[data-columns]')).toHaveClass('grid', 'grid-cols-[auto_minmax(0,1fr)]')
+            const deck = column('deck')
+            const actions = column('actions')
+            expect(within(deck).getByRole('heading', { level: 1, name: en.guide.finish.title })).toBeInTheDocument()
+            expect(within(deck).getByTestId('guide-score')).toBeInTheDocument()
+            expect(within(deck).getByRole('group', { name: 'Deck 32 / 32' })).toBeInTheDocument()
+            expect(within(deck).getByTestId('guide-points')).toBeInTheDocument()
+            // the right column: the lines, then the ways on, centred on the deck
+            expect(actions).toHaveClass('self-center')
+            expect(within(actions).getByText(en.guide.finish.tap)).toBeInTheDocument()
+            expect(within(actions).getByText(en.guide.finish.guest)).toBeInTheDocument()
+            for (const name of ACTIONS) expect(within(actions).getByRole('button', { name }), name).toBeInTheDocument()
+            for (const name of ACTIONS) expect(within(deck).queryByRole('button', { name }), name).toBeNull()
+            // the deck isn't shrunk to fit: the 30-px faces
+            expect(deckGroup()).toHaveAttribute('data-size', 'finish')
+            // Stipe heads the right column there: over the heading the left column has no room for him at 667×323
+            expect(actions.firstElementChild).toBe(screen.getByTestId('guide-coffee'))
+        },
+    )
+
+    test('an upright phone, 375×812: one column, the 30-px faces, the panel as wide as the window allows', () => {
+        windowOf(375, 812)
+        renderFinish()
+        expect(finish()).toHaveAttribute('data-layout', 'narrow')
+        expect(finish()).toHaveClass('max-w-md', 'p-4')
+        expect(finish().querySelector('[data-columns]')).toHaveClass('flex', 'flex-col')
+        expect(deckGroup()).toHaveAttribute('data-size', 'finish')
+        // the deck first, then the lines and the ways on, in reading order
+        expect(column('deck').compareDocumentPosition(column('actions')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        for (const name of ACTIONS) expect(within(column('actions')).getByRole('button', { name }), name).toBeInTheDocument()
+    })
+
+    test('off a phone, 1440×900: one column, the 44-px faces (S1)', () => {
+        windowOf(1440, 900)
+        renderFinish()
+        expect(finish()).toHaveAttribute('data-layout', 'wide')
+        expect(finish()).toHaveClass('max-w-md', 'p-6')
+        expect(finish().querySelector('[data-columns]')).toHaveClass('flex', 'flex-col')
+        expect(deckGroup()).toHaveAttribute('data-size', 'finishLarge')
+        expect(deckGroup().querySelector<HTMLElement>('[data-fill] .ui-card')!.style.width).toBe('44px')
+    })
+
+    test('a window 479 wide keeps the 30-px faces; 480 and up has room for the 44-px row with its icons', () => {
+        windowOf(479, 900)
+        const { unmount } = renderFinish()
+        expect(deckGroup()).toHaveAttribute('data-size', 'finish')
+        unmount()
+        windowOf(480, 900)
+        renderFinish()
+        expect(deckGroup()).toHaveAttribute('data-size', 'finishLarge')
+    })
+})
+
+describe('the finish teaches the points (M3, C4)', () => {
+    test('it arrives with the trump Decko picked and its points shown; tapping another card changes them', async () => {
+        const user = userEvent.setup()
+        renderFinish()
+        const jack = within(deckGroup()).getByRole('button', { name: 'Decko Herc' })
+        expect(jack).toHaveAttribute('aria-pressed', 'true')
+        expect(points()).toHaveTextContent(/^Decko Herc: 20 in trump, 2 otherwise$/)
+        expect(points()).toHaveAttribute('aria-live', 'polite')
+        // the numerals in the pixel face at callout size, the words in the system font
+        expect([...points().querySelectorAll('.font-pix')].map((one) => one.textContent)).toEqual(['20', '2'])
+        expect(points()).toHaveClass('t-callout')
+        expect(points().querySelector('.font-pix')!.parentElement).toBe(points())
+        fireEvent.click(within(deckGroup()).getByRole('button', { name: '9 Karo' }))
+        expect(points()).toHaveTextContent(/^9 Karo: 14 in trump, 0 otherwise$/)
+        // the card's own digit isn't a point: only the two numbers are pixel numerals
+        expect([...points().querySelectorAll('.font-pix')].map((one) => one.textContent)).toEqual(['14', '0'])
+        expect(within(deckGroup()).getAllByRole('button', { pressed: true })).toEqual([within(deckGroup()).getByRole('button', { name: '9 Karo' })])
+        // the keyboard as before: Enter on a slot picks it
+        within(deckGroup()).getByRole('button', { name: '10 Tref' }).focus()
+        await user.keyboard('{Enter}')
+        expect(points()).toHaveTextContent(/^10 Tref: 10 in trump, 10 otherwise$/)
+        expect(within(deckGroup()).getByRole('button', { name: '10 Tref' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    test('with no trump, nothing is picked and the line keeps its height empty', () => {
+        renderFinish({ trump: null })
+        expect(within(deckGroup()).queryAllByRole('button', { pressed: true })).toHaveLength(0)
+        expect(points().textContent).toBe('')
+    })
+
+    test('an invitation to tap replaces the statement line', () => {
+        renderFinish()
+        expect(within(finish()).getByText(en.guide.finish.tap)).toHaveClass('t-callout')
+        expect(within(finish()).queryByText('All 32 cards of one hand are in your deck.')).toBeNull()
+    })
+
+    test('each suit row has its icon; the trump row has the trump tag', () => {
+        renderFinish({ trump: 'HERC' })
+        expect(deckGroup().querySelectorAll('[data-row] > [data-label] img')).toHaveLength(4)
+        const tag = deckGroup().querySelector<HTMLElement>('[data-trump-tag]')!
+        expect(tag).toHaveTextContent(new RegExp(`^${en.guide.finish.trump}$`))
+        expect(tag.nextElementSibling).toHaveAttribute('data-row', 'HERC')
+    })
+})
+
+describe('the finish closes the story (C3, C8)', () => {
+    test('under the heading, the hand\'s score in pixel numerals: Mi, then Vi', () => {
+        renderFinish({ score: { us: 232, them: 0 } })
+        const heading = within(finish()).getByRole('heading', { level: 1, name: en.guide.finish.title })
+        const score = screen.getByTestId('guide-score')
+        expect(heading.nextElementSibling).toBe(score)
+        expect(score).toHaveTextContent(/^Mi232·Vi0$/)
+        expect([...score.querySelectorAll('.t-score')].map((one) => one.textContent)).toEqual(['232', '0'])
+        // whatever the recording ended on, not a fixed 232
+        renderFinish({ score: { us: 162, them: 70 } })
+        expect(screen.getAllByTestId('guide-score')[1]).toHaveTextContent(/^Mi162·Vi70$/)
+    })
+
+    test('Stipe comes back with the coffee: one bubble in the lesson\'s form, over the heading, for the eye only', () => {
+        windowOf(375, 812)
+        renderFinish()
+        const bubble = screen.getByTestId('guide-coffee')
+        // the page's live region says it (LearnPage); the bubble is for the eye
+        expect(bubble).toHaveAttribute('aria-hidden', 'true')
+        expect(bubble).toHaveClass('board-lesson__bubble')
+        // his name in his team's colour (my team, A) over the line; the pixel tail at its bottom left, as at his seat
+        expect(bubble.querySelector('.board-lesson__name')).toHaveTextContent(/^Stipe$/)
+        expect(bubble.querySelector('.board-lesson__name')).toHaveClass('t-caption', 'text-team-a')
+        expect(bubble.querySelector('.board-lesson__line')).toHaveTextContent(en.guide.finish.coffee)
+        expect(bubble.querySelector('.board-lesson__line')).toHaveClass('t-footnote')
+        expect(bubble.querySelector('.board-lesson__tail')).toHaveAttribute('data-side', 'bottom-left')
+        expect(bubble).toHaveStyle({ maxWidth: '220px' })
+        // right over the heading
+        expect(bubble.nextElementSibling).toBe(within(finish()).getByRole('heading', { level: 1 }))
+        expect(screen.getAllByTestId('guide-coffee')).toHaveLength(1)
+    })
+
+    test('off a phone the bubble takes the callout type, 280 wide at most, as the board\'s on desktop', () => {
+        windowOf(1440, 900)
+        renderFinish()
+        const bubble = screen.getByTestId('guide-coffee')
+        expect(bubble.querySelector('.board-lesson__line')).toHaveClass('t-callout')
+        expect(bubble).toHaveStyle({ maxWidth: '280px' })
+    })
+})

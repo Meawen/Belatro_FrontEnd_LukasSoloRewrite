@@ -54,6 +54,8 @@ function bubbles(c: Catalog): [string, string][] {
         ...texts(beat, 'beat'),
         ['bid.pass', bid.pass],
         ...Object.values(c.cards.suit).map((suit): [string, string] => [`bid.call(${suit})`, bid.call(suit)]),
+        // Stipe back with the coffee, at the finish (Task 10b, C8)
+        ['finish.coffee', c.guide.finish.coffee],
     ]
 }
 
@@ -120,9 +122,8 @@ describe("Škola bele's lesson copy (redesign spec §5.4, §5.5, §5.10, §5.11)
         expect(en.guide.beat.foulSeen).toEqual(['Kralj Tref? So he had Tref when he trumped!'])
         // R27: the challenge's goal names the board's button (the draft said "Report the foul.")
         expect(en.guide.goal.challenge.goal).toBe(`${en.board.challenge.button} the foul.`)
-        // R28: no gendered participle for the learner (the drafts said "Sve si ih odigrao" and "Pali ste!")
-        expect(hr.guide.finish.line).toBe('Sve 32 karte jednog dijeljenja su u tvom špilu.')
-        expect(en.guide.finish.line).toBe('All 32 cards of one hand are in your deck.')
+        // R28: no gendered participle for the learner (the drafts said "Sve si ih odigrao" and "Pali ste!"); the finish's
+        // statement line it corrected is gone since Task 10b (M3: an invitation to tap)
         expect(hr.guide.beat.padanje[0]).toBe('Pad! Svih 232 je naše.')
         // R28: "a ti imaš" (the drafts said "a imaš"), and "Baš na vrijeme!" (the draft said "Točno sad!")
         expect(hr.guide.say.illegal.bela).toBe('Ivo je otvorio Hercom, a ti imaš Herc.')
@@ -148,6 +149,17 @@ describe("Škola bele's lesson copy (redesign spec §5.4, §5.5, §5.10, §5.11)
         const jack = (c: Catalog) => c.cards.card(c.cards.rank.DECKO, c.cards.suit.HERC)
         expect(hr.guide.finish.points(jack(hr), 20, 2)).toBe('Dečko Herc: u adutu 20, inače 2')
         expect(en.guide.finish.points(jack(en), 20, 2)).toBe('Decko Herc: 20 in trump, 2 otherwise')
+    })
+
+    test("the finish's lines since Task 10b (M3, C8): an invitation to tap for the statement, Stipe's coffee, the trump row's tag", () => {
+        expect('line' in hr.guide.finish).toBe(false)
+        expect('line' in en.guide.finish).toBe(false)
+        expect(hr.guide.finish.tap).toBe('Dirni kartu, vidi koliko nosi.')
+        expect(en.guide.finish.tap).toBe("Tap a card, see what it's worth.")
+        expect(hr.guide.finish.coffee).toBe('Evo kave. Mjesto je tvoje.')
+        expect(en.guide.finish.coffee).toBe("Here's your coffee. The seat's yours.")
+        expect(hr.guide.finish.trump).toBe('adut')
+        expect(en.guide.finish.trump).toBe('trump')
     })
 
     test('a move\'s "Zašto?" starts with the rule of the beats before it (spec §5.10)', () => {

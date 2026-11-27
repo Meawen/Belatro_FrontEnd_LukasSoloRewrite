@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { LearnPage } from './LearnPage'
-import { advance, advanceUntil, click, playHand1, reach } from '../guide/testing'
+import { advance, advanceUntil, click, playHand1, reach, windowOf } from '../guide/testing'
 import { LESSONS, holdMs } from '../guide/script'
 import { authService } from '../services/authService'
 import { ApiError } from '../services/api'
@@ -11,6 +11,11 @@ import { userService } from '../services/userService'
 import { Toaster } from '../components/ui/Toast'
 import { en } from '../i18n/catalog/en'
 import { setLang } from '../i18n/lang'
+import hand1 from '../guide/hand1.recording.json'
+import type { PublicGameView } from '../types/game'
+
+/** B8's recording, as far as these tests read it: each private frame's public part. */
+interface Recording { frames: { channel: 'public' | 'private'; body: { publicPart?: PublicGameView } }[] }
 
 // Škola bele (open beta §7, redesign §5): /learn, signed in or out. The start card, then hand 1 replayed from B8's
 // recording on the real board as ten puzzle moments and story beats, then the finish. The whole board renders, so a
@@ -48,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     auth.isAuthenticated = false
     auth.guest = false
 })
@@ -139,6 +145,47 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         // no lesson panel any more: the lesson layer
         expect(screen.queryByTestId('coach-panel')).toBeNull()
         expect(calls()).toEqual([['started']])
+    })
+
+    test('S8: the start card sits at the table, as the board seats the cast; nothing is asked and no timer runs before Sjedni za stol', async () => {
+        const fetches = vi.spyOn(globalThis, 'fetch')
+        fake()
+        renderLearn()
+        const cast = screen.getByTestId('guide-table')
+        expect(cast).toHaveAttribute('aria-hidden', 'true')
+        expect(cast).toHaveAttribute('inert')
+        const plates = [...cast.querySelectorAll<HTMLElement>('.board-seat__name')].map((one) => [one.dataset.position!, one.textContent!])
+        expect(plates).toEqual([['partner', 'Mara'], ['left', 'Ana'], ['right', 'Ivo']])
+        // the card waits as long as it likes: no timer, interval or animation frame is pending behind it, so none will ever
+        // fire, nothing is asked and nothing counted. (jsdom's own 0-ms task as the primary takes focus, its selection's,
+        // runs first: Selection-impl's _associateRange)
+        await advance(0)
+        expect(vi.getTimerCount()).toBe(0)
+        expect(fetches).not.toHaveBeenCalled()
+        expect(calls()).toEqual([])
+        expect(screen.getByTestId('guide-start')).toBeInTheDocument()
+        // the plates are the board's: each name where the board seats it, with its team. The board deals under real timers:
+        // mounted under fake ones, motion's frame loop would wait on a frame the next test never runs
+        vi.useRealTimers()
+        click(button('Take a seat'))
+        for (const [position, name] of plates) {
+            const seat = document.querySelector<HTMLElement>(`[data-testid^="seat-"][data-position="${position}"]`)!
+            expect(seat.querySelector('.board-seat__label'), position).toHaveTextContent(new RegExp(`^${name}$`))
+            const team = cast.querySelector(`[data-position="${position}"] .board-seat__team`)!.className
+            expect(seat.querySelector('.board-seat__team')!.className, position).toBe(team)
+        }
+    })
+
+    test('on a short landscape window (667×323) the start card is the tighter one, and the felt keeps no padding above or under it', () => {
+        windowOf(667, 323)
+        renderLearn()
+        expect(screen.getByTestId('guide-start')).toHaveAttribute('data-compact', 'true')
+        expect(screen.getByTestId('guide-start').parentElement).toHaveClass('px-2', 'py-0')
+        cleanup()
+        windowOf(375, 812)
+        renderLearn()
+        expect(screen.getByTestId('guide-start')).not.toHaveAttribute('data-compact')
+        expect(screen.getByTestId('guide-start').parentElement).toHaveClass('p-4')
     })
 
     test('the opener: my plate says Stipe until his line, then Ti', async () => {
@@ -401,11 +448,11 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         expect(within(finish()).getByRole('heading', { level: 1, name: en.guide.finish.title })).toHaveFocus()
         expect(finish().querySelectorAll('[data-slot][data-got]')).toHaveLength(32)
         expect(within(finishDeck()).getAllByRole('button')).toHaveLength(32)
-        expect(within(finish()).getByText(en.guide.finish.line)).toBeInTheDocument()
+        expect(within(finish()).getByText(en.guide.finish.tap)).toBeInTheDocument()
         expect(table()).toBeNull()
     })
 
-    test('the finish: tapping a card shows its points', async () => {
+    test('the finish arrives with the trump Decko picked and its points shown (M3); tapping a card shows its points', async () => {
         fake()
         renderLearn()
         await playHand1()
@@ -413,15 +460,42 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         expect(slots).toHaveLength(32)
         // a face on every slot: the card art (spec §5.9), not a suit block
         slots.forEach((slot) => expect(slot.querySelector('.ui-card'), slot.getAttribute('aria-label')!).not.toBeNull())
+        // hand 1's trump is Herc: its Decko, bela's most surprising number, before any tap
         const points = screen.getByTestId('guide-points')
-        expect(points.textContent).toBe('')
+        expect(points).toHaveTextContent(/^Decko Herc: 20 in trump, 2 otherwise$/)
         expect(points).toHaveAttribute('aria-live', 'polite')
-        click(within(finishDeck()).getByRole('button', { name: 'Decko Herc' }))
-        expect(points).toHaveTextContent('Decko Herc: 20 in trump, 2 otherwise')
         expect(within(finishDeck()).getByRole('button', { name: 'Decko Herc' })).toHaveAttribute('aria-pressed', 'true')
+        // the trump row says so
+        expect(finishDeck().querySelector('[data-trump-tag]')!.nextElementSibling).toHaveAttribute('data-row', 'HERC')
         click(within(finishDeck()).getByRole('button', { name: '9 Karo' }))
         expect(points).toHaveTextContent('9 Karo: 14 in trump, 0 otherwise')
         expect(within(finishDeck()).getAllByRole('button', { pressed: true })).toEqual([within(finishDeck()).getByRole('button', { name: '9 Karo' })])
+    })
+
+    test('the finish closes the story (C3, C8): the score as the recording ends it, and Stipe\'s coffee, said once', async () => {
+        fake()
+        renderLearn()
+        await playHand1()
+        // the recording's last view: its team scores, mine first (no fixed 232 here)
+        const views = (hand1 as unknown as Recording).frames.filter((frame) => frame.channel === 'private').map((frame) => frame.body.publicPart!)
+        const last = views.at(-1)!
+        const mineA = last.teamA.some((seat) => seat.id === hand1.me)
+        const [us, them] = mineA ? [last.teamAScore, last.teamBScore] : [last.teamBScore, last.teamAScore]
+        expect(screen.getByTestId('guide-score')).toHaveTextContent(new RegExp(`^Mi${us}·Vi${them}$`))
+        // Stipe back over the heading, for the eye; the live region says his line, once
+        expect(screen.getByTestId('guide-coffee')).toHaveTextContent(`Stipe${en.guide.finish.coffee}`)
+        const line = `Stipe: ${en.guide.finish.coffee}`
+        const spokenOnce = within(said()).getByText(line)
+        // the hand's lines are gone with the board: the region holds his line alone
+        expect(said().children).toHaveLength(1)
+        // a tap, and time, change nothing there: the same node, so nothing is said again
+        click(within(finishDeck()).getByRole('button', { name: '9 Karo' }))
+        await advance(10_000)
+        expect(within(said()).getByText(line)).toBe(spokenOnce)
+        expect(said().children).toHaveLength(1)
+        // Replay: the line goes with the finish
+        click(button('Replay Bela school'))
+        expect(said().textContent).toBe('')
     })
 
     test('Ponovi goes back to the start card with an empty deck', async () => {
@@ -693,12 +767,18 @@ describe('the finish starts hand 2 (open beta §7.3, §8; redesign §5.9)', () =
         try {
             act(() => setLang('hr'))
             expect(screen.getByRole('heading', { level: 1, name: 'ŠPIL JE TVOJ.' })).toBeInTheDocument()
-            expect(screen.getByText('Sve 32 karte jednog dijeljenja su u tvom špilu.')).toBeInTheDocument()
+            expect(screen.getByText('Dirni kartu, vidi koliko nosi.')).toBeInTheDocument()
+            expect(screen.queryByText('Sve 32 karte jednog dijeljenja su u tvom špilu.')).not.toBeInTheDocument()
             expect(screen.getByText('Igrat ćeš kao gost, račun ti ne treba.')).toBeInTheDocument()
             expect(button('Igraj drugo dijeljenje')).toBeInTheDocument()
             expect(button('Ponovi Školu bele')).toBeInTheDocument()
-            click(within(finish()).getByRole('button', { name: 'Dečko Herc' }))
+            expect(screen.getByTestId('guide-coffee')).toHaveTextContent('StipeEvo kave. Mjesto je tvoje.')
+            expect(said()).toHaveTextContent('Stipe: Evo kave. Mjesto je tvoje.')
+            expect(within(finish()).getByText('adut')).toBeInTheDocument()
+            // the trump Decko, picked on arrival
             expect(screen.getByTestId('guide-points')).toHaveTextContent('Dečko Herc: u adutu 20, inače 2')
+            click(within(finish()).getByRole('button', { name: '9 Karo' }))
+            expect(screen.getByTestId('guide-points')).toHaveTextContent('9 Karo: u adutu 14, inače 0')
             cleanup()
         } finally {
             setLang('en')

@@ -1166,10 +1166,12 @@ export const hr = {
         deck: {
             label: (n: number) => `Špil ${n} / 32`,
         },
-        // the line has no gendered participle for the learner, unlike the sketch's "Sve si ih odigrao" (R28)
+        // Task 10b (owner-gated drafts): an invitation to tap (M3), Stipe back with the coffee (C8), the trump row's tag
         finish: {
             title: 'ŠPIL JE TVOJ.',
-            line: 'Sve 32 karte jednog dijeljenja su u tvom špilu.',
+            tap: 'Dirni kartu, vidi koliko nosi.',
+            coffee: 'Evo kave. Mjesto je tvoje.',
+            trump: 'adut',
             play: 'Igraj drugo dijeljenje',
             again: 'Ponovi Školu bele',
             guest: 'Igrat ćeš kao gost, račun ti ne treba.',

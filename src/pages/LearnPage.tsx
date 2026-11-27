@@ -9,11 +9,12 @@ import { Board } from '../components/board/Board';
 import type { Coach, CoachBubble } from '../components/board/coach';
 import type { CardId } from '../components/board/model/rules';
 import { BOJE, SUIT_LABEL } from '../components/game/gameView';
-import { Finish } from '../components/guide/Finish';
+import { Finish, SHORT_LANDSCAPE, type FinishProps } from '../components/guide/Finish';
 import type { GuideExitProps } from '../components/guide/GuideExit';
-import { StartCard } from '../components/guide/StartCard';
+import { StartCard, type StartCardProps } from '../components/guide/StartCard';
 import { WhySheet } from '../components/guide/WhySheet';
-import { Panel } from '../components/ui/Panel';
+import { useMediaQuery } from '../components/layout/useMediaQuery';
+import { cx } from '../components/ui/cx';
 import { useAuth } from '../hooks/useAuth';
 import { usePageTitle } from '../routing/usePageTitle';
 import { preloadCardArt } from '../services/cardArt';
@@ -37,6 +38,12 @@ const nameOf = (seat: string) => NAMES[seat] ?? seat;
  */
 const CAST: Readonly<Record<string, string>> = { mara: NAMES.mara, ivo: NAMES.ivo, ana: NAMES.ana };
 const STIPE: Readonly<Record<string, string>> = { ...CAST, [HAND1.me]: NAMES.ti };
+/** The start card's table (Task 10b, S8): the cast where the board seats them in the recording, Mara on my team. */
+const TABLE: StartCardProps['cast'] = {
+    partner: { name: NAMES.mara, team: 'A' },
+    left: { name: NAMES.ana, team: 'B' },
+    right: { name: NAMES.ivo, team: 'B' },
+};
 
 /** A beat's lines (t.guide.beat), in BEAT_SEATS' order; none for a move. */
 const beatLines = (t: T, lesson: LessonKey): readonly string[] => (t.guide.beat as Partial<Record<LessonKey, string[]>>)[lesson] ?? [];
@@ -135,15 +142,20 @@ function GuideHand({ member, exit, said, onDone }: {
     exit: GuideExitProps;
     /** The page's live region. */
     said: HTMLElement | null;
-    onDone: (deck: CardId[], trump: Boja | null) => void;
+    onDone: (deck: CardId[], trump: Boja | null, score: FinishProps['score']) => void;
 }) {
     const t = useT();
     // a beat holds for its lines, one after another (§5.5)
     const r = useGuideReplay(HAND1, (step: GuideStep) => beatLines(t, step.lesson).reduce((sum, line) => sum + holdMs(line), 0));
     const { done, step, ready, deck, trump } = r;
+    // the hand's score as the recording ends it, my team's first (Task 10b, C3): the latest view's, hand 1 starting at 0–0
+    const view = r.state.publicView;
+    const mine = view.teamA.some((seat) => seat.id === HAND1.me);
+    const us = mine ? view.teamAScore : view.teamBScore;
+    const them = mine ? view.teamBScore : view.teamAScore;
     useEffect(() => {
-        if (done) onDone(deck, trump);
-    }, [done, onDone, deck, trump]);
+        if (done) onDone(deck, trump, { us, them });
+    }, [done, onDone, deck, trump, us, them]);
 
     // the table pauses while the game menu (the board says so) or "Zašto?" is open
     const holds = useRef({ menu: false, why: false });
@@ -231,11 +243,12 @@ function GuideHand({ member, exit, said, onDone }: {
 }
 
 /**
- * Škola bele (/learn, open beta §7, redesign §5): signed in or out, outside the shell, on the felt. The start card, hand
- * 1 replayed from B8's recording on the real board, then the finish with the full deck and hand 2. Until the learner
- * starts hand 2, the page sends the server only its two counts (spec §9: `started` at "Sjedni za stol", `hand1` when the
- * finish shows; no token, every answer ignored). Exit goes Home for a member, to the start page for a guest or a
- * visitor. One polite live region, for the whole page, says the lesson (Ruling 69).
+ * Škola bele (/learn, open beta §7, redesign §5): signed in or out, outside the shell, on the felt. The start card at
+ * its table, hand 1 replayed from B8's recording on the real board, then the finish with the full deck, the score the
+ * recording ends on, Stipe back with the coffee, and hand 2 (Task 10b). Until the learner starts hand 2, the page sends
+ * the server only its two counts (spec §9: `started` at "Sjedni za stol", `hand1` when the finish shows; no token, every
+ * answer ignored). Exit goes Home for a member, to the start page for a guest or a visitor. One polite live region, for
+ * the whole page, says the lesson (Ruling 69).
  */
 export function LearnPage() {
     const t = useT();
@@ -243,9 +256,11 @@ export function LearnPage() {
     const { isAuthenticated, isGuest } = useAuth();
     const member = isAuthenticated && !isGuest;
     const [phase, setPhase] = useState<Phase>('start');
-    // hand 1's deck and trump, for the finish
-    const [kept, setKept] = useState<{ deck: CardId[]; trump: Boja | null }>({ deck: [], trump: null });
+    // hand 1's deck, trump and score, for the finish
+    const [kept, setKept] = useState<Pick<FinishProps, 'deck' | 'trump' | 'score'>>({ deck: [], trump: null, score: { us: 0, them: 0 } });
     const [said, setSaid] = useState<HTMLElement | null>(null);
+    // a short landscape window (Task 10b, M1): the finish's two columns and the tighter start card take its whole height
+    const short = useMediaQuery(SHORT_LANDSCAPE);
     // spec §9 (S15): this run's counts. A run starts at "Sjedni za stol" and ends at the next one, so each count goes once
     const run = useRef<{ hand1: boolean } | null>(null);
     usePageTitle(t.titles.learn);
@@ -262,12 +277,12 @@ export function LearnPage() {
         void reportGuideEvent('started');
         setPhase('hand');
     };
-    const handDone = (deck: CardId[], trump: Boja | null) => {
+    const handDone = (deck: CardId[], trump: Boja | null, score: FinishProps['score']) => {
         if (run.current && !run.current.hand1) {
             run.current.hand1 = true;
             void reportGuideEvent('hand1');
         }
-        setKept({ deck, trump });
+        setKept({ deck, trump, score });
         setPhase('finish');
     };
 
@@ -276,15 +291,15 @@ export function LearnPage() {
             {phase === 'hand' ? (
                 <GuideHand member={member} exit={exit} said={said} onDone={handDone} />
             ) : (
-                <div className="felt flex min-h-dvh items-center justify-center p-4 text-text">
-                    <Panel padding="lg" className="w-full max-w-md">
-                        {phase === 'start'
-                            ? <StartCard onStart={deal} exit={exit} />
-                            : <Finish deck={kept.deck} trump={kept.trump} signedOut={!isAuthenticated} onAgain={() => setPhase('start')} exit={exit} />}
-                    </Panel>
+                <div className={cx('felt flex min-h-dvh items-center justify-center text-text', short ? 'px-2 py-0' : 'p-4')}>
+                    {phase === 'start'
+                        ? <StartCard onStart={deal} exit={exit} cast={TABLE} compact={short} />
+                        : <Finish {...kept} speaker={NAMES.ti} signedOut={!isAuthenticated} onAgain={() => setPhase('start')} exit={exit} />}
                 </div>
             )}
             <div ref={setSaid} data-testid="guide-said" aria-live="polite" className="sr-only" />
+            {/* Stipe's line as the finish shows (C8): one node for as long as it stays, so it is said once */}
+            {phase === 'finish' && said && createPortal(<p>{`${NAMES.ti}: ${t.guide.finish.coffee}`}</p>, said)}
         </>
     );
 }
