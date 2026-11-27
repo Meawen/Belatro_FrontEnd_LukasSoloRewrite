@@ -1015,18 +1015,20 @@ function useDockedSheet(docked: CoachLayerProps['docked'], root: RefObject<HTMLD
 }
 
 /**
- * The board's panels over the felt (Task 10f): the bela prompt (BelaPrompt, over my card) and the challenge banner's
- * panel (ChallengeBanner, where the trick goes, or under the HUD over a docked sheet). They are placed by the board,
- * not by the lesson, and show while the board's model says so.
+ * The board's panels over the felt (Task 10f): the bela prompt (BelaPrompt, over my card), the challenge banner's panel
+ * (ChallengeBanner, where the trick goes, or under the HUD over a docked sheet) and the declaration moment's bubbles
+ * (DeclarationMoment, at each seat's bubble spot: fix round 1, where R69's side-by-side deck takes my partner's place
+ * round her plate). They are placed by the board, not by the lesson, and show while the board's model says so.
  */
-const PANELS = '[data-testid="bela-prompt"], .board-banner__panel';
+const PANELS = '[data-testid="bela-prompt"], .board-banner__panel, .board-moment__bubble';
 const NO_PANELS: readonly Rect[] = [];
 
 /**
  * The board's panels while they show (PANELS), in board coordinates: each as laid out, its middle where it is drawn
- * (the banner's entrance scales it about its middle) and its size without that scale. Read after every render, as the
- * board renders whenever one comes, goes or changes (the banner's outcome step renders the board too); the same boxes
- * again change nothing. Their text is the system face, so no late font swap resizes them between renders.
+ * (the banner's entrance scales it about its middle) and its size without that scale. Read after every render, and when
+ * one comes, goes or changes its text with no render of the board (the declaration moment's bubbles come in turn on its
+ * own clock): a MutationObserver on the board area reads them again only for a change in or of a panel. The same boxes
+ * again change nothing. Their text is the system face, so no late font swap resizes them.
  */
 function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout): readonly Rect[] {
     const [read, setRead] = useState<{ layout: Layout; boxes: readonly Rect[] }>({ layout, boxes: NO_PANELS });
@@ -1046,6 +1048,19 @@ function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout):
             : { layout, boxes: boxes.length ? boxes : NO_PANELS }));
     }, [root, layout]);
     useLayoutEffect(() => measure());
+    useEffect(() => {
+        const area = root.current?.parentElement;
+        if (!area || typeof MutationObserver === 'undefined') return;
+        const panel = (node: Node) => node instanceof Element && (node.matches(PANELS) || node.querySelector(PANELS) !== null || node.closest(PANELS) !== null);
+        const observer = new MutationObserver((records) => {
+            const changed = records.some((record) => (record.target instanceof Element && record.target.closest(PANELS) !== null)
+                || (record.target.parentElement?.closest(PANELS) ?? null) !== null
+                || [...record.addedNodes, ...record.removedNodes].some(panel));
+            if (changed) measure();
+        });
+        observer.observe(area, { childList: true, characterData: true, subtree: true });
+        return () => observer.disconnect();
+    }, [root, measure]);
     return read.layout === layout ? read.boxes : NO_PANELS;
 }
 
@@ -1097,20 +1112,21 @@ function LessonDeck({ deck, room, layout, scale, reduced, cards }: { deck: Coach
     });
     const large = gridOf(SLOT.large);
     const size: DeckSize = scale === 'desktop' && room.w >= large.w && room.h >= large.h + COUNTER_H && room.y + large.h + COUNTER_H <= layout.board.h ? 'large' : 'compact';
-    const gridH = gridOf(SLOT[size]).h;
+    const gridSize = gridOf(SLOT[size]);
     // Exit, the counter and the grid never meet (Task 10f, deckForm): a room too low for the grid and the rows under it
-    // (the smallest windows: Ruling R14), or where its counter would run off the board's bottom (812×375's end sheet,
-    // Task 4c), keeps the counter and Exit only; one narrower than the counter (667×323's result) Exit alone. One narrower
-    // than the counter and Exit side by side has the counter over Exit's row (375×553 while bidding and at the result:
-    // its grid reaching past the room's 78.7, as before Task 4c, R14)
-    const form = deckForm(room, gridH);
-    const grid = form.grid && room.y + gridH + COUNTER_H <= layout.board.h;
+    // takes the grid beside the counter and Exit where it is wide enough (R69: 360×640@3 and 375×553 in play), else (the
+    // smallest windows: Ruling R14), or where its counter would run off the board's bottom (812×375's end sheet, Task 4c),
+    // keeps the counter and Exit only; one narrower than the counter (667×323's result) Exit alone. One narrower than the
+    // counter and Exit side by side has the counter over Exit's row (375×553 while bidding and at the result: its grid
+    // reaching past the room's 78.7, as before Task 4c, R14)
+    const form = deckForm(room, gridSize);
+    const grid = form.grid && room.y + gridSize.h + (form.side ? 0 : COUNTER_H) <= layout.board.h;
     const flights = useFlights(deck.cards, grid && !reduced);
     const flying = new Set(flights.map((flight) => flight.id));
     const centre = trickCentre(layout);
     if (!form.counter) return null;
     return (
-        <div ref={panel} data-testid="guide-deck" data-count={deck.cards.length} data-size={size} data-row={form.row || undefined} className="board-lesson__deck-panel">
+        <div ref={panel} data-testid="guide-deck" data-count={deck.cards.length} data-size={size} data-row={form.row || undefined} data-side={(grid && form.side) || undefined} className="board-lesson__deck-panel">
             <Backings rects={backings} />
             {grid && <DeckGrid cards={flying.size ? deck.cards.filter((id) => !flying.has(id)) : deck.cards} trump={deck.trump} size={size} />}
             <span className="board-lesson__count">{t.guide.deck.label(deck.cards.length)}</span>

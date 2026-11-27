@@ -1,9 +1,10 @@
 import { describe, test, expect } from 'vitest'
-import { DECK_ROOM, LEAST_ROW, STRIP_ROW, UNDER_GOAL, coachRooms, lessonScale, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
+import { DECK_ROOM, LEAST_ROW, SIDE, STRIP_ROW, SUB_W, UNDER_GOAL, coachRooms, deckForm, gridOf, lessonScale, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
 import { CLEAR, EDGE, largest, obstacles, type Box } from './coachSpot'
 import { declaredStep, seatSpot } from './seatSpot'
 import { layoutFor } from './model/fit'
-import { boundsOf, pilePlaces, trickCentre, trickSlots, type Layout, type Rect, type Targets } from './model/cardTargets'
+import { boundsOf, fanPlaces, pilePlaces, trickCentre, trickSlots, type Layout, type Rect, type Targets } from './model/cardTargets'
+import { SLOT } from '../guide/deck'
 import { BID } from './coachSpot'
 import { DESKTOP_GOAL_HEIGHT, goalDensity } from './coach'
 import type { SeatModel } from './model/boardModel'
@@ -180,8 +181,8 @@ const SHORT: Record<string, Partial<Record<LessonAt, { covers?: LessonRooms['cov
     // the smallest upright window (board-fit's 375×553). In play no free room holds the goal, and with the piles kept
     // clear (R22) the opponents' pile, top-right, takes my partner's place's right end at its top (x 315.5 on), so no room
     // of 200 wide holds the goal and a bubble row at all: R15 (1) can't be met. My partner's place holds the goal (44)
-    // under the pile, from 132.6, and over it the most of the deck: 110 × 68.6 (R15 (5); its counter and Exit, too low for
-    // the grid over them, Task 10f). While bidding no seat is taken (Ruling 89): the trick's place holds the goal and one
+    // under the pile, from 132.6, and over it the deck side by side (R69, Task 10f fix round 1): 160 × 68.6, the grid
+    // beside its counter and Exit (110 × 68.6 is too low for the grid over them). While bidding no seat is taken (Ruling 89): the trick's place holds the goal and one
     // row, the deck 78.7 between the side seats' plates, as tall as its counter over Exit's row and the grid over them
     // take (92, Task 10f: narrower than the two side by side); on my bid turn the felt under my bid panel holds the goal
     // alone (57.2 tall: no strip), the deck 78.7 between the side seats' chips, 82.7 down to "Your turn" (its counter over
@@ -189,15 +190,14 @@ const SHORT: Record<string, Partial<Record<LessonAt, { covers?: LessonRooms['cov
     // the top's middle between the side seats' plates (the corner quarters hold less of it): R15 (2) before (3), over a
     // whole deck beside a goal on my partner's place.
     '375x553@2': {
-        play: { deck: [110, 68.6], strip: null },
+        play: { deck: [160, 68.6], strip: null },
         bidding: { deck: [78.7, 92], strip: [251.5, ONE_ROW] },
         myBid: { deck: [78.7, 82.7], strip: null },
         result: { deck: [78.7, 92], strip: [251.5, ONE_ROW] },
     },
-    // the smallest sideways window: in play the right seat's place (230.4 × 115.3) holds the goal (44) and, under it, at
-    // most 110 × 65.3 of deck room, too low for the grid over the counter's row (Task 10f); the 96 free beside my hand,
-    // over the right seat's fan's foot, as tall as the grid, the counter and Exit's row under it take (92, R15 (5))
-    '667x323@2': { play: { deck: [96, 92] } },
+    // the smallest sideways window: in play the right seat's place (230.4 × 115.3) holds the goal (44) and the deck side
+    // by side (R69, Task 10f fix round 1): 160 × 65.3 at its top, the goal under it, both off the right seat's fan (R68)
+    '667x323@2': { play: { deck: [160, 65.3] } },
     // upright mid-size phones in play: no free room of 200 × 44 (the partner's column with its declared cards, the trick
     // and the side seats' columns). My partner's place holds the goal and one bubble row beside a whole deck; two rows fit
     // there only beside a smaller deck (R15 (3) before (4)).
@@ -573,6 +573,47 @@ describe('Task 10f: the rooms keep off the board\'s panels while they show; Exit
             if (room) expect(overlap(boxOf(room), clear(boxOf(banner))), `${what} ${show(boxOf(room))}`).toBe(false)
         }
         expect(rooms.goal.w).toBeGreaterThan(0)
+    })
+
+    /** `seat`'s fan at its widest, eight backs (fanPlaces), as the board may draw it. */
+    const fanOf = (layout: Layout, seat: 'partner' | 'right'): Box => {
+        const backs = fanPlaces(layout, seat, 8).map((back) => boundsOf(back))
+        return { x0: Math.min(...backs.map((b) => b.x0)), x1: Math.max(...backs.map((b) => b.x1)), y0: Math.min(...backs.map((b) => b.y0)), y1: Math.max(...backs.map((b) => b.y1)) }
+    }
+
+    test('fix round 1 (R68): 812x375 en with the bela prompt up, the goal takes the right seat\'s place off Ivo\'s fan, where a room as tall (its density) is left there', () => {
+        const layout = layoutOf('812x375@2')
+        const rooms = coachRooms(layout, 'play', undefined, [PROMPT['812x375@2'].en])
+        expect(rooms.covers).toBe('right')
+        expect(overlap(boxOf(rooms.goal), fanOf(layout, 'right')), `goal ${show(boxOf(rooms.goal))}`).toBe(false)
+        // as tall as the room over the fan held it (75.6: compact), and wide enough for a short goal's sub-line
+        expect([+rooms.goal.y.toFixed(1), +rooms.goal.h.toFixed(1)]).toEqual([148.5, 75.6])
+        expect(rooms.goal.w).toBeGreaterThanOrEqual(SUB_W)
+        offPrompt(rooms, PROMPT['812x375@2'].en)
+    })
+
+    test.each([['360x640@3'], ['360x640@2'], ['375x553@2']])('R69, fix round 1: %s in play no stacked deck room is left, so the deck takes the side-by-side form (160 × 54 at least): its grid shows, off every obstacle but my partner\'s place (R87) and off the goal and strip', (which) => {
+        const [w, h, dpr] = which.split(/[x@]/).map(Number)
+        const layout = layoutFor({ width: w, height: h, dpr })
+        const rooms = roomsAt(layout, 'play')
+        expect(rooms.deck.w).toBeGreaterThanOrEqual(SIDE.w)
+        expect(rooms.deck.h).toBeGreaterThanOrEqual(SIDE.h)
+        expect(deckForm(rooms.deck, gridOf(SLOT.compact))).toEqual({ counter: true, row: false, grid: true, side: true })
+        const others = blocking(layout, 'play').filter((b) => b.of !== 'partner')
+        expect(others.filter((b) => overlap(boxOf(rooms.deck), clear(b))).map(show)).toEqual([])
+        expect(overlap(exitHit(rooms.deck), boxOf(rooms.goal))).toBe(false)
+        for (const room of [rooms.goal, rooms.strip]) if (room) expect(overlap(boxOf(rooms.deck), clear(boxOf(room)))).toBe(false)
+    })
+
+    test('deckForm: the stacked forms where they hold the grid; the side-by-side one only where they don\'t and the room is 160 × 54; the parts never meet', () => {
+        const compact = gridOf(SLOT.compact)
+        expect(deckForm({ w: 110, h: 72 }, compact)).toEqual({ counter: true, row: true, grid: true, side: false })
+        expect(deckForm({ w: 160, h: 72 }, compact)).toEqual({ counter: true, row: true, grid: true, side: false })
+        expect(deckForm({ w: 78.7, h: 92 }, compact)).toEqual({ counter: true, row: false, grid: true, side: false })
+        expect(deckForm({ w: 160, h: 54 }, compact)).toEqual({ counter: true, row: false, grid: true, side: true })
+        expect(deckForm({ w: 159, h: 65 }, compact)).toEqual({ counter: true, row: true, grid: false, side: false })
+        expect(deckForm({ w: 160, h: 53 }, compact)).toEqual({ counter: true, row: true, grid: false, side: false })
+        expect(deckForm({ w: 39.5, h: 72 }, compact)).toEqual({ counter: false, row: false, grid: false, side: false })
     })
 
     test('no panel, the same rooms as before (the panels are read only while one shows)', () => {

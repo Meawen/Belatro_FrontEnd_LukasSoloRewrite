@@ -106,19 +106,31 @@ export const COUNTER_W = 70;
  */
 export const ROW_W = COUNTER_W + 40;
 export const EXIT_ROW = 2 + 18;
+/** Between the grid and the counter's column beside it (R69's side-by-side form). */
+export const SIDE_GAP = 4;
+/**
+ * The side-by-side deck (Ruling R69): the compact grid (86 × 54) with the counter over Exit in a column beside it, as
+ * wide as the counter at its widest: 160 × 54. Where no stacked room (110 × 72, the grid over the counter's row) is left,
+ * a room this size keeps the grid (360×640@3 and 375×553 in play, where the stacked form showed the counter alone).
+ */
+export const SIDE: Size = { w: gridOf(SLOT.compact).w + SIDE_GAP + COUNTER_W, h: gridOf(SLOT.compact).h };
 /**
  * What a deck room of `room`'s size shows, its parts never meeting (Task 10f; CoachLayer lays them out): Exit always, at
  * its bottom right; the counter where the room is as wide as it ("Deck 32 / 32"), beside Exit (`row`) where the room
- * holds both side by side (ROW_W), else on a row of its own over Exit's (EXIT_ROW); the grid (`gridH` tall: compact 54,
- * large 85) over the counter's row where the room holds it over the rows under it. Where it doesn't (a room lower than
- * the grid and its rows: the smallest windows, R14), the counter and Exit only; narrower than the counter, Exit alone. A
- * room narrower than the grid keeps it where it is tall enough, the grid reaching past the room's side (R14: 375×553).
+ * holds both side by side (ROW_W), else on a row of its own over Exit's (EXIT_ROW); the grid (`grid`: compact 86 × 54,
+ * large 133 × 85) over the counter's row where the room holds it over the rows under it. Where it doesn't, a room as wide
+ * as the grid, SIDE_GAP and the counter and as tall as the grid takes the side-by-side form (`side`, R69): the grid at
+ * its left, the counter at the top of the column beside it and Exit at its bottom. Else (a room lower than the grid: the
+ * smallest windows, R14), the counter and Exit only; narrower than the counter, Exit alone. A room narrower than the grid
+ * keeps it where it is tall enough, the grid reaching past the room's side (R14: 375×553).
  */
-export function deckForm(room: Size, gridH: number): { counter: boolean; row: boolean; grid: boolean } {
+export function deckForm(room: Size, grid: Size): { counter: boolean; row: boolean; grid: boolean; side: boolean } {
     const row = room.w >= ROW_W;
     const rows = COUNTER_H + (row ? 0 : EXIT_ROW);
     const counter = room.w >= COUNTER_W && room.h >= rows;
-    return { counter, row, grid: counter && room.h >= gridH + rows };
+    const stacked = counter && room.h >= grid.h + rows;
+    const side = !stacked && room.w >= grid.w + SIDE_GAP + COUNTER_W && room.h >= grid.h;
+    return { counter: counter || side, row: row && !side, grid: stacked || side, side };
 }
 /** The busy column's declared cards (seatSpot's BUSY, the dev board's busy=1): six, where a common column shows four. */
 const BUSY_DECLARED = 6;
@@ -437,6 +449,10 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const rest = all.filter((b) => b.of !== seat);
     // sideways from the right seat's top (its fan's), as coachSpot's
     const area = seat === 'right' ? { ...bounds, y0: Math.min(...all.filter((b) => b.of === 'right').map((b) => b.y0)) } : bounds;
+    // the seat's fan at its widest (eight backs): where the goal takes the seat's place, it keeps off the fan where a room
+    // of the same density is left there (R68: lesson text over a fan reads on a backing, the fallback)
+    const fanBacks = fanPlaces(layout, seat, 8).map((back) => boundsOf(back));
+    const fan: Box = { x0: Math.min(...fanBacks.map((b) => b.x0)), x1: Math.max(...fanBacks.map((b) => b.x1)), y0: Math.min(...fanBacks.map((b) => b.y0)), y1: Math.max(...fanBacks.map((b) => b.y1)) };
     // a seat may be covered in play (Ruling 87) and at its result (R16), and sideways while bidding too (Ruling 89)
     const mayCover = at === 'play' || result || layout.kind === 'landscape';
     const upright = layout.kind === 'portrait';
@@ -513,7 +529,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
             if (!freeAtAll.has(rows)) freeAtAll.set(rows, largest(bounds, all, goalW, tall) !== null);
             const boxes = [...all, ...taken];
             return (freeAtAll.get(rows) ? tiers.reduce<Box | null>((found, within) => found ?? largest(within, boxes, goalW, tall), null) : null)
-                ?? (cover ? largest(area, [...rest, ...taken], goalW, tall) : null);
+                ?? (cover ? offFan(largest(area, [...rest, fan, ...taken], goalW, tall), largest(area, [...rest, ...taken], goalW, tall), rows) : null);
         };
         for (const { rows: tried, cover } of groups) {
             for (const rows of tried) {
@@ -540,9 +556,27 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         return null;
     }
 
-    /** Within a group: a seat left free, a whole deck, the second row, then the larger deck (R15's 2–5). */
+    /**
+     * Within a group: a seat left free, a whole deck, the second row (R15's 2–4); then a deck that shows its grid (stacked
+     * or side by side, R69), the goal off the seat's fan (R68), and the larger deck (R15's 5).
+     */
     function rank(rooms: LessonRooms, rows: number): number {
-        return (rooms.covers === null ? 8 : 0) + (whole(rooms.deck, DECK) ? 4 : 0) + (rows >= ROWS ? 2 : 0) + (rooms.deck.w * rooms.deck.h) / (DECK.w * DECK.h + 1);
+        return (rooms.covers === null ? 8 : 0) + (whole(rooms.deck, DECK) ? 4 : 0) + (rows >= ROWS ? 2 : 0)
+            + (deckForm(rooms.deck, gridOf(SLOT.compact)).grid ? 1 : 0) + (meets(boxOf(rooms.goal), fan) ? 0 : 0.5)
+            + (rooms.deck.w * rooms.deck.h) / (4 * (SIDE.w * DECK.h + 1));
+    }
+
+    /**
+     * Of the seat's place's goal rooms, the one off its fan (`clear`) where it holds the goal block as tall as the one over
+     * it (`over`: the same density and strip, cut's cap) and as wide, up to a short goal's sub-line (SUB_W, R56); else
+     * `over` (R68: the backing is the fallback).
+     */
+    function offFan(clear: Box | null, over: Box | null, rows: number): Box | null {
+        if (!clear || !over) return clear ?? over;
+        const most = goalTall.most + (upright ? stripHeight(rows) : 0);
+        const tall = (room: Box) => Math.min(room.y1 - room.y0, most);
+        const wide = (room: Box) => Math.min(room.x1 - room.x0, SUB_W);
+        return tall(clear) >= tall(over) && wide(clear) >= wide(over) ? clear : over;
     }
 
     /**
@@ -552,7 +586,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
      */
     function leastGoals(rows: number, cover: boolean, goalW: number): LessonRooms[] {
         const tall = goalTall.least + stripHeight(rows);
-        const rooms = [...tiers.map((within) => largest(within, all, goalW, tall)), cover ? largest(area, rest, goalW, tall) : null]
+        const rooms = [...tiers.map((within) => largest(within, all, goalW, tall)), ...(cover ? [largest(area, [...rest, fan], goalW, tall), largest(area, rest, goalW, tall)] : [])]
             .filter((room): room is Box => room !== null);
         const out: LessonRooms[] = [];
         const seenGoals = new Set<string>();
@@ -566,9 +600,13 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
                         const strip: Rect | null = rows > 0 ? { x, y: y + goalTall.least, w, h: stripHeight(rows) } : null;
                         const taken = [boxOf(goal), ...(strip ? [boxOf(strip)] : [])];
                         const deck = [{ within: bounds, boxes: all }, ...(cover ? [{ within: area, boxes: rest }] : [])]
-                            .flatMap(({ within, boxes }) => [[DECK.w, EXIT.h], [EXIT.w, DECK.h], [EXIT.w, EXIT.h]].map(([dw, dh]) => largest(within, [...boxes, ...taken], dw, dh)))
-                            .filter((one): one is Box => one !== null)
-                            .map((one) => deckAt(one, DECK))
+                            // (R69: where no stacked room is left, a side-by-side one, the grid beside the counter and Exit)
+                            .flatMap(({ within, boxes }) => [[DECK.w, EXIT.h, DECK.w], [EXIT.w, DECK.h, DECK.w], [EXIT.w, EXIT.h, DECK.w], [SIDE.w, SIDE.h, SIDE.w]]
+                                .map(([dw, dh, most]) => {
+                                    const one = largest(within, [...boxes, ...taken], dw, dh);
+                                    return one && deckAt(one, { w: most, h: DECK.h });
+                                }))
+                            .filter((one): one is Rect => one !== null)
                             .reduce<Rect | null>((most, one) => (most === null || one.w * one.h > most.w * most.h ? one : most), null);
                         if (deck) out.push(placed({ goal, strip, deck }));
                     }

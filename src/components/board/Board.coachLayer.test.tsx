@@ -2285,10 +2285,80 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
     }))
 
     test.each([
-        ['375x553 at dalje (someone else bids)', { width: 375, height: 553 }, othersBid, null],
-        ['375x553 at the challenge (the hand result docked)', { width: 375, height: 553 }, null, { x: 0, y: 321, w: 375, h: 232 }],
-        ['667x323 at followSuit (in play)', { width: 667, height: 323 }, playing, null],
-    ] as const)('%s: Exit, its line, the counter and the grid never meet', (_, size, state, sheet) => atDpr(2, async () => {
+        ['360x640@3', { width: 360, height: 640 }, 3],
+        ['375x553', { width: 375, height: 553 }, 2],
+    ] as const)('R69, fix round 1: %s in play, where no stacked deck room is left, the grid shows beside its counter and Exit, its minis fly in, and Exit\'s hit area keeps off the rooms\' every obstacle but my partner\'s place (R87)', (_, size, dpr) => atDpr(dpr, async () => {
+        vi.useFakeTimers()
+        const layout = layoutFor({ ...size, dpr })
+        const { rerenderWith } = renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: [], trump: 'HERC' }, exit: EXIT }) })
+        const deck = () => screen.getByTestId('guide-deck')
+        expect(deck()).toHaveAttribute('data-side')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(32)
+        // a card added flies in as a mini, as in a stacked room
+        rerenderWith({ state: playing(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
+        expect(flying().map((one) => one.dataset.fly)).toEqual(['HERC-AS'])
+        // Exit's hit area (R20) off the trick, the piles, my hand, the HUD and every other seat; the rooms keep 6 px
+        const room = boxIn(deckRoom())
+        const hit = exitHitOf(room)
+        const others = lessonObstacles(layout, 'play').filter((b) => b.of !== 'partner')
+        expect(others.filter((b) => meets(hit, b)).map(show)).toEqual([])
+        expect(others.filter((b) => meets(room, clear(b, 6))).map(show)).toEqual([])
+        expect(meets(room, boxIn(goal()))).toBe(false)
+    }))
+
+    test('R69, fix round 1: 375x553 while the declaration moment is up, the deck (side by side in play, on my partner\'s place) and Exit\'s hit area keep off its bubbles, measured as they show', () => atDpr(2, async () => {
+        vi.useFakeTimers()
+        const size = { width: 375, height: 553 }
+        // seed 113: the declaration moment after the call (Board.declarations.test.tsx)
+        const tie = playTable({ seed: 113 })
+        const call = indexOf(tie, 'call:')
+        // my partner's moment bubble where bubbleSpot puts it, under her plate (24 tall, a short line's 80 wide)
+        const spot = seatSpotOf(tableState(tie[call]), size, 2, 'alice')
+        const left = spot.transform?.includes('translateX(-100%)') ? spot.left - 80 : spot.left
+        const top = spot.transform?.includes('translateY(-100%)') ? spot.top - 24 : spot.top
+        const bubble = { x: left, y: top, w: 80, h: 24 }
+        layAt([['.board-moment__bubble[data-seat="alice"]', bubble]])
+        const coach = lesson({ deck: { cards: [], trump: 'HERC' }, exit: EXIT })
+        vi.setSystemTime(tie[call - 1].at)
+        const { rerenderWith } = renderBoard({ state: tableState(tie[call - 1]), viewport: size, coach })
+        vi.setSystemTime(tie[call].at)
+        rerenderWith({ state: tableState(tie[call]), viewport: size, coach })
+        await advance(0)
+        expect(document.querySelector('.board-moment__bubble[data-seat="alice"]')).not.toBeNull()
+        const room = boxIn(deckRoom())
+        expect(meets(room, clear(boxOf(bubble), 6)), `the deck room ${show(room)} vs her bubble ${show(boxOf(bubble))}`).toBe(false)
+        expect(meets(exitHitOf(room), boxOf(bubble))).toBe(false)
+        expect(screen.getByTestId('guide-deck')).toBeInTheDocument()
+        // play opens, the moment goes: the grid side by side again
+        await advance(5000)
+        expect(document.querySelector('.board-moment')).toBeNull()
+        expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-side')
+    }))
+
+    test('fix round 1: a panel that comes or goes with no render of the board (the moment\'s bubbles come on its own clock) is read as it comes and as it goes', () => atDpr(2, async () => {
+        const size = { width: 375, height: 553 }
+        const bubble = { x: 251, y: 102.3, w: 80, h: 24 }
+        layAt([['.board-moment__bubble', bubble]])
+        renderBoard({ state: playing(), viewport: size, coach: lesson({ deck: { cards: [], trump: 'HERC' }, exit: EXIT }) })
+        await act(async () => {})
+        const side = boxIn(deckRoom())
+        expect(meets(side, boxOf(bubble)), 'the side-by-side deck reaches round my partner\'s plate').toBe(true)
+        // the board's own element, added and removed outside React (no render of the board)
+        const one = Object.assign(document.createElement('span'), { className: 'board-moment__bubble' })
+        await act(async () => { document.querySelector('.board-area')!.appendChild(one) })
+        expect(meets(boxIn(deckRoom()), clear(boxOf(bubble), 6)), `the deck room ${show(boxIn(deckRoom()))} as the bubble shows`).toBe(false)
+        await act(async () => { one.remove() })
+        expect(boxIn(deckRoom())).toEqual(side)
+    }))
+
+    test.each([
+        ['375x553 at dalje (someone else bids)', { width: 375, height: 553 }, 2, othersBid, null],
+        ['375x553 at the challenge (the hand result docked)', { width: 375, height: 553 }, 2, null, { x: 0, y: 321, w: 375, h: 232 }],
+        ['667x323 at followSuit (in play)', { width: 667, height: 323 }, 2, playing, null],
+        // fix round 1 (R69): where no stacked room is left in play, the grid beside the counter and Exit
+        ['360x640@3 in play', { width: 360, height: 640 }, 3, playing, null],
+        ['375x553 in play', { width: 375, height: 553 }, 2, playing, null],
+    ] as const)('%s: Exit, its line, the counter and the grid never meet', (_, size, dpr, state, sheet) => atDpr(dpr, async () => {
         if (sheet) layAt([['.board-dock', sheet]])
         const full = { cards: DECK_RANKS.flatMap((rank) => DECK_SUITS.map((boja) => `${boja}-${rank}` as const)), trump: 'HERC' as const }
         renderBoard({ state: state ? state() : tableState(find(playTable(), 'window-open')), viewport: size, coach: lesson({ goal: GOAL, deck: full, exit: EXIT }) })
@@ -2303,9 +2373,12 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
         const chipH = pxs(value(rule('.board-lesson__exit-chip'), 'height'))[0]
         const grid = document.querySelectorAll('[data-slot]').length === 32
         const counter = screen.queryByTestId('guide-deck') !== null
+        // side by side (R69): the counter at the top of the column 4 px right of the grid (the panel a row, gap 4)
+        const side = screen.queryByTestId('guide-deck')?.hasAttribute('data-side') ?? false
+        if (side) expect(css).toMatch(/\.board-lesson__deck-panel\[data-side\] \{\s*flex-direction: row;\s*align-items: flex-start;\s*gap: 4px;/)
         const parts: [string, Box][] = [['Exit', { x0: w - 38.8, x1: w, y0: h - chipH, y1: h }]]
         if (grid) parts.push(['grid', { x0: 0, x1: 86, y0: 0, y1: 54 }])
-        if (counter) parts.push(['counter', { x0: 0, x1: 70, y0: grid ? 56 : 0, y1: (grid ? 56 : 0) + 16 }])
+        if (counter) parts.push(['counter', side ? { x0: 90, x1: 160, y0: 0, y1: 16 } : { x0: 0, x1: 70, y0: grid ? 56 : 0, y1: (grid ? 56 : 0) + 16 }])
         for (const [i, [a, one]] of parts.entries()) {
             for (const [b, other] of parts.slice(i + 1)) expect(meets(one, other), `${a} ${show(one)} meets ${b} ${show(other)} in a ${w}x${h} room`).toBe(false)
         }

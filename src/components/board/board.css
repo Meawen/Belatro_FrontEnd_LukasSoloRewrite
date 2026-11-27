@@ -1262,6 +1262,13 @@
     flex-direction: column;
     gap: 2px;
 }
+/* the side-by-side deck (Ruling R69, coachRooms' SIDE): where no room holds the grid over the counter's row, the grid at
+   the left and the counter at the top of the column beside it, 4 px on (SIDE_GAP); Exit at the room's bottom right */
+.board-lesson__deck-panel[data-side] {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 4px;
+}
 .board-lesson__count {
     font-family: var(--font-pix);
     font-size: 1rem;
