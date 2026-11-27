@@ -38,6 +38,26 @@ describe('DeckGrid (Škola bele redesign §5.8)', () => {
         expect(container.querySelector('[data-size="compact"]')).toHaveClass('gap-[2px]')
     })
 
+    test('compact (editor review S6): a filled slot has a 1-px highlight of --text at 40% inside its ink edge, so a dark suit (Pik) reads as filled', () => {
+        render(<MotionProvider><DeckGrid cards={['PIK-AS', 'HERC-AS']} trump="HERC" size="compact" /></MotionProvider>)
+        const fills = [...document.querySelectorAll<HTMLElement>('[data-fill]')]
+        expect(fills.map((fill) => fill.parentElement!.dataset.slot).sort()).toEqual(['HERC-AS', 'PIK-AS'])
+        fills.forEach((fill) => expect(fill, fill.parentElement!.dataset.slot).toHaveClass(
+            'shadow-[inset_0_0_0_1px_var(--ink),inset_0_0_0_2px_color-mix(in_srgb,var(--text)_40%,transparent)]',
+        ))
+        expect(document.querySelector('[data-slot="PIK-AS"] [data-fill]')).toHaveClass('bg-suit-pik')
+        // an empty slot keeps its ink edge alone
+        expect(document.querySelector('[data-slot="PIK-SEDMICA"]')).toHaveClass('shadow-[inset_0_0_0_1px_var(--ink)]')
+        expect(document.querySelector('[data-slot="PIK-SEDMICA"] [data-fill]')).toBeNull()
+    })
+
+    test('large: a filled slot keeps its ink edge alone (S6 is the compact deck\'s)', () => {
+        render(<MotionProvider><DeckGrid cards={['PIK-AS']} trump="HERC" size="large" /></MotionProvider>)
+        const fill = document.querySelector('[data-slot="PIK-AS"] [data-fill]')
+        expect(fill).toHaveClass('shadow-[inset_0_0_0_1px_var(--ink)]', 'bg-suit-pik')
+        expect(fill!.className).not.toMatch(/--text/)
+    })
+
     test('large with onPick: 32 buttons named by card; a press picks it; the picked one is pressed', () => {
         const onPick = vi.fn()
         const all = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))

@@ -17,6 +17,14 @@ const FILL_FADE = { ...fade, duration: 0.15 };
 /** Each size's slot box and gap (deck.ts SLOT); the finish's slot is a card face in the art's shape. */
 const BOX = { compact: 'w-[9px] h-[12px]', large: 'w-[14px] h-[19px]', finish: 'w-[30px] aspect-[71/95]', finishLarge: 'w-[44px] aspect-[71/95]' } as const;
 const GAP = { compact: 'gap-[2px]', large: 'gap-[3px]', finish: 'gap-[3px]', finishLarge: 'gap-[3px]' } as const;
+/**
+ * A filled slot's edge: its ink, and on the board's compact deck a 1-px highlight of --text at 40% inside it (editor
+ * review S6), so a dark suit reads as filled: Pik (#4b692f) is about 1.4:1 against an empty slot on the felt.
+ */
+const FILL_EDGE = {
+    compact: 'shadow-[inset_0_0_0_1px_var(--ink),inset_0_0_0_2px_color-mix(in_srgb,var(--text)_40%,transparent)]',
+    large: 'shadow-[inset_0_0_0_1px_var(--ink)]',
+} as const;
 
 export interface DeckGridProps {
     /** The cards in the deck so far: their slots fill (`data-got`). */
@@ -82,7 +90,7 @@ export function DeckGrid({ cards, trump, size, onPick, picked = null, label, row
                             const fill = has && (
                                 <m.span
                                     data-fill=""
-                                    className={cx('absolute inset-0', !face && cx('shadow-[inset_0_0_0_1px_var(--ink)]', SUIT_FILL[boja]))}
+                                    className={cx('absolute inset-0', !face && cx(FILL_EDGE[size === 'compact' ? 'compact' : 'large'], SUIT_FILL[boja]))}
                                     initial={reduced && !born.has(id) ? { opacity: 0 } : false}
                                     animate={{ opacity: 1 }}
                                     transition={FILL_FADE}
