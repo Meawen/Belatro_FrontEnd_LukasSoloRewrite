@@ -6,10 +6,10 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { BUBBLE, BUBBLE_TYPE, COUNTER_H, COUNTER_W, LEAST_ROW, SUB_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, gridOf, lessonObstacles, lessonScale, type LessonAt } from './coachRooms';
+import { BUBBLE, BUBBLE_TYPE, COUNTER_H, LEAST_ROW, SUB_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, gridOf, lessonObstacles, lessonScale, type LessonAt } from './coachRooms';
 import { CLEAR, EDGE, largest, type CoachAt } from './coachSpot';
 import { bubbleSpot, seatSpot } from './seatSpot';
-import { trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
+import { boundsOf, trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
 import { QUIET, goalDensity, goalHeights, type Coach, type CoachBubble, type CoachDeck, type CoachVoices, type LessonScale } from './coach';
 import type { BoardModel, SeatModel, SeatPosition } from './model/boardModel';
 import type { CardId } from './model/rules';
@@ -114,12 +114,14 @@ export interface CoachLayerProps {
 export function CoachLayer({ coach, model, targets, layout, where, docked, moment, phone, reduced, onVoices }: CoachLayerProps) {
     const root = useRef<HTMLDivElement>(null);
     const sheet = useDockedSheet(docked, root, layout);
+    // the bela prompt and the challenge banner while they show (Task 10f): the rooms and the bubbles keep off them
+    const panels = useBoardPanels(root, layout);
     const at: LessonAt = docked ? 'result' : where;
     // desktop or phone (S1, R44): the deck's grid, the goal's title, a bubble's width and type
     const scale = lessonScale(layout);
-    // up to ~12 ms at the smallest windows: once per layout, moment and sheet
-    const rooms = useMemo(() => coachRooms(layout, at, sheet), [layout, at, sheet]);
-    const blocked = useMemo(() => lessonObstacles(layout, at, sheet), [layout, at, sheet]);
+    // up to ~12 ms at the smallest windows (~40 with a panel up): once per layout, moment, sheet and panel
+    const rooms = useMemo(() => coachRooms(layout, at, sheet, panels), [layout, at, sheet, panels]);
+    const blocked = useMemo(() => lessonObstacles(layout, at, sheet, panels), [layout, at, sheet, panels]);
     const shown = useShownBubbles(coach.bubbles);
     // the goal line where its room has any (667×323's result has none), stepping aside for the declaration moment
     const goal = coach.goal != null && !moment && rooms.goal.w > 0;
@@ -138,7 +140,11 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // takes, and off what the lesson leaves alone but its own seat, the goal room, the deck room and the seats before it in
     // ANCHOR_ORDER (R19, R33), from the layout and the moment alone
     const seatKey = model.seats.map((seat) => `${seat.id}:${seat.position}:${seat.isMe}`).join();
-    const bubbleBlocked = useMemo(() => bubbleObstacles(layout, at, sheet), [layout, at, sheet]);
+    const bubbleBlocked = useMemo(() => bubbleObstacles(layout, at, sheet, panels), [layout, at, sheet, panels]);
+    // the seats' fans, each back where the board puts it (board coordinates): lesson text drawn over one gets a backing
+    // (Task 10f). The rooms keep off the trick and my hand; a fan is the card the lesson may sit over, on the seat's place
+    // Rulings 87 and 89 let it take (a trick still in the model at the result is swept, not drawn)
+    const cards = useMemo(() => Object.entries(targets.cards).filter(([key]) => key.startsWith('back:')).map(([, card]) => boundsOf(card)), [targets]);
     const anchors = useMemo(
         () => anchorSeats(model, targets, layout, rooms, bubbleBlocked),
         // the seats' places, not the model's every change
@@ -268,7 +274,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                 {goal && (
                     // a goal that gives way to a bubble under it cross-fades into its smaller self and back (R55)
                     <Goal key={shrunk ? 'goal:shrunk' : 'goal'} room={{ ...rooms.goal, h: goalShown }} density={shrunk ? goalDensity(goalShown, scale) : roomDensity}
-                        onStrip={rooms.strip !== null} replaced={replaced} reduced={reduced}>
+                        onStrip={rooms.strip !== null} replaced={replaced} reduced={reduced} cards={cards}>
                         {coach.goal}
                     </Goal>
                 )}
@@ -296,7 +302,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
             {(coach.deck || coach.exit) && (
                 <div className="board-lesson__deck" data-narrow={rooms.deck.w < EXIT_W || undefined}
                     style={{ left: rooms.deck.x, top: rooms.deck.y, width: rooms.deck.w, height: rooms.deck.h }}>
-                    {coach.deck && <LessonDeck deck={coach.deck} room={rooms.deck} layout={layout} scale={scale} reduced={reduced} />}
+                    {coach.deck && <LessonDeck deck={coach.deck} room={rooms.deck} layout={layout} scale={scale} reduced={reduced} cards={cards} />}
                     {coach.exit && <Exit exit={coach.exit} phone={phone} width={rooms.deck.w} />}
                 </div>
             )}
@@ -322,12 +328,14 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
  * 4c), no longer `coach-goal`. Where its title or sub-line is cut (an ellipsis, the last resort), `tight` leaves the
  * sub-line out, or it outgrows its box (spills), it says so: `data-truncated`, for fit-check.
  */
-function Goal({ room, density, onStrip, replaced, reduced, children }: {
+function Goal({ room, density, onStrip, replaced, reduced, cards, children }: {
     room: Rect;
     density: ReturnType<typeof goalDensity>;
     onStrip: boolean;
     replaced: boolean;
     reduced: boolean;
+    /** The fans' backs' boxes (board coordinates): a line of the goal over one gets a backing (Task 10f, useBackings). */
+    cards: readonly Box[];
     children: ReactNode;
 }) {
     const present = useIsPresent();
@@ -336,7 +344,8 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
     const tight = density === 'tight';
     const tightNow = useRef(tight);
     tightNow.current = tight;
-    // the mark follows the layout as it is now (setTruncated bails out when nothing changed, so it never loops)
+    const [backings, back] = useBackings(cards);
+    // the mark and the backings follow the layout as it is now (each bails out when nothing changed, so it never loops)
     const measure = useCallback(() => {
         const frame = box.current;
         if (!frame) return;
@@ -344,7 +353,8 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
         const cut = (part: HTMLElement) => part.scrollWidth > part.clientWidth + 0.5 || part.scrollHeight > part.clientHeight + 0.5;
         const dropped = tightNow.current && parts.some((part) => part.classList.contains('board-goal__sub'));
         setTruncated(dropped || parts.some(cut) || spills(frame));
-    }, []);
+        back(frame, GOAL_TEXT);
+    }, [back]);
     // after every render (the goal, its density, its room), the goal's own content observed for what comes after
     const observer = useRef<ResizeObserver | null>(null);
     useLayoutEffect(() => {
@@ -392,9 +402,67 @@ function Goal({ room, density, onStrip, replaced, reduced, children }: {
             transition={reduced ? fade : onStrip ? spring.ui : spring.quick}
             animate={{ opacity: replaced ? 0 : 1 }}
         >
+            <Backings rects={backings} />
             {children}
         </m.div>
     );
+}
+
+/** The goal's lines (as LearnPage builds them, coach.ts): its title, its sub-line and "Zašto?". */
+const GOAL_TEXT = '.board-goal__title, .board-goal__sub, .board-goal__why';
+/** A backing reaches 3 px past its line's text each side, and 2 px over and under it (an underline under the line). */
+const BACKING = { x: 3, y: 2 };
+
+/**
+ * Lesson text over a card (Task 10f): Rulings 87 and 89 let the lesson take a seat's place, and there its pale text runs
+ * over the fan's backs, their light pattern and white edge, where it hardly reads (667×323's "Zašto?"). Each line of a
+ * frame's text (its text's own boxes, a Range's: not the element's, so a full-width line's empty ends don't count) that
+ * meets a back's box where the board puts it (`cards`, board coordinates) gets an ink backing behind it, in the frame's
+ * coordinates; a line over the felt alone gets none. `back(frame, parts)` reads them (in the frame's measure: after each
+ * render, and when its fonts or box change); the same backings again change nothing.
+ */
+function useBackings(cards: readonly Box[]): [readonly Rect[], (frame: HTMLElement, parts: string) => void] {
+    const [rects, setRects] = useState<readonly Rect[]>(NO_BACKINGS);
+    const cardsNow = useRef(cards);
+    cardsNow.current = cards;
+    const back = useCallback((frame: HTMLElement, parts: string) => {
+        const found = backingsIn(frame, parts, cardsNow.current);
+        const key = (list: readonly Rect[]) => list.map((r) => [r.x, r.y, r.w, r.h].map((n) => n.toFixed(1)).join()).join('|');
+        setRects((was) => (key(was) === key(found) ? was : found.length ? found : NO_BACKINGS));
+    }, []);
+    return [rects, back];
+}
+const NO_BACKINGS: readonly Rect[] = [];
+
+/** The lines of `parts` in `frame` that meet a card's box (see useBackings), in the frame's coordinates. */
+function backingsIn(frame: HTMLElement, parts: string, cards: readonly Box[]): Rect[] {
+    const area = frame.closest('.board-area');
+    if (!area || !cards.length || typeof document.createRange !== 'function') return [];
+    const board = area.getBoundingClientRect();
+    const own = frame.getBoundingClientRect();
+    const out: Rect[] = [];
+    for (const part of frame.querySelectorAll<HTMLElement>(parts)) {
+        const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            // jsdom lays nothing out: no boxes there
+            if (typeof range.getClientRects !== 'function') continue;
+            for (const line of range.getClientRects()) {
+                if (line.width < 1 || line.height < 1) continue;
+                const drawn = { x0: line.left - board.left, x1: line.right - board.left, y0: line.top - board.top, y1: line.bottom - board.top };
+                if (!cards.some((card) => meets(drawn, card))) continue;
+                out.push({ x: line.left - own.left - BACKING.x, y: line.top - own.top - BACKING.y, w: line.width + 2 * BACKING.x, h: line.height + 2 * BACKING.y });
+            }
+        }
+    }
+    return out;
+}
+
+/** The backings behind a frame's text (useBackings): ink, under its text and over the cards (board.css). */
+function Backings({ rects }: { rects: readonly Rect[] }) {
+    return rects.map((r) => <span key={`${r.x},${r.y}`} aria-hidden="true" className="board-lesson__backing" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />);
 }
 
 /**
@@ -946,6 +1014,41 @@ function useDockedSheet(docked: CoachLayerProps['docked'], root: RefObject<HTMLD
     return docked && read?.layout === layout ? read.box : undefined;
 }
 
+/**
+ * The board's panels over the felt (Task 10f): the bela prompt (BelaPrompt, over my card) and the challenge banner's
+ * panel (ChallengeBanner, where the trick goes, or under the HUD over a docked sheet). They are placed by the board,
+ * not by the lesson, and show while the board's model says so.
+ */
+const PANELS = '[data-testid="bela-prompt"], .board-banner__panel';
+const NO_PANELS: readonly Rect[] = [];
+
+/**
+ * The board's panels while they show (PANELS), in board coordinates: each as laid out, its middle where it is drawn
+ * (the banner's entrance scales it about its middle) and its size without that scale. Read after every render, as the
+ * board renders whenever one comes, goes or changes (the banner's outcome step renders the board too); the same boxes
+ * again change nothing. Their text is the system face, so no late font swap resizes them between renders.
+ */
+function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout): readonly Rect[] {
+    const [read, setRead] = useState<{ layout: Layout; boxes: readonly Rect[] }>({ layout, boxes: NO_PANELS });
+    const measure = useCallback(() => {
+        const area = root.current?.parentElement;
+        if (!area) return;
+        const board = area.getBoundingClientRect();
+        const boxes = [...area.querySelectorAll<HTMLElement>(PANELS)].filter((panel) => panel.offsetWidth > 0 && panel.offsetHeight > 0).map((panel) => {
+            const drawn = panel.getBoundingClientRect();
+            const w = panel.offsetWidth;
+            const h = panel.offsetHeight;
+            return { x: drawn.left + drawn.width / 2 - w / 2 - board.left, y: drawn.top + drawn.height / 2 - h / 2 - board.top, w, h };
+        });
+        const same = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && a.w === b.w && a.h === b.h;
+        setRead((was) => (was.layout === layout && was.boxes.length === boxes.length && was.boxes.every((one, i) => same(one, boxes[i]))
+            ? was
+            : { layout, boxes: boxes.length ? boxes : NO_PANELS }));
+    }, [root, layout]);
+    useLayoutEffect(() => measure());
+    return read.layout === layout ? read.boxes : NO_PANELS;
+}
+
 /** A card added to the deck on its way in: the batch it came with (`at`, ms) and its place in it (the stagger). */
 interface Flight {
     id: CardId;
@@ -984,22 +1087,31 @@ function useFlights(cards: CardId[], flies: boolean): Flight[] {
  * The deck and its counter (§5.8), display-only; its minis fly in from the trick's centre. On desktop the large grid
  * where the room holds it (S1), else the compact one.
  */
-function LessonDeck({ deck, room, layout, scale, reduced }: { deck: CoachDeck; room: Rect; layout: Layout; scale: LessonScale; reduced: boolean }) {
+function LessonDeck({ deck, room, layout, scale, reduced, cards }: { deck: CoachDeck; room: Rect; layout: Layout; scale: LessonScale; reduced: boolean; cards: readonly Box[] }) {
     const t = useT();
+    // its counter over a card (my partner's fan, where the lesson takes her place, R87) gets a backing (Task 10f)
+    const panel = useRef<HTMLDivElement>(null);
+    const [backings, back] = useBackings(cards);
+    useLayoutEffect(() => {
+        if (panel.current) back(panel.current, '.board-lesson__count');
+    });
     const large = gridOf(SLOT.large);
     const size: DeckSize = scale === 'desktop' && room.w >= large.w && room.h >= large.h + COUNTER_H && room.y + large.h + COUNTER_H <= layout.board.h ? 'large' : 'compact';
     const gridH = gridOf(SLOT[size]).h;
-    // a room too low for the grid (the smallest windows: Ruling R14), or where its counter would run off the board's
-    // bottom (812×375's end sheet, Task 4c), keeps the counter and Exit only; one narrower than the counter (667×323's
-    // result) Exit alone. 375×553's 78.7 keeps its grid, reaching past the room as before Task 4c (R14)
-    const wide = room.w >= COUNTER_W;
-    const grid = wide && room.h >= gridH && room.y + gridH + COUNTER_H <= layout.board.h;
+    // Exit, the counter and the grid never meet (Task 10f, deckForm): a room too low for the grid and the rows under it
+    // (the smallest windows: Ruling R14), or where its counter would run off the board's bottom (812×375's end sheet,
+    // Task 4c), keeps the counter and Exit only; one narrower than the counter (667×323's result) Exit alone. One narrower
+    // than the counter and Exit side by side has the counter over Exit's row (375×553 while bidding and at the result:
+    // its grid reaching past the room's 78.7, as before Task 4c, R14)
+    const form = deckForm(room, gridH);
+    const grid = form.grid && room.y + gridH + COUNTER_H <= layout.board.h;
     const flights = useFlights(deck.cards, grid && !reduced);
     const flying = new Set(flights.map((flight) => flight.id));
     const centre = trickCentre(layout);
-    if (!wide) return null;
+    if (!form.counter) return null;
     return (
-        <div data-testid="guide-deck" data-count={deck.cards.length} data-size={size} className="board-lesson__deck-panel">
+        <div ref={panel} data-testid="guide-deck" data-count={deck.cards.length} data-size={size} data-row={form.row || undefined} className="board-lesson__deck-panel">
+            <Backings rects={backings} />
             {grid && <DeckGrid cards={flying.size ? deck.cards.filter((id) => !flying.has(id)) : deck.cards} trump={deck.trump} size={size} />}
             <span className="board-lesson__count">{t.guide.deck.label(deck.cards.length)}</span>
             {flights.map((flight) => <Mini key={flight.id} flight={flight} trump={deck.trump} size={size} from={{ x: centre.x - room.x, y: centre.y - room.y }} />)}

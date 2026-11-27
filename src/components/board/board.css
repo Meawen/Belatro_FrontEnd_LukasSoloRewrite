@@ -960,6 +960,7 @@
    bubble or the deck is a tap on the felt (it skips a hold); only the goal's controls and Exit take taps. */
 .board-lesson__goal {
     position: absolute;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -970,6 +971,15 @@
     text-wrap: balance;
     /* the goal line is on the felt: a 2-px ink shadow for contrast (§5.7, §6) */
     text-shadow: 0 2px 0 var(--ink);
+}
+/* lesson text over a card (Task 10f: the seat's place Rulings 87 and 89 let the lesson take, its fan's backs under it)
+   reads on an ink backing behind that line, none over the felt (CoachLayer's useBackings): under its frame's text, over
+   the cards (the goal and the deck panel each isolate their own stacking context) */
+.board-lesson__backing {
+    position: absolute;
+    z-index: -1;
+    background: var(--material-ink);
+    pointer-events: none;
 }
 /* upright it sits right on the lesson strip under it */
 .board-lesson__goal[data-strip] {
@@ -1245,6 +1255,7 @@
 }
 .board-lesson__deck-panel {
     position: absolute;
+    isolation: isolate;
     left: 0;
     top: 0;
     display: flex;
