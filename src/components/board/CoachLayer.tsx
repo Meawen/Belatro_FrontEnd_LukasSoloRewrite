@@ -122,7 +122,10 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // up to ~12 ms at the smallest windows (~40 with a panel up): once per layout, moment, sheet and panel. Where the lesson
     // takes a seat, the goal keeps off its fan where a room as tall is left (R68); the rooms without that preference are
     // R71's second choice, where a line the fan-free rooms would cut reads whole over the fan (on its backing)
-    const offFans = useMemo(() => coachRooms(layout, at, sheet, panels.all, { deckPanels: panels.deck }), [layout, at, sheet, panels]);
+    // (fix round 3) the fan-free rooms keep off the declaration moment's bubbles too, as at 68d7415: its band there holds the
+    // coach's line where the rooms without them leave none (667×323 at zvanja); the rooms over the fan keep the deck off them
+    // only, R71's second choice where the line reads whole only there (800×300)
+    const offFans = useMemo(() => coachRooms(layout, at, sheet, panels.deck.length ? [...panels.all, ...panels.deck] : panels.all), [layout, at, sheet, panels]);
     const overFans = useMemo(() => (offFans.covers ? coachRooms(layout, at, sheet, panels.all, { offFans: false, deckPanels: panels.deck }) : offFans), [offFans, layout, at, sheet, panels]);
     const blocked = useMemo(() => lessonObstacles(layout, at, sheet, panels.all), [layout, at, sheet, panels]);
     const shown = useShownBubbles(coach.bubbles);
@@ -1076,9 +1079,10 @@ function useDockedSheet(docked: CoachLayerProps['docked'], root: RefObject<HTMLD
  * The board's panels over the felt (Task 10f): the bela prompt (BelaPrompt, over my card), the challenge banner's panel
  * (ChallengeBanner, where the trick goes, or under the HUD over a docked sheet) and the declaration moment's bubbles
  * (DeclarationMoment, at each seat's bubble spot). They are placed by the board, not by the lesson, and show while the
- * board's model says so. Every room keeps off the first two; only the deck room keeps off the moment's bubbles (fix
- * round 1: R69's side-by-side deck on my partner's place round her plate): the coach's bubbles keep clear of them in
- * their own band (clearOfMoment), and the goal steps aside (fix round 2: as a room obstacle they cut 800×300's line).
+ * board's model says so. Every room keeps off the first two. The moment's bubbles: the fan-free rooms keep off them
+ * (fix round 1: R69's side-by-side deck on my partner's place round her plate; fix round 3: there the coach's band keeps
+ * 667×323's line), the rooms over the ruled fan only for the deck (fix round 2: R71's second choice reads 800×300's line
+ * whole there, where the fan-free band cuts it).
  */
 const MOMENT = '.board-moment__bubble';
 const PANELS = `[data-testid="bela-prompt"], .board-banner__panel, ${MOMENT}`;

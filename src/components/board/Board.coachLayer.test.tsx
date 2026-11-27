@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { actions, privateFor, renderBoard, stateOf, tableState, view } from './testing'
-import { advance, click } from '../../guide/testing'
+import { advance, advanceUntil, click } from '../../guide/testing'
 import { find, indexOf, playTable } from '../../test/fixtures/views/table'
 import { BUBBLE_TYPE, STRIP_ROW, UNDER_GOAL, bubbleObstacles, coachRooms, lessonObstacles, lessonScale, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
 import { obstacles, type Box } from './coachSpot'
@@ -110,6 +110,26 @@ const card = (name: string) => screen.getByRole('button', { name })
 
 const say = (key: string, seat: string, line = `${seat} says ${key}`, delay?: number): CoachBubble => ({ key, seat, name: seat, line, ...(delay === undefined ? {} : { delay }) })
 const lesson = (more: Partial<Coach> = {}): Coach => ({ allowed: () => true, ...more })
+/**
+ * The browser's text widths stood in (CoachLayer measures on an OffscreenCanvas; jsdom has none): 6 px a character.
+ * Returns the undo. Not vi.stubGlobal: unstubAllGlobals under fake timers left jsdom's animation frames unrestored.
+ */
+function standInCanvas(): () => void {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas')
+    Object.defineProperty(globalThis, 'OffscreenCanvas', {
+        configurable: true,
+        writable: true,
+        value: class {
+            getContext() {
+                return { font: '', measureText: (text: string) => ({ width: text.length * 6 }) }
+            }
+        },
+    })
+    return () => {
+        if (had) Object.defineProperty(globalThis, 'OffscreenCanvas', had)
+        else delete (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+    }
+}
 
 const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 const show = (b: Box) => `[${[b.x0, b.y0, b.x1, b.y1].map((n) => n.toFixed(0)).join(',')}]${b.of ?? ''}`
@@ -2427,35 +2447,105 @@ describe('Task 10f fix round 2 (R71): a lesson bubble keeps the room where its l
     test('800x300@3 at zvanja (the declaration moment up): my partner\'s "Četiri Trefa zaredom: zvanje od 50!" reads whole on one row: her bubble takes the room over the right seat\'s fan, as wide as the line (widths as the browser sets them, a stand-in canvas here)', () => atDpr(3, async () => {
         vi.useFakeTimers()
         // the browser's widths, stood in: 6 px a character, the caption's 0.48 tracking on top
-        vi.stubGlobal('OffscreenCanvas', class {
-            getContext() {
-                return { font: '', measureText: (text: string) => ({ width: text.length * 6 }) }
-            }
-        })
-        const size = { width: 800, height: 300 }
-        const layout = layoutFor({ ...size, dpr: 3 })
-        const off = coachRooms(layout, 'play')
-        const over = coachRooms(layout, 'play', undefined, [], { offFans: false })
-        const line = 'Četiri Trefa zaredom: zvanje od 50!'
-        // one compact row: her name inline (ALICE: 5 × 6 + 5 × 0.48), 6 px, the line; inside the bubble's sides and tail
-        const row = 5 * 6 + 5 * 0.48 + 6 + line.length * 6
-        expect(row).toBeLessThanOrEqual(over.goal.w - 20)
-        expect(row).toBeGreaterThan(off.goal.w - 20)
-        const tie = playTable({ seed: 113 })
-        const call = indexOf(tie, 'call:')
-        const coach = lesson({ goal: GOAL, bubbles: [say('m', 'alice', line)] })
-        vi.setSystemTime(tie[call - 1].at)
-        const { rerenderWith } = renderBoard({ state: tableState(tie[call - 1]), viewport: size, coach })
-        vi.setSystemTime(tie[call].at)
-        rerenderWith({ state: tableState(tie[call]), viewport: size, coach })
-        await advance(0)
-        expect(document.querySelector('.board-moment')).not.toBeNull()
-        const place = placeOf('alice')
-        expect(place.dataset.form).toBe('compact')
-        const [x, , w] = rect(place).map(Number.parseFloat)
-        expect([+x.toFixed(1), +w.toFixed(1)]).toEqual([+over.goal.x.toFixed(1), +over.goal.w.toFixed(1)])
-        // its clamp: the one row the band holds, and the line fits it
-        expect(Number(bubbleOf('alice')[0].style.getPropertyValue('--lines'))).toBe(1)
-        vi.unstubAllGlobals()
+        const undo = standInCanvas()
+        try {
+            const size = { width: 800, height: 300 }
+            const layout = layoutFor({ ...size, dpr: 3 })
+            const off = coachRooms(layout, 'play')
+            const over = coachRooms(layout, 'play', undefined, [], { offFans: false })
+            const line = 'Četiri Trefa zaredom: zvanje od 50!'
+            // one compact row: her name inline (ALICE: 5 × 6 + 5 × 0.48), 6 px, the line; inside the bubble's sides and tail
+            const row = 5 * 6 + 5 * 0.48 + 6 + line.length * 6
+            expect(row).toBeLessThanOrEqual(over.goal.w - 20)
+            expect(row).toBeGreaterThan(off.goal.w - 20)
+            const tie = playTable({ seed: 113 })
+            const call = indexOf(tie, 'call:')
+            const coach = lesson({ goal: GOAL, bubbles: [say('m', 'alice', line)] })
+            vi.setSystemTime(tie[call - 1].at)
+            const { rerenderWith } = renderBoard({ state: tableState(tie[call - 1]), viewport: size, coach })
+            vi.setSystemTime(tie[call].at)
+            rerenderWith({ state: tableState(tie[call]), viewport: size, coach })
+            await advance(0)
+            expect(document.querySelector('.board-moment')).not.toBeNull()
+            const place = placeOf('alice')
+            expect(place.dataset.form).toBe('compact')
+            const [x, , w] = rect(place).map(Number.parseFloat)
+            expect([+x.toFixed(1), +w.toFixed(1)]).toEqual([+over.goal.x.toFixed(1), +over.goal.w.toFixed(1)])
+            // its clamp: the one row the band holds, and the line fits it
+            expect(Number(bubbleOf('alice')[0].style.getPropertyValue('--lines'))).toBe(1)
+            // play opens: the moment ends on fake time (left open, its frames hang the next test's)
+            await advanceUntil(() => document.querySelector('.board-moment') === null, 'the moment to close', 15_000)
+        } finally {
+            undo()
+        }
+    }))
+})
+
+describe('Task 10f fix round 3: the coach\'s line keeps its band while the declaration moment is up', () => {
+    /**
+     * The moment's bubbles as Chromium lays them out on /learn's zvanja step (board coordinates, measured: Mara's "–",
+     * Ana's "–", Ivo's "20", my "50"), on carol's board's seats: alice my partner, bob on my left, dave on my right.
+     */
+    const MOMENT: Record<string, Record<string, Rect>> = {
+        '667x323@2': { alice: { x: 385.9, y: 88, w: 24, h: 24 }, bob: { x: 56.6, y: 159.1, w: 24, h: 24 }, dave: { x: 577.3, y: 159.1, w: 33, h: 24 }, carol: { x: 12.3, y: 254, w: 33, h: 24 } },
+        '740x300@3': { alice: { x: 422.4, y: 88, w: 24, h: 24 }, bob: { x: 56.6, y: 147.6, w: 24, h: 24 }, dave: { x: 650.3, y: 147.6, w: 33, h: 24 }, carol: { x: 12, y: 231.2, w: 33, h: 24 } },
+    }
+    const momentAt = (which: string): [string, Rect][] => Object.entries(MOMENT[which]).map(([seat, box]) => [`.board-moment__bubble[data-seat="${seat}"]`, box])
+    const LINE = 'Četiri Trefa zaredom: zvanje od 50!'
+    const boxIn = (element: Element): Box => {
+        const [x, y, w, h] = rect(element).map(Number.parseFloat)
+        return { x0: x, x1: x + w, y0: y, y1: y + h }
+    }
+
+    test.each([
+        // 667×323: the fan-free rooms keep off the moment's bubbles (as at 68d7415), and their band holds the line whole
+        ['667x323@2', { width: 667, height: 323 }, 2, true],
+        // 740×300 (a known miss): no room over the fan reads it whole where the fan-free band doesn't (Chromium cuts it in
+        // both, f0's sweep): R71 3 before 4, so it stays off the right seat's fan, in the 151-px band (fix round 2 had moved
+        // it over the fan, still cut). Whole or not is the browser's here, not this stand-in's
+        ['740x300@3', { width: 740, height: 300 }, 3, null],
+    ] as const)('%s at zvanja: my partner\'s line shows by the moment, in the fan-free rooms\' band (R71)', (_, size, dpr, whole) => atDpr(dpr, async () => {
+        vi.useFakeTimers()
+        const undo = standInCanvas()
+        try {
+            const tie = playTable({ seed: 113 })
+            const call = indexOf(tie, 'call:')
+            const bubbles = momentAt(`${size.width}x${size.height}@${dpr}`)
+            // the board area at the window's 0, 0; every other element jsdom's 0 × 0
+            const of = (element: Element) => bubbles.find(([selector]) => element.matches(selector))?.[1]
+            vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return of(this)?.w ?? 0 })
+            vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return of(this)?.h ?? 0 })
+            vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+                const box = of(this)
+                return box ? new DOMRect(box.x, box.y, box.w, box.h) : new DOMRect(0, 0, 0, 0)
+            })
+            const coach = lesson({ bubbles: [say('m', 'alice', LINE)], deck: { cards: [], trump: 'HERC' }, exit: { label: 'Izađi', line: 'Natrag', onExit: () => {} } })
+            vi.setSystemTime(tie[call - 1].at)
+            const { rerenderWith } = renderBoard({ state: tableState(tie[call - 1]), viewport: size, coach })
+            vi.setSystemTime(tie[call].at)
+            rerenderWith({ state: tableState(tie[call]), viewport: size, coach })
+            // the moment's bubbles come in turn: all four up, the moment still on
+            await advanceUntil(() => document.querySelectorAll('.board-moment__bubble').length === 4, 'the four moment bubbles', 4000)
+            expect(document.querySelector('.board-moment')).not.toBeNull()
+            // her line shows, in a band clear of every moment bubble
+            expect(bubbleOf('alice')).toHaveLength(1)
+            const place = bubbleOf('alice')[0].closest<HTMLElement>('.board-lesson__strip')!
+            const box = boxIn(place)
+            for (const [selector, one] of bubbles) expect(meets(box, boxOf(one)), `${show(box)} vs ${selector}`).toBe(false)
+            // off the right seat's fan (the fan-free rooms), whole where they hold it: as many rows as the line needs fit
+            const layout = layoutFor({ ...size, dpr })
+            const backs = Object.entries(cardTargets(boardModel(tableState(tie[call]), 'carol', EMPTY_LOCAL), layout).cards).filter(([key]) => key.startsWith('back:dave:')).map(([, card]) => boundsOf(card))
+            expect(backs.some((back) => meets(box, back)), `${show(box)} off dave's fan`).toBe(false)
+            const form = place.dataset.form
+            const inner = box.x1 - box.x0 - 20
+            const text = LINE.length * 6 + (form === 'compact' ? 5 * 6 + 5 * 0.48 + 6 : 0)
+            const lines = Number(bubbleOf('alice')[0].style.getPropertyValue('--lines') || 2)
+            if (whole !== null) expect(Math.ceil(text / inner) <= lines, `${form}, ${Math.ceil(text / inner)} rows in ${lines}`).toBe(whole)
+            else expect(+(box.x1 - box.x0).toFixed(1)).toBeCloseTo(150.9, 0)
+            // play opens: the moment ends on fake time (left open, its frames hang the next test's)
+            await advanceUntil(() => document.querySelector('.board-moment') === null, 'the moment to close', 15_000)
+        } finally {
+            undo()
+        }
     }))
 })
