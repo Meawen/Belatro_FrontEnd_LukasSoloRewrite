@@ -353,14 +353,17 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  *   move (375×553's banner: the goal room 175.5 wide on my partner's place, the full deck where it was). Else it moves as
  *   the rooms do, and where no room is left for it, it shows what its room holds down to Exit alone (R37), whose hit area
  *   keeps off them as off every control.
+ * - **`offFans`** (fix round 1, R68): where the goal takes a seat's place, it keeps off that seat's fan where a room as
+ *   tall (its density) and as wide (up to SUB_W) is left there. Off (false), the rooms over the fan: R71's second choice,
+ *   which CoachLayer takes where a bubble the fan-free rooms would cut reads whole there (fix round 2).
  */
-export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = []): LessonRooms {
+export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [] }: RoomOptions = {}): LessonRooms {
     const steady = steadyDeck(layout);
     const prefer = at === 'bidding' ? steady.bidding : steady.deck;
-    const without = arrange(layout, at, sheet, prefer, steady.kept && at !== 'result');
-    if (!panels.length) return without;
-    const stays = arrange(layout, at, sheet, without.deck, 'kept', panels);
-    const moved = arrange(layout, at, sheet, prefer, false, panels);
+    const without = arrange(layout, at, sheet, prefer, steady.kept && at !== 'result', NO_PANELS, offFans);
+    if (!panels.length && !deckPanels.length) return without;
+    const stays = arrange(layout, at, sheet, without.deck, 'kept', { all: panels, deck: deckPanels }, offFans);
+    const moved = arrange(layout, at, sheet, prefer, false, { all: panels, deck: deckPanels }, offFans);
     const keeps = sameRect(stays.deck, without.deck) && stays.goal.w >= GOAL.least && (stays.covers === null || moved.covers !== null);
     return keeps ? stays : moved;
 }
@@ -417,10 +420,10 @@ const DENSITIES: readonly GoalDensity[] = ['tight', 'short', 'compact', 'roomy']
  * where it holds the goal at the density of the room it takes without them, or better: it never moves nearer at a lower
  * density (1440×900: the 48.5 px over the trick don't hold it at all, the room without them holds it roomy).
  */
-function arrange(layout: Layout, at: LessonAt, sheet?: Rect, prefer?: Rect, only: Only = false, panels: readonly Rect[] = []): LessonRooms {
-    const near = arrangeIn(layout, at, sheet, prefer, only, true, panels);
+function arrange(layout: Layout, at: LessonAt, sheet?: Rect, prefer?: Rect, only: Only = false, panels: Panels = NO_PANELS, offFans = true): LessonRooms {
+    const near = arrangeIn(layout, at, sheet, prefer, only, true, panels, offFans);
     if (lessonScale(layout) !== 'desktop' || at !== 'play') return near;
-    const today = arrangeIn(layout, at, sheet, prefer, only, false, panels);
+    const today = arrangeIn(layout, at, sheet, prefer, only, false, panels, offFans);
     const rank = (rooms: LessonRooms) => DENSITIES.indexOf(goalDensity(rooms.goal.h, 'desktop'));
     return rank(near) >= rank(today) ? near : today;
 }
@@ -430,13 +433,25 @@ function arrange(layout: Layout, at: LessonAt, sheet?: Rect, prefer?: Rect, only
  * size, the room it has without the board's panels (`kept`, Task 10f).
  */
 type Only = boolean | 'kept';
+/** The board's panels the rooms keep off (`all`), and those only the deck room keeps off (`deck`). */
+interface Panels {
+    all: readonly Rect[];
+    deck: readonly Rect[];
+}
+const NO_PANELS: Panels = { all: [], deck: [] };
+/** coachRooms' options: `offFans` (R68, R71) and the panels only the deck room keeps off (`deckPanels`, fix round 2). */
+export interface RoomOptions {
+    offFans?: boolean;
+    deckPanels?: readonly Rect[];
+}
 
 /**
  * The rooms at `at`, with `prefer` (the steady deck) offered first for the deck where it is whole and free; with `only`,
  * the deck there and nowhere else (where no goal fits beside it, the rooms of last resort, which steadyDeck turns down);
- * with `nearTrick`, on desktop in play the rooms over and under the trick first (S2); off the board's `panels` too.
+ * with `nearTrick`, on desktop in play the rooms over and under the trick first (S2); off the board's `panels` too; with
+ * `offFans`, where the goal takes a seat's place, off its fan where a room as tall is left (R68).
  */
-function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer: Rect | undefined, only: Only, nearTrick: boolean, panels: readonly Rect[]): LessonRooms {
+function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer: Rect | undefined, only: Only, nearTrick: boolean, panels: Panels, offFans: boolean): LessonRooms {
     const { w: W, h: H } = layout.board;
     const bounds: Box = { x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE };
     const result = at === 'result';
@@ -444,9 +459,12 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const DECK = DECK_ROOM[scale];
     const goalTall = goalH(scale);
     // coachSpot's obstacles (hand 2's panel keeps them as they are), my partner's busy cards aside, and the piles (R22)
-    const all = lessonObstacles(layout, at, sheet, panels);
+    const all = lessonObstacles(layout, at, sheet, panels.all);
     const seat: Seat = layout.kind === 'landscape' ? 'right' : 'partner';
     const rest = all.filter((b) => b.of !== seat);
+    // what the deck room keeps off besides: the board's panels for it alone (the declaration moment's bubbles)
+    const allD = panels.deck.length ? [...all, ...panels.deck.map(boxOf)] : all;
+    const restD = panels.deck.length ? [...rest, ...panels.deck.map(boxOf)] : rest;
     // sideways from the right seat's top (its fan's), as coachSpot's
     const area = seat === 'right' ? { ...bounds, y0: Math.min(...all.filter((b) => b.of === 'right').map((b) => b.y0)) } : bounds;
     // the seat's fan at its widest (eight backs): where the goal takes the seat's place, it keeps off the fan where a room
@@ -484,14 +502,14 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     // (sideways while someone else bids, my bid turn's room even where it isn't whole: I4 makes it a counter-and-Exit one)
     const lowOk = at === 'bidding' && layout.kind === 'landscape' && prefer !== undefined && prefer.w >= DECK.w && prefer.h >= EXIT.h;
     const offered = prefer && (whole(prefer, DECK) || lowOk || only === 'kept') ? prefer : null;
-    const steady = offered && inside(boxOf(offered), bounds) && free(boxOf(offered), all) ? [offered] : [];
-    const steadyOver = offered && mayCover && inside(boxOf(offered), area) && free(boxOf(offered), rest) ? [offered] : [];
-    const freeDecks = only ? steady : [...steady, ...deckSpots(layout, bounds, all, corners, DECK)];
+    const steady = offered && inside(boxOf(offered), bounds) && free(boxOf(offered), allD) ? [offered] : [];
+    const steadyOver = offered && mayCover && inside(boxOf(offered), area) && free(boxOf(offered), restD) ? [offered] : [];
+    const freeDecks = only ? steady : [...steady, ...deckSpots(layout, bounds, allD, corners, DECK)];
     const seen = new Set(freeDecks.map((d) => `${d.x},${d.y}`));
     // (a deck kept from the rooms without the board's panels, where the goal takes the seat: on its place or free)
     const coverDecks = only === 'kept' ? (mayCover ? [...steadyOver, ...steady.filter((d) => !steadyOver.includes(d))] : [])
         : only ? steadyOver
-        : mayCover ? [...steadyOver, ...freeDecks.filter((d) => !steadyOver.includes(d)), ...deckSpots(layout, area, rest, corners, DECK).filter((d) => !seen.has(`${d.x},${d.y}`))] : [];
+        : mayCover ? [...steadyOver, ...freeDecks.filter((d) => !steadyOver.includes(d)), ...deckSpots(layout, area, restD, corners, DECK).filter((d) => !seen.has(`${d.x},${d.y}`))] : [];
     // R15: by rows (upright: a stacked row, then one compact line, then none), then free before over the seat
     const groups: { rows: number[]; cover: boolean }[] = (upright ? [[ROWS, 1], [ONE_LINE], [0]] : [[0]])
         .flatMap((rows) => (mayCover ? [false, true] : [false]).map((cover) => ({ rows, cover })));
@@ -502,7 +520,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         if (found) return widened(found);
     }
     // no room holds even that (667×323's result): no goal, and the deck room the largest that holds Exit, free first
-    const exitRoom = largest(bounds, all, EXIT.w, EXIT.h) ?? (mayCover ? largest(area, rest, EXIT.w, EXIT.h) : null);
+    const exitRoom = largest(bounds, allD, EXIT.w, EXIT.h) ?? (mayCover ? largest(area, restD, EXIT.w, EXIT.h) : null);
     if (exitRoom) {
         const deck = deckAt(exitRoom, DECK);
         return placed({ goal: { x: deck.x, y: deck.y, w: 0, h: 0 }, strip: null, deck });
@@ -562,7 +580,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
      */
     function rank(rooms: LessonRooms, rows: number): number {
         return (rooms.covers === null ? 8 : 0) + (whole(rooms.deck, DECK) ? 4 : 0) + (rows >= ROWS ? 2 : 0)
-            + (deckForm(rooms.deck, gridOf(SLOT.compact)).grid ? 1 : 0) + (meets(boxOf(rooms.goal), fan) ? 0 : 0.5)
+            + (deckForm(rooms.deck, gridOf(SLOT.compact)).grid ? 1 : 0) + (offFans && !meets(boxOf(rooms.goal), fan) ? 0.5 : 0)
             + (rooms.deck.w * rooms.deck.h) / (4 * (SIDE.w * DECK.h + 1));
     }
 
@@ -572,6 +590,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
      * `over` (R68: the backing is the fallback).
      */
     function offFan(clear: Box | null, over: Box | null, rows: number): Box | null {
+        if (!offFans) return over ?? clear;
         if (!clear || !over) return clear ?? over;
         const most = goalTall.most + (upright ? stripHeight(rows) : 0);
         const tall = (room: Box) => Math.min(room.y1 - room.y0, most);
@@ -599,7 +618,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
                         const goal: Rect = { x, y, w, h: goalTall.least };
                         const strip: Rect | null = rows > 0 ? { x, y: y + goalTall.least, w, h: stripHeight(rows) } : null;
                         const taken = [boxOf(goal), ...(strip ? [boxOf(strip)] : [])];
-                        const deck = [{ within: bounds, boxes: all }, ...(cover ? [{ within: area, boxes: rest }] : [])]
+                        const deck = [{ within: bounds, boxes: allD }, ...(cover ? [{ within: area, boxes: restD }] : [])]
                             // (R69: where no stacked room is left, a side-by-side one, the grid beside the counter and Exit)
                             .flatMap(({ within, boxes }) => [[DECK.w, EXIT.h, DECK.w], [EXIT.w, DECK.h, DECK.w], [EXIT.w, EXIT.h, DECK.w], [SIDE.w, SIDE.h, SIDE.w]]
                                 .map(([dw, dh, most]) => {
@@ -652,7 +671,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         if (layout.kind !== 'landscape' || (at !== 'bidding' && at !== 'myBid') || found.goal.w >= SUB_W || found.goal.w === 0) return found;
         const rank = (rooms: LessonRooms) => DENSITIES.indexOf(goalDensity(rooms.goal.h, scale));
         if (rank(found) > DENSITIES.indexOf('short')) return found;
-        const low = deckSpots(layout, bounds, all, corners, { w: DECK.w, h: EXIT.h });
+        const low = deckSpots(layout, bounds, allD, corners, { w: DECK.w, h: EXIT.h });
         for (const deck of [...freeDecks, ...low]) {
             const room = tiers.reduce<Box | null>((one, within) => one ?? largest(within, [...all, boxOf(deck)], SUB_W, goalTall.least), null);
             if (!room) continue;

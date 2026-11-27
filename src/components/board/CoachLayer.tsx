@@ -6,7 +6,7 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { BUBBLE, BUBBLE_TYPE, COUNTER_H, LEAST_ROW, SUB_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, gridOf, lessonObstacles, lessonScale, type LessonAt } from './coachRooms';
+import { BUBBLE, BUBBLE_TYPE, COUNTER_H, LEAST_ROW, SUB_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, gridOf, lessonObstacles, lessonScale, type LessonAt, type LessonRooms } from './coachRooms';
 import { CLEAR, EDGE, largest, type CoachAt } from './coachSpot';
 import { bubbleSpot, seatSpot } from './seatSpot';
 import { boundsOf, trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
@@ -119,132 +119,152 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const at: LessonAt = docked ? 'result' : where;
     // desktop or phone (S1, R44): the deck's grid, the goal's title, a bubble's width and type
     const scale = lessonScale(layout);
-    // up to ~12 ms at the smallest windows (~40 with a panel up): once per layout, moment, sheet and panel
-    const rooms = useMemo(() => coachRooms(layout, at, sheet, panels), [layout, at, sheet, panels]);
-    const blocked = useMemo(() => lessonObstacles(layout, at, sheet, panels), [layout, at, sheet, panels]);
+    // up to ~12 ms at the smallest windows (~40 with a panel up): once per layout, moment, sheet and panel. Where the lesson
+    // takes a seat, the goal keeps off its fan where a room as tall is left (R68); the rooms without that preference are
+    // R71's second choice, where a line the fan-free rooms would cut reads whole over the fan (on its backing)
+    const offFans = useMemo(() => coachRooms(layout, at, sheet, panels.all, { deckPanels: panels.deck }), [layout, at, sheet, panels]);
+    const overFans = useMemo(() => (offFans.covers ? coachRooms(layout, at, sheet, panels.all, { offFans: false, deckPanels: panels.deck }) : offFans), [offFans, layout, at, sheet, panels]);
+    const blocked = useMemo(() => lessonObstacles(layout, at, sheet, panels.all), [layout, at, sheet, panels]);
     const shown = useShownBubbles(coach.bubbles);
-    // the goal line where its room has any (667×323's result has none), stepping aside for the declaration moment
-    const goal = coach.goal != null && !moment && rooms.goal.w > 0;
-    // R18: the goal's density by its room; it takes its density's height from the room's top where no strip is under it
-    const roomDensity = goalDensity(rooms.goal.h, scale);
-    const goalH = rooms.strip ? rooms.goal.h : Math.min(rooms.goal.h, goalHeights(scale)[roomDensity]);
-    const goalBox = boxOf({ ...rooms.goal, h: goalH });
-    // the goal room and, upright, the strip under it; what upright keeps between the goal block and the bubbles (C1)
-    const stack = rooms.strip ? rooms.strip.y + rooms.strip.h - rooms.goal.y : rooms.goal.h;
-    const gap = layout.kind === 'portrait' ? UNDER_GOAL : 0;
-    // the goal's density, ranked, once bubbles under it take `used` (R54: it gives up no more than they need)
-    const shownFor = (used: number) => Math.max(Math.min(goalH, goalHeights(scale).short), Math.min(goalH, stack - gap - used));
-    const rankAfter = (used: number) => DENSITY_ORDER.indexOf(goalDensity(shownFor(used), scale));
-
     // the seats whose bubble stays at the seat, and where by its plate (Task 10d, S3): off a phone, not a seat the lesson
     // takes, and off what the lesson leaves alone but its own seat, the goal room, the deck room and the seats before it in
     // ANCHOR_ORDER (R19, R33), from the layout and the moment alone
     const seatKey = model.seats.map((seat) => `${seat.id}:${seat.position}:${seat.isMe}`).join();
-    const bubbleBlocked = useMemo(() => bubbleObstacles(layout, at, sheet, panels), [layout, at, sheet, panels]);
+    const bubbleBlocked = useMemo(() => bubbleObstacles(layout, at, sheet, panels.all), [layout, at, sheet, panels]);
     // the seats' fans, each back where the board puts it (board coordinates): lesson text drawn over one gets a backing
     // (Task 10f). The rooms keep off the trick and my hand; a fan is the card the lesson may sit over, on the seat's place
     // Rulings 87 and 89 let it take (a trick still in the model at the result is swept, not drawn)
     const cards = useMemo(() => Object.entries(targets.cards).filter(([key]) => key.startsWith('back:')).map(([, card]) => boundsOf(card)), [targets]);
-    const anchors = useMemo(
-        () => anchorSeats(model, targets, layout, rooms, bubbleBlocked),
+    const anchorsOff = useMemo(
+        () => anchorSeats(model, targets, layout, offFans, bubbleBlocked),
         // the seats' places, not the model's every change
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [seatKey, layout, rooms, bubbleBlocked],
+        [seatKey, layout, offFans, bubbleBlocked],
     );
     const seatOf = (bubble: CoachBubble) => model.seats.find((seat) => seat.id === bubble.seat);
-    // Stipe's handover while someone else bids (I3, M4b): where no anchor holds my seat's bubble at its tallest, the first
-    // that its own line holds, stacked, else compact (the same R33 check)
-    const anchorOf = (bubble: CoachBubble): Anchor | undefined => {
-        const seat = seatOf(bubble);
-        if (!seat) return undefined;
-        const kept = anchors.get(seat.position);
-        if (kept || !seat.isMe || at !== 'bidding' || layout.kind === 'portrait' || seat.position === rooms.covers) return kept;
-        const taken = [boxOf(rooms.goal), boxOf(rooms.deck), ...[...anchors.values()].map((one) => one.box)];
-        for (const form of ['stacked', 'compact'] as const) {
-            const found = anchorsOf(seat, model, targets, layout, { text: bubble.line, name: bubble.name, form }).find((one) => fitsAt(one, seat.position, taken, bubbleBlocked, layout));
-            if (found) return { ...found, form };
-        }
-        return undefined;
-    };
-    const inStrip = (bubble: CoachBubble) => moment || !anchorOf(bubble);
-    const atSeats = shown.filter((bubble) => !inStrip(bubble));
-    const stripped = shown.filter((bubble) => inStrip(bubble)).reverse();
-    // where the others show, newest on top (R48, R51). Off upright phones and the declaration moment, each first in a
-    // free room by its speaker's plate (Task 10d, S3: the free room nearest the speaker before the goal room; the oldest
-    // first, so a newer bubble never moves an older one), where one holds it whole. The rest: the first place below that
-    // holds the newest of them whole, its line on as many rows as it needs, the place growing past its bottom only into
-    // free felt (6 px off everything, the goal, the deck room and the other bubbles too). In each, the stacked form (the
-    // name over the line) where it fits, else the compact one (the name inline, as the bar had it), the compact one too
-    // where only it shows two. Upright the strip, 8 px under the goal block; else under the goal line in the goal room
-    // (upright 8 px under it too, C1); then the goal's place (R19, the last resort: the bubble replaces the goal line while
-    // it shows, an opacity cross-fade; upright the goal room and the strip together). Where no place holds it whole, the
-    // last one shows it compact, its clamp the guard. Where the goal room is empty, none shows but at its seat or by its
-    // speaker. While the declaration moment is up the goal steps aside: its bubbles take the goal's place too, clear of the
-    // moment's (no growing there: the moment's bubbles aren't in `blocked`)
-    const atSeatBoxes = atSeats.map((bubble) => anchorOf(bubble)!.box);
-    const isFree = (box: Box, others: Box[]) => box.y1 <= layout.board.h - EDGE && !others.some((one) => meets(box, { x0: one.x0 - CLEAR, x1: one.x1 + CLEAR, y0: one.y0 - CLEAR, y1: one.y1 + CLEAR }));
-    const tailOf = (bubble: CoachBubble, room: Rect, form: Form) => {
-        const seat = seatOf(bubble);
-        return seat ? tailToward(seat, targets, layout, room, form === 'compact') : 'up';
-    };
-    const near: Away[] = [];
-    let rest = stripped;
-    if (!moment && layout.kind !== 'portrait') {
-        const left: CoachBubble[] = [];
-        for (const bubble of [...stripped].reverse()) {
+    /**
+     * The goal, the bubbles at their seats, by their speakers and away from them, in `rooms` with these `anchors` (see
+     * below); and whether every bubble shown reads whole there (R71: no ellipsis, no name cut, no more rows than its place
+     * holds).
+     */
+    const layOut = (rooms: LessonRooms, anchors: Map<SeatPosition, Anchor>) => {
+        // the goal line where its room has any (667×323's result has none), stepping aside for the declaration moment
+        const goal = coach.goal != null && !moment && rooms.goal.w > 0;
+        // R18: the goal's density by its room; it takes its density's height from the room's top where no strip is under it
+        const roomDensity = goalDensity(rooms.goal.h, scale);
+        const goalH = rooms.strip ? rooms.goal.h : Math.min(rooms.goal.h, goalHeights(scale)[roomDensity]);
+        const goalBox = boxOf({ ...rooms.goal, h: goalH });
+        // the goal room and, upright, the strip under it; what upright keeps between the goal block and the bubbles (C1)
+        const stack = rooms.strip ? rooms.strip.y + rooms.strip.h - rooms.goal.y : rooms.goal.h;
+        const gap = layout.kind === 'portrait' ? UNDER_GOAL : 0;
+        // the goal's density, ranked, once bubbles under it take `used` (R54: it gives up no more than they need)
+        const shownFor = (used: number) => Math.max(Math.min(goalH, goalHeights(scale).short), Math.min(goalH, stack - gap - used));
+        const rankAfter = (used: number) => DENSITY_ORDER.indexOf(goalDensity(shownFor(used), scale));
+
+        // Stipe's handover while someone else bids (I3, M4b): where no anchor holds my seat's bubble at its tallest, the first
+        // that its own line holds, stacked, else compact (the same R33 check)
+        const anchorOf = (bubble: CoachBubble): Anchor | undefined => {
             const seat = seatOf(bubble);
-            // off every lesson box placed so far, in one pass (I2): the whole goal room (where the other bubbles go), the
-            // deck room, the bubbles at their seats and the rooms by the speakers before it
-            const taken = [boxOf(rooms.goal), ...(rooms.strip ? [boxOf(rooms.strip)] : []), ...atSeatBoxes, ...near.map((one) => boxOf(one.room))];
-            const room = seat ? nearRoom(seat, targets, layout, [...blocked, boxOf(rooms.deck), ...taken]) : null;
-            const one = room && placeAway([bubble], [{ room, replaces: false, grows: false }], { scale, tailOf, free: () => false }, false);
-            if (one) near.push(one);
-            else left.unshift(bubble);
+            if (!seat) return undefined;
+            const kept = anchors.get(seat.position);
+            if (kept || !seat.isMe || at !== 'bidding' || layout.kind === 'portrait' || seat.position === rooms.covers) return kept;
+            const taken = [boxOf(rooms.goal), boxOf(rooms.deck), ...[...anchors.values()].map((one) => one.box)];
+            for (const form of ['stacked', 'compact'] as const) {
+                const found = anchorsOf(seat, model, targets, layout, { text: bubble.line, name: bubble.name, form }).find((one) => fitsAt(one, seat.position, taken, bubbleBlocked, layout));
+                if (found) return { ...found, form };
+            }
+            return undefined;
+        };
+        const inStrip = (bubble: CoachBubble) => moment || !anchorOf(bubble);
+        const atSeats = shown.filter((bubble) => !inStrip(bubble));
+        const stripped = shown.filter((bubble) => inStrip(bubble)).reverse();
+        // where the others show, newest on top (R48, R51). Off upright phones and the declaration moment, each first in a
+        // free room by its speaker's plate (Task 10d, S3: the free room nearest the speaker before the goal room; the oldest
+        // first, so a newer bubble never moves an older one), where one holds it whole. The rest: the first place below that
+        // holds the newest of them whole, its line on as many rows as it needs, the place growing past its bottom only into
+        // free felt (6 px off everything, the goal, the deck room and the other bubbles too). In each, the stacked form (the
+        // name over the line) where it fits, else the compact one (the name inline, as the bar had it), the compact one too
+        // where only it shows two. Upright the strip, 8 px under the goal block; else under the goal line in the goal room
+        // (upright 8 px under it too, C1); then the goal's place (R19, the last resort: the bubble replaces the goal line while
+        // it shows, an opacity cross-fade; upright the goal room and the strip together). Where no place holds it whole, the
+        // last one shows it compact, its clamp the guard. Where the goal room is empty, none shows but at its seat or by its
+        // speaker. While the declaration moment is up the goal steps aside: its bubbles take the goal's place too, clear of the
+        // moment's (no growing there: the moment's bubbles aren't in `blocked`)
+        const atSeatBoxes = atSeats.map((bubble) => anchorOf(bubble)!.box);
+        const isFree = (box: Box, others: Box[]) => box.y1 <= layout.board.h - EDGE && !others.some((one) => meets(box, { x0: one.x0 - CLEAR, x1: one.x1 + CLEAR, y0: one.y0 - CLEAR, y1: one.y1 + CLEAR }));
+        const tailOf = (bubble: CoachBubble, room: Rect, form: Form) => {
+            const seat = seatOf(bubble);
+            return seat ? tailToward(seat, targets, layout, room, form === 'compact') : 'up';
+        };
+        const near: Away[] = [];
+        let rest = stripped;
+        if (!moment && layout.kind !== 'portrait') {
+            const left: CoachBubble[] = [];
+            for (const bubble of [...stripped].reverse()) {
+                const seat = seatOf(bubble);
+                // off every lesson box placed so far, in one pass (I2): the whole goal room (where the other bubbles go), the
+                // deck room, the bubbles at their seats and the rooms by the speakers before it
+                const taken = [boxOf(rooms.goal), ...(rooms.strip ? [boxOf(rooms.strip)] : []), ...atSeatBoxes, ...near.map((one) => boxOf(one.room))];
+                const room = seat ? nearRoom(seat, targets, layout, [...blocked, boxOf(rooms.deck), ...taken]) : null;
+                const one = room && placeAway([bubble], [{ room, replaces: false, grows: false }], { scale, tailOf, free: () => false }, false);
+                if (one) near.push(one);
+                else left.unshift(bubble);
+            }
+            // newest first, as `stripped`
+            rest = left;
         }
-        // newest first, as `stripped`
-        rest = left;
-    }
-    const places: Place[] = [];
-    if (moment) {
-        const band = clearOfMoment(rooms.strip ? { ...rooms.goal, h: rooms.strip.y + rooms.strip.h - rooms.goal.y } : rooms.goal, model, targets, layout);
-        if (band) places.push({ room: band, replaces: false, grows: false });
-    } else if (rooms.strip) {
-        // the strip, 8 px under the goal (C1), growing past its bottom into free felt; then as much of the goal room and
-        // the strip as the goal at its least leaves (R54), the goal giving up only what the bubbles shown need (`yields`)
-        const least = goalHeights(scale).short;
-        places.push({ room: { ...rooms.strip, y: rooms.strip.y + gap, h: rooms.strip.h - gap }, replaces: false, grows: true });
-        places.push({ room: { ...rooms.strip, y: rooms.goal.y + least + gap, h: stack - least - gap }, replaces: false, grows: false, yields: rankAfter });
-        places.push({ room: { ...rooms.goal, h: stack }, replaces: goal, grows: true });
-    } else if (goal) {
-        // under the goal line (upright 8 px down, C1), growing past the goal room's bottom into free felt; then (R54, R55: a
-        // goal that shrinks beats one that steps aside) the goal giving up room down to its least as the bubbles need:
-        // upright, and on desktop where its room is wide enough for its sub-line on one row (SUB_W); sideways it keeps its
-        // own (R56: whole wherever it was)
-        const under = rooms.goal.h - goalH - gap;
-        if (under > 0) places.push({ room: { ...rooms.goal, y: rooms.goal.y + goalH + gap, h: under }, replaces: false, grows: true });
-        const least = Math.min(goalH, goalHeights(scale).short);
-        if ((layout.kind === 'portrait' || (scale === 'desktop' && rooms.goal.w >= SUB_W)) && least < goalH) {
-            places.push({ room: { ...rooms.goal, y: rooms.goal.y + least + gap, h: rooms.goal.h - least - gap }, replaces: false, grows: false, yields: rankAfter });
+        const places: Place[] = [];
+        if (moment) {
+            const band = clearOfMoment(rooms.strip ? { ...rooms.goal, h: rooms.strip.y + rooms.strip.h - rooms.goal.y } : rooms.goal, model, targets, layout);
+            if (band) places.push({ room: band, replaces: false, grows: false });
+        } else if (rooms.strip) {
+            // the strip, 8 px under the goal (C1), growing past its bottom into free felt; then as much of the goal room and
+            // the strip as the goal at its least leaves (R54), the goal giving up only what the bubbles shown need (`yields`)
+            const least = goalHeights(scale).short;
+            places.push({ room: { ...rooms.strip, y: rooms.strip.y + gap, h: rooms.strip.h - gap }, replaces: false, grows: true });
+            places.push({ room: { ...rooms.strip, y: rooms.goal.y + least + gap, h: stack - least - gap }, replaces: false, grows: false, yields: rankAfter });
+            places.push({ room: { ...rooms.goal, h: stack }, replaces: goal, grows: true });
+        } else if (goal) {
+            // under the goal line (upright 8 px down, C1), growing past the goal room's bottom into free felt; then (R54, R55: a
+            // goal that shrinks beats one that steps aside) the goal giving up room down to its least as the bubbles need:
+            // upright, and on desktop where its room is wide enough for its sub-line on one row (SUB_W); sideways it keeps its
+            // own (R56: whole wherever it was)
+            const under = rooms.goal.h - goalH - gap;
+            if (under > 0) places.push({ room: { ...rooms.goal, y: rooms.goal.y + goalH + gap, h: under }, replaces: false, grows: true });
+            const least = Math.min(goalH, goalHeights(scale).short);
+            if ((layout.kind === 'portrait' || (scale === 'desktop' && rooms.goal.w >= SUB_W)) && least < goalH) {
+                places.push({ room: { ...rooms.goal, y: rooms.goal.y + least + gap, h: rooms.goal.h - least - gap }, replaces: false, grows: false, yields: rankAfter });
+            }
+            places.push({ room: rooms.goal, replaces: true, grows: true });
+        } else {
+            places.push({ room: rooms.goal, replaces: false, grows: true });
         }
-        places.push({ room: rooms.goal, replaces: true, grows: true });
-    } else {
-        places.push({ room: rooms.goal, replaces: false, grows: true });
-    }
-    const nearBoxes = near.map((one) => boxOf(one.room));
-    const placedAway = placeAway(rest, places.filter((place) => place.room.w > 0 && place.room.h > 0), {
-        scale,
-        tailOf,
-        free: (box, replaces) => isFree(box, [...blocked, boxOf(rooms.deck), ...(goal && !replaces ? [goalBox] : []), ...atSeatBoxes, ...nearBoxes]),
-    });
-    // where the goal yields, it gives up only what the bubbles under it need, never below its least (R54); its density
-    // follows. A grown place stays grown (N1), the goal whole over it
-    const goalShown = placedAway?.yields ? shownFor(placedAway.used) : goalH;
-    const shrunk = goalShown < goalH;
-    const away = placedAway?.yields
-        ? { ...placedAway, room: { ...placedAway.room, y: rooms.goal.y + goalShown + gap, h: stack - goalShown - gap } }
-        : placedAway;
-    const awayBubbles = away?.bubbles ?? [];
-    const replaced = goal && away !== null && away.replaces;
+        const nearBoxes = near.map((one) => boxOf(one.room));
+        const placedAway = placeAway(rest, places.filter((place) => place.room.w > 0 && place.room.h > 0), {
+            scale,
+            tailOf,
+            free: (box, replaces) => isFree(box, [...blocked, boxOf(rooms.deck), ...(goal && !replaces ? [goalBox] : []), ...atSeatBoxes, ...nearBoxes]),
+        });
+        // where the goal yields, it gives up only what the bubbles under it need, never below its least (R54); its density
+        // follows. A grown place stays grown (N1), the goal whole over it
+        const goalShown = placedAway?.yields ? shownFor(placedAway.used) : goalH;
+        const shrunk = goalShown < goalH;
+        const away = placedAway?.yields
+            ? { ...placedAway, room: { ...placedAway.room, y: rooms.goal.y + goalShown + gap, h: stack - goalShown - gap } }
+            : placedAway;
+        const awayBubbles = away?.bubbles ?? [];
+        const replaced = goal && away !== null && away.replaces;
+
+        // R71: the newest of the bubbles away shows, and every one shown reads whole where it is, by the widths the browser
+        // sets (the line model's last resort counts every character at its widest)
+        const whole = (rest.length === 0 || away !== null) && [...near, ...(away ? [away] : [])].every((one) => one.bubbles.every((bubble) => readsWhole(bubble, one, scale)));
+        return { rooms, goal, roomDensity, anchorOf, atSeats, near, away, awayBubbles, replaced, goalShown, shrunk, whole };
+    };
+    // R71: the fan-free rooms where every bubble shown reads whole there, else the rooms over the ruled fan where it reads
+    // whole there, else the fan-free ones
+    const off = layOut(offFans, anchorsOff);
+    const over = off.whole || overFans === offFans ? null : layOut(overFans, anchorSeats(model, targets, layout, overFans, bubbleBlocked));
+    const { rooms, goal, roomDensity, anchorOf, atSeats, near, away, awayBubbles, replaced, goalShown, shrunk } = over?.whole ? over : off;
 
     // how many of them the strip holds, as it measured them there (Task 4b), tried afresh for other bubbles or another room
     const [fit, setFit] = useState<Fit | null>(null);
@@ -669,6 +689,44 @@ function linesIn(h: number, form: Form, tail: Tail, scale: LessonScale): number 
 }
 
 /**
+ * The width of `text` as the board sets it, measured in the browser (an OffscreenCanvas in the system face: `font`
+ * without the family), else by the line model (`model`: jsdom has none). `tracking` adds the caption's 0.04em a character.
+ */
+function textWidth(text: string, font: string, model: number, tracking = 0): number {
+    if (typeof OffscreenCanvas === 'undefined') return model;
+    if (measurer?.made !== OffscreenCanvas) measurer = { made: OffscreenCanvas, context: new OffscreenCanvas(1, 1).getContext('2d') };
+    const { context } = measurer;
+    if (!context) return model;
+    context.font = `${font} system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`;
+    return context.measureText(text).width + tracking * [...text].length;
+}
+/** One context, made once per OffscreenCanvas (a test may stand one in). */
+let measurer: { made: typeof OffscreenCanvas; context: OffscreenCanvasRenderingContext2D | null } | undefined;
+
+/**
+ * A name's width as the caption face sets it (uppercase, 600, 12 px, 0.04em tracking); by the model the cast's letters
+ * at most NAME_W and the widest (W, M) 12, so a long dev name of W's counts as wide as it is (fit-check's busy names).
+ */
+const nameWidth = (name: string) => textWidth(name.toUpperCase(), '600 12px', [...name].reduce((w, ch) => w + (/[WMwm]/.test(ch) ? 12 : NAME_W), 0), 0.48);
+
+/**
+ * Whether `bubble` reads whole in its place away from its seat (R71): its line (after its name inline, compact) on no
+ * more rows than the place's clamp (linesIn), and the place as tall as those rows; its name whole, on its own row
+ * (stacked) or inline at half the bubble's width at most (compact, board.css). Widths as the browser sets them (the line
+ * model counts every character at its widest, so it would call 984166c's whole lines cut).
+ */
+function readsWhole(bubble: CoachBubble, away: Away, scale: LessonScale): boolean {
+    const tail = away.tails.get(bubble.key) ?? 'up';
+    const inner = stripWidth(away.room.w, scale) - BUBBLE.sides - BUBBLE.tail;
+    const font = scale === 'desktop' ? '400 15px' : '400 13px';
+    const name = nameWidth(bubble.name);
+    const text = textWidth(bubble.line, font, bubble.line.length * CHAR_W[scale]) + (away.form === 'compact' ? Math.min(name, inner / 2) + NAME_GAP : 0);
+    const rows = Math.max(1, Math.ceil(text / Math.max(1, inner)));
+    const tall = BUBBLE.pad + (away.form === 'stacked' ? BUBBLE.name : 0) + rows * BUBBLE_TYPE[scale].line + (tail === 'up' || tail === 'down' ? BUBBLE.tail : 0);
+    return name <= (away.form === 'compact' ? inner / 2 : inner) && rows <= linesIn(away.room.h, away.form, tail, scale) && tall <= away.room.h + 0.5;
+}
+
+/**
  * A place for the bubbles away from their seats (R48): its room, whether it is the goal's (R19), whether it may grow, and
  * whether the goal gives up room for it (R54, `yields`: the goal's density, ranked, once the bubbles take `used` of it).
  */
@@ -1017,11 +1075,18 @@ function useDockedSheet(docked: CoachLayerProps['docked'], root: RefObject<HTMLD
 /**
  * The board's panels over the felt (Task 10f): the bela prompt (BelaPrompt, over my card), the challenge banner's panel
  * (ChallengeBanner, where the trick goes, or under the HUD over a docked sheet) and the declaration moment's bubbles
- * (DeclarationMoment, at each seat's bubble spot: fix round 1, where R69's side-by-side deck takes my partner's place
- * round her plate). They are placed by the board, not by the lesson, and show while the board's model says so.
+ * (DeclarationMoment, at each seat's bubble spot). They are placed by the board, not by the lesson, and show while the
+ * board's model says so. Every room keeps off the first two; only the deck room keeps off the moment's bubbles (fix
+ * round 1: R69's side-by-side deck on my partner's place round her plate): the coach's bubbles keep clear of them in
+ * their own band (clearOfMoment), and the goal steps aside (fix round 2: as a room obstacle they cut 800×300's line).
  */
-const PANELS = '[data-testid="bela-prompt"], .board-banner__panel, .board-moment__bubble';
-const NO_PANELS: readonly Rect[] = [];
+const MOMENT = '.board-moment__bubble';
+const PANELS = `[data-testid="bela-prompt"], .board-banner__panel, ${MOMENT}`;
+interface BoardPanels {
+    all: readonly Rect[];
+    deck: readonly Rect[];
+}
+const NO_PANELS: BoardPanels = { all: [], deck: [] };
 
 /**
  * The board's panels while they show (PANELS), in board coordinates: each as laid out, its middle where it is drawn
@@ -1030,22 +1095,26 @@ const NO_PANELS: readonly Rect[] = [];
  * own clock): a MutationObserver on the board area reads them again only for a change in or of a panel. The same boxes
  * again change nothing. Their text is the system face, so no late font swap resizes them.
  */
-function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout): readonly Rect[] {
-    const [read, setRead] = useState<{ layout: Layout; boxes: readonly Rect[] }>({ layout, boxes: NO_PANELS });
+function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout): BoardPanels {
+    const [read, setRead] = useState<{ layout: Layout; panels: BoardPanels }>({ layout, panels: NO_PANELS });
     const measure = useCallback(() => {
         const area = root.current?.parentElement;
         if (!area) return;
         const board = area.getBoundingClientRect();
-        const boxes = [...area.querySelectorAll<HTMLElement>(PANELS)].filter((panel) => panel.offsetWidth > 0 && panel.offsetHeight > 0).map((panel) => {
+        const shown = [...area.querySelectorAll<HTMLElement>(PANELS)].filter((panel) => panel.offsetWidth > 0 && panel.offsetHeight > 0);
+        const boxOfPanel = (panel: HTMLElement): Rect => {
             const drawn = panel.getBoundingClientRect();
             const w = panel.offsetWidth;
             const h = panel.offsetHeight;
             return { x: drawn.left + drawn.width / 2 - w / 2 - board.left, y: drawn.top + drawn.height / 2 - h / 2 - board.top, w, h };
-        });
+        };
+        const all = shown.filter((panel) => !panel.matches(MOMENT)).map(boxOfPanel);
+        const deck = shown.filter((panel) => panel.matches(MOMENT)).map(boxOfPanel);
         const same = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && a.w === b.w && a.h === b.h;
-        setRead((was) => (was.layout === layout && was.boxes.length === boxes.length && was.boxes.every((one, i) => same(one, boxes[i]))
+        const sameList = (a: readonly Rect[], b: readonly Rect[]) => a.length === b.length && a.every((one, i) => same(one, b[i]));
+        setRead((was) => (was.layout === layout && sameList(was.panels.all, all) && sameList(was.panels.deck, deck)
             ? was
-            : { layout, boxes: boxes.length ? boxes : NO_PANELS }));
+            : { layout, panels: all.length || deck.length ? { all, deck } : NO_PANELS }));
     }, [root, layout]);
     useLayoutEffect(() => measure());
     useEffect(() => {
@@ -1061,7 +1130,7 @@ function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout):
         observer.observe(area, { childList: true, characterData: true, subtree: true });
         return () => observer.disconnect();
     }, [root, measure]);
-    return read.layout === layout ? read.boxes : NO_PANELS;
+    return read.layout === layout ? read.panels : NO_PANELS;
 }
 
 /** A card added to the deck on its way in: the batch it came with (`at`, ms) and its place in it (the stagger). */

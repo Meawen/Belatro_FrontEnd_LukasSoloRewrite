@@ -2388,3 +2388,74 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
         expect(within(screen.getByTestId('coach-exit')).getByText(EXIT.line)).toHaveClass('sr-only')
     }))
 })
+
+describe('Task 10f fix round 2 (R71): a lesson bubble keeps the room where its line reads whole, even over the fan it may cover', () => {
+    const GOAL = (
+        <div className="board-goal">
+            <p className="board-goal__title">Follow suit.</p>
+            <p className="board-goal__more">
+                <span className="board-goal__sub">Don't give away points.</span>
+                <button type="button" className="board-goal__why">Why?</button>
+            </p>
+        </div>
+    )
+    const placeOf = (seat: string) => bubbleOf(seat)[0].closest<HTMLElement>('.board-lesson__strip')!
+    const at812 = () => {
+        const layout = layoutFor({ width: 812, height: 375, dpr: 3 })
+        return { layout, off: coachRooms(layout, 'play'), over: coachRooms(layout, 'play', undefined, [], { offFans: false }) }
+    }
+
+    test('812x375@3 in play (the lesson on the right seat\'s place): a bubble whose name the fan-free goal room would cut takes the room over the fan, where it reads whole (R71 2 before 3)', () => atDpr(3, async () => {
+        const { off, over } = at812()
+        expect(over.goal.w).toBeGreaterThan(off.goal.w)
+        // 'zed' sits at no seat: its bubble shows away from one, in the goal room; 20 W's by the caption's widest (12 a letter)
+        renderBoard({ state: playing(), viewport: { width: 812, height: 375 }, coach: lesson({ goal: GOAL, bubbles: [{ key: 'w', seat: 'zed', name: 'W'.repeat(20), line: 'Nope! You have a Tref.' }] }) })
+        await act(async () => {})
+        const [x, , w] = rect(placeOf('zed')).map(Number.parseFloat)
+        expect([+x.toFixed(1), +w.toFixed(1)]).toEqual([+over.goal.x.toFixed(1), +over.goal.w.toFixed(1)])
+        expect(rect(goal()).map(Number.parseFloat)[2]).toBeCloseTo(over.goal.w, 1)
+    }))
+
+    test('812x375@3 in play: where the fan-free goal room holds the bubble whole too, it keeps that room, off the fan (R71 1)', () => atDpr(3, async () => {
+        const { off } = at812()
+        renderBoard({ state: playing(), viewport: { width: 812, height: 375 }, coach: lesson({ goal: GOAL, bubbles: [say('z', 'zed', 'Nope! You have a Tref.')] }) })
+        await act(async () => {})
+        const [x, , w] = rect(placeOf('zed')).map(Number.parseFloat)
+        expect([+x.toFixed(1), +w.toFixed(1)]).toEqual([+off.goal.x.toFixed(1), +off.goal.w.toFixed(1)])
+    }))
+
+    test('800x300@3 at zvanja (the declaration moment up): my partner\'s "Četiri Trefa zaredom: zvanje od 50!" reads whole on one row: her bubble takes the room over the right seat\'s fan, as wide as the line (widths as the browser sets them, a stand-in canvas here)', () => atDpr(3, async () => {
+        vi.useFakeTimers()
+        // the browser's widths, stood in: 6 px a character, the caption's 0.48 tracking on top
+        vi.stubGlobal('OffscreenCanvas', class {
+            getContext() {
+                return { font: '', measureText: (text: string) => ({ width: text.length * 6 }) }
+            }
+        })
+        const size = { width: 800, height: 300 }
+        const layout = layoutFor({ ...size, dpr: 3 })
+        const off = coachRooms(layout, 'play')
+        const over = coachRooms(layout, 'play', undefined, [], { offFans: false })
+        const line = 'Četiri Trefa zaredom: zvanje od 50!'
+        // one compact row: her name inline (ALICE: 5 × 6 + 5 × 0.48), 6 px, the line; inside the bubble's sides and tail
+        const row = 5 * 6 + 5 * 0.48 + 6 + line.length * 6
+        expect(row).toBeLessThanOrEqual(over.goal.w - 20)
+        expect(row).toBeGreaterThan(off.goal.w - 20)
+        const tie = playTable({ seed: 113 })
+        const call = indexOf(tie, 'call:')
+        const coach = lesson({ goal: GOAL, bubbles: [say('m', 'alice', line)] })
+        vi.setSystemTime(tie[call - 1].at)
+        const { rerenderWith } = renderBoard({ state: tableState(tie[call - 1]), viewport: size, coach })
+        vi.setSystemTime(tie[call].at)
+        rerenderWith({ state: tableState(tie[call]), viewport: size, coach })
+        await advance(0)
+        expect(document.querySelector('.board-moment')).not.toBeNull()
+        const place = placeOf('alice')
+        expect(place.dataset.form).toBe('compact')
+        const [x, , w] = rect(place).map(Number.parseFloat)
+        expect([+x.toFixed(1), +w.toFixed(1)]).toEqual([+over.goal.x.toFixed(1), +over.goal.w.toFixed(1)])
+        // its clamp: the one row the band holds, and the line fits it
+        expect(Number(bubbleOf('alice')[0].style.getPropertyValue('--lines'))).toBe(1)
+        vi.unstubAllGlobals()
+    }))
+})

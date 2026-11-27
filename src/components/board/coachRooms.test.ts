@@ -622,3 +622,21 @@ describe('Task 10f: the rooms keep off the board\'s panels while they show; Exit
         }
     })
 })
+
+describe('Task 10f fix round 2 (R71): the rooms over the ruled fan, R71\'s second choice', () => {
+    const fanOf = (layout: Layout): Box => {
+        const backs = fanPlaces(layout, 'right', 8).map((back) => boundsOf(back))
+        return { x0: Math.min(...backs.map((b) => b.x0)), x1: Math.max(...backs.map((b) => b.x1)), y0: Math.min(...backs.map((b) => b.y0)), y1: Math.max(...backs.map((b) => b.y1)) }
+    }
+    test.each([['812x375@3'], ['844x340@3'], ['851x329@2.75']])('%s in play: by default the goal room keeps off the right seat\'s fan (R68); with offFans false it is the room over it, as tall and wider (CoachLayer takes it where a bubble reads whole only there)', (which) => {
+        const [w, h, dpr] = which.split(/[x@]/).map(Number)
+        const layout = layoutFor({ width: w, height: h, dpr })
+        const off = coachRooms(layout, 'play')
+        const over = coachRooms(layout, 'play', undefined, [], { offFans: false })
+        expect(overlap(boxOf(off.goal), fanOf(layout)), `off ${show(boxOf(off.goal))}`).toBe(false)
+        expect(overlap(boxOf(over.goal), fanOf(layout)), `over ${show(boxOf(over.goal))}`).toBe(true)
+        expect(over.goal.h).toBeCloseTo(off.goal.h, 1)
+        expect(over.goal.w).toBeGreaterThan(off.goal.w)
+        expect([over.covers, over.deck]).toEqual([off.covers, off.deck])
+    })
+})
