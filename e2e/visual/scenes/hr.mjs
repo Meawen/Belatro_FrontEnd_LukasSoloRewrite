@@ -1,9 +1,9 @@
 // The open beta's Croatian scenes (open beta §1.1; plan R2): the site as a first visit sees it, at 375×812 and
-// 1440×900. Every scene says `lang: 'hr'` (the harness seeds stiglja:lang with it; every other scene file is English).
-// Most reuse another area's scene, its fixtures and its path, under an `hr-` name; the open beta's own pages (the
-// landing page, the waitlist, a guest's locked page, a friend's table link) are new here. Škola bele's scenes are
-// learn.mjs's. The scene format is documented at the top of e2e/visual.mjs. Selectors are the Croatian catalog's words
-// (src/i18n/catalog/hr.ts).
+// 1440×900. Every scene says `lang: 'hr'` (the harness seeds stiglja:lang with it; the other scene files are English,
+// but for learn.mjs, Škola bele's, which is Croatian with an English set). Most reuse another area's scene, its fixtures
+// and its path, under an `hr-` name; the open beta's own pages (the landing page, the waitlist, a guest's locked page, a
+// friend's table link) are new here. Škola bele's scenes are learn.mjs's. The scene format is documented at the top of
+// e2e/visual.mjs. Selectors are the Croatian catalog's words (src/i18n/catalog/hr.ts).
 import board from './board.mjs';
 import bots from './bots.mjs';
 import home from './home.mjs';

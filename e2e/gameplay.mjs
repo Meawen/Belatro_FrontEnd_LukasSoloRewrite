@@ -85,7 +85,10 @@
 //   E2E_REMATCH=1         after the end all four press "Play again"; every tab must land on the
 //                         same new /game/{id}, in Bidding, at 0:0.
 //   E2E_VIEWPORT=375x812  every tab uses that viewport; /lobbies, the table and the end screen
-//                         must not scroll sideways, and every click must reach its target.
+//                         must not scroll sideways, and every click must reach its target. The
+//                         learn flow needs a size whose hand result has a goal room: not 667x323,
+//                         where it has none (R37), so the challenge's goal line never shows and
+//                         the flow fails at that step.
 //   E2E_LANDSCAPE_CHECK=1 with E2E_VIEWPORT (UI-redesign D-24): during hand 1 the tab on turn
 //                         turns to 812x375, its table must take the landscape layout and not
 //                         scroll sideways, it plays one card there, and it turns back.
