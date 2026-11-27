@@ -26,24 +26,42 @@ import '../board/board.css';
 export const SHORT_LANDSCAPE = '(orientation: landscape) and (max-height: 500px)';
 /** Windows whose finish panel (max-w-md, 448 less 2 × 24) holds a row of 44-px faces with its icon, 396 (S1). */
 const ROOMY = '(min-width: 480px)';
+/**
+ * A desktop window too short for the one column with the 44-px faces (R61): that column measured 792 px with the
+ * felt's padding in Chromium (hr and en, signed out), so under 820 (28 px for other systems' fonts) it scrolled and hid
+ * Exit. From 800 wide the two columns hold the 44-px row (396) beside a right column of at least 292, which keeps the
+ * longest line there, the English guest line (287), on one row.
+ */
+const SHORT_DESK = '(min-width: 800px) and (max-height: 819px)';
 
 /**
- * How the finish lays out: `split` on a short landscape window (two columns, about 760 wide, so every action is on
- * screen); else one column, `wide` with the 44-px faces where the panel has room for them, `narrow` with the 30-px ones.
+ * How the finish lays out, so every action is on screen (M1):
+ * - `split`: a short landscape window, two columns about 760 wide with the 30-px faces;
+ * - `splitWide`: a desktop window too short for one column, two columns with the 44-px faces (R61);
+ * - one column elsewhere: `wide` with the 44-px faces where the panel has room for them, `narrow` with the 30-px ones.
  */
-type FinishLayout = 'split' | 'wide' | 'narrow';
+type FinishLayout = 'split' | 'splitWide' | 'wide' | 'narrow';
 
 function useFinishLayout(): FinishLayout {
     const split = useMediaQuery(SHORT_LANDSCAPE);
+    const shortDesk = useMediaQuery(SHORT_DESK);
     const roomy = useMediaQuery(ROOMY);
-    return split ? 'split' : roomy ? 'wide' : 'narrow';
+    if (split) return 'split';
+    if (shortDesk) return 'splitWide';
+    return roomy ? 'wide' : 'narrow';
 }
 
 /**
  * The panel's width and padding per layout: 16 px on a phone (the labelled rows need 284 of a 360-px window's 296); on
- * a short landscape window 12 above and under, so either column (about 288 tall, 6 px apart inside) fits 667×323.
+ * a short landscape window 12 above and under, so either column (about 288 tall, 6 px apart inside) fits 667×323; with
+ * the 44-px faces in two columns, 860 wide at most (the 396-px deck, 32 apart, and a right column up to 384).
  */
-const PANEL: Record<FinishLayout, string> = { split: 'max-w-[760px] px-4 py-3', wide: 'max-w-md p-6', narrow: 'max-w-md p-4' };
+const PANEL: Record<FinishLayout, string> = {
+    split: 'max-w-[760px] px-4 py-3',
+    splitWide: 'max-w-[860px] p-6',
+    wide: 'max-w-md p-6',
+    narrow: 'max-w-md p-4',
+};
 
 export interface FinishProps {
     /** Hand 1's deck: the cards of its eight tricks, 32 by now. */
@@ -67,14 +85,18 @@ export interface FinishProps {
  * face is a button that says its points in trump and out of it in one line under the grid; the trump Decko is picked as
  * it shows. Then a line that invites a tap, and the ways on: hand 2 against bots in guide mode, Replay, or Exit. A
  * refused start says why and keeps the button; a game already running is offered first, as a plain game. On a short
- * landscape window the deck is the left column and the lines and the ways on the right one, Stipe at its top (over the
- * heading the left column has no room for him at 667×323); elsewhere one column.
+ * landscape window, and on a desktop window too short for one column (R61), the deck is the left column and the lines
+ * and the ways on the right one, Stipe at its top (over the heading the left column has no room for him at 667×323);
+ * elsewhere one column.
  */
 export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }: FinishProps) {
     const t = useT();
     const navigate = useNavigate();
     const layout = useFinishLayout();
-    const split = layout === 'split';
+    // two columns: the deck on the left, the lines and the ways on the right
+    const split = layout === 'split' || layout === 'splitWide';
+    // the 44-px faces and the desktop's type
+    const large = layout === 'wide' || layout === 'splitWide';
     const heading = useRef<HTMLHeadingElement>(null);
     // the trump Decko first (M3): bela's most surprising number, before any tap
     const [picked, setPicked] = useState<CardId | null>(() => (trump ? `${trump}-DECKO` : null));
@@ -88,22 +110,22 @@ export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }
         heading.current?.focus();
     }, []);
     // over the heading, centred; at the right column's top, at its start like the lines under it
-    const coffee = <Coffee name={speaker} line={t.guide.finish.coffee} large={layout === 'wide'} className={split ? 'self-start' : 'self-center'} />;
+    const coffee = <Coffee name={speaker} line={t.guide.finish.coffee} large={large} className={split ? 'self-start' : 'self-center'} />;
     return (
         <Panel padding="none" data-testid="guide-finish" data-layout={layout} className={cx('w-full', PANEL[layout])}>
-            <div data-columns="" className={split ? 'grid grid-cols-[auto_minmax(0,1fr)] gap-x-6' : 'flex flex-col gap-4'}>
-                <div data-column="deck" className={cx('flex flex-col items-center', split ? 'gap-1.5' : 'gap-2')}>
+            <div data-columns="" className={split ? cx('grid grid-cols-[auto_minmax(0,1fr)]', large ? 'gap-x-8' : 'gap-x-6') : 'flex flex-col gap-4'}>
+                <div data-column="deck" className={cx('flex flex-col items-center', layout === 'split' ? 'gap-1.5' : 'gap-2')}>
                     {!split && coffee}
-                    <h1 ref={heading} tabIndex={-1} className={cx('text-center', split ? 't-title' : 't-display')}>{t.guide.finish.title}</h1>
+                    <h1 ref={heading} tabIndex={-1} className={cx('text-center', layout === 'split' ? 't-title' : 't-display')}>{t.guide.finish.title}</h1>
                     <Score {...score} />
-                    <DeckGrid cards={deck} trump={trump} size={layout === 'wide' ? 'finishLarge' : 'finish'} onPick={setPicked} picked={picked}
+                    <DeckGrid cards={deck} trump={trump} size={large ? 'finishLarge' : 'finish'} onPick={setPicked} picked={picked}
                         label={t.guide.deck.label(deck.length)} rowLabels={{ trump: t.guide.finish.trump }} />
                     {/* one line under the grid, its height kept while empty, so nothing moves when a card is tapped */}
                     <p data-testid="guide-points" aria-live="polite" className="t-callout min-h-[1.45em] text-center font-semibold">
                         {picked && <Points card={picked} />}
                     </p>
                 </div>
-                <div data-column="actions" className={cx('flex flex-col', split ? 'gap-1.5 self-center' : 'gap-4')}>
+                <div data-column="actions" className={cx('flex flex-col', layout === 'split' ? 'gap-1.5' : 'gap-4', split && 'self-center')}>
                     {split && coffee}
                     <p className="t-callout">{t.guide.finish.tap}</p>
                     {signedOut && <p className="t-callout text-text-2">{t.guide.finish.guest}</p>}

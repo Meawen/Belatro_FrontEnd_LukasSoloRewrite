@@ -5,7 +5,14 @@ import { MemoryRouter } from 'react-router-dom'
 import { MotionProvider } from '../../motion/MotionProvider'
 import { en } from '../../i18n/catalog/en'
 import { windowOf } from '../../guide/testing'
+import { ApiError } from '../../services/api'
+import { authService } from '../../services/authService'
+import { userService } from '../../services/userService'
 import { Finish, type FinishProps } from './Finish'
+
+// hand 2's start (spec §6): its request is botGame's own test's; here a stub
+const bots = vi.hoisted(() => ({ startBotGame: vi.fn() }))
+vi.mock('../../services/botGame', () => ({ startBotGame: bots.startBotGame }))
 
 // The finish (redesign §5.9, Task 10b): the full deck with its points, the hand's score, Stipe back with the coffee,
 // and the ways on, every one of them on screen at every size (editor review M1, M3, S1, C3, C4, C8)
@@ -16,6 +23,8 @@ const ALL = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
 
 afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    bots.startBotGame.mockReset()
 })
 
 const props = (more: Partial<FinishProps> = {}): FinishProps => ({
@@ -98,6 +107,41 @@ describe('the finish on every screen (M1, S1)', () => {
         windowOf(480, 900)
         renderFinish()
         expect(deckGroup()).toHaveAttribute('data-size', 'finishLarge')
+    })
+
+    test.each([[1280, 720], [1440, 790], [800, 600], [1440, 819]])(
+        'a desktop window too short for the one column (R61), %i×%i: two columns, the 44-px faces on the left, every action on the right',
+        (width, height) => {
+            windowOf(width, height)
+            renderFinish()
+            expect(finish()).toHaveAttribute('data-layout', 'splitWide')
+            expect(finish()).toHaveClass('max-w-[860px]', 'p-6')
+            expect(finish().querySelector('[data-columns]')).toHaveClass('grid', 'grid-cols-[auto_minmax(0,1fr)]')
+            const deck = column('deck')
+            const actions = column('actions')
+            // the deck as off a phone: the display heading and the 44-px faces, not shrunk to fit
+            expect(within(deck).getByRole('heading', { level: 1, name: en.guide.finish.title })).toHaveClass('t-display')
+            expect(within(deck).getByTestId('guide-score')).toBeInTheDocument()
+            expect(deckGroup()).toHaveAttribute('data-size', 'finishLarge')
+            expect(within(deck).getByTestId('guide-points')).toBeInTheDocument()
+            expect(actions).toHaveClass('self-center')
+            for (const name of ACTIONS) expect(within(actions).getByRole('button', { name }), name).toBeInTheDocument()
+            for (const name of ACTIONS) expect(within(deck).queryByRole('button', { name }), name).toBeNull()
+            // Stipe heads the right column, in the desktop's callout type
+            expect(actions.firstElementChild).toBe(screen.getByTestId('guide-coffee'))
+            expect(screen.getByTestId('guide-coffee').querySelector('.board-lesson__line')).toHaveClass('t-callout')
+        },
+    )
+
+    test('the one column comes back where it fits (820 tall and up), and where two columns with the 44-px faces don\'t fit (under 800 wide)', () => {
+        for (const [width, height] of [[1440, 820], [1440, 900], [799, 700]]) {
+            windowOf(width, height)
+            const { unmount } = renderFinish()
+            expect(finish(), `${width}×${height}`).toHaveAttribute('data-layout', 'wide')
+            expect(finish().querySelector('[data-columns]'), `${width}×${height}`).toHaveClass('flex', 'flex-col')
+            unmount()
+            vi.unstubAllGlobals()
+        }
     })
 })
 
@@ -184,5 +228,36 @@ describe('the finish closes the story (C3, C8)', () => {
         const bubble = screen.getByTestId('guide-coffee')
         expect(bubble.querySelector('.board-lesson__line')).toHaveClass('t-callout')
         expect(bubble).toHaveStyle({ maxWidth: '280px' })
+    })
+})
+
+describe('the finish when hand 2 is refused (R63)', () => {
+    test('ALREADY_IN_GAME at 667×323: the alert and its way back come right after Stipe and the two lines, ahead of hand 2, Replay and Exit', async () => {
+        windowOf(667, 323)
+        // signed out: a guest first, then the refusal, as on /learn (the longest right column: the guest line shows)
+        vi.spyOn(authService, 'isAuthenticated').mockReturnValue(false)
+        vi.spyOn(authService, 'startGuest').mockResolvedValue({ token: 'g-tok', user: { id: 'g1', username: 'gost_4821', guest: true } } as Awaited<ReturnType<typeof authService.startGuest>>)
+        bots.startBotGame.mockRejectedValueOnce(new ApiError({ status: 409, message: 'You already have a game in progress', code: 'ALREADY_IN_GAME' }))
+        vi.spyOn(userService, 'getActiveGame').mockResolvedValue('g-old')
+        renderFinish()
+        fireEvent.click(screen.getByRole('button', { name: 'Play hand 2' }))
+        const back = await screen.findByRole('button', { name: 'Return to your game' })
+        expect(finish()).toHaveAttribute('data-layout', 'split')
+        const actions = column('actions')
+        const alert = within(actions).getByRole('alert')
+        expect(alert).toHaveTextContent('You already have a game in progress. Go back to it first.')
+        // top to bottom: Stipe, the tap line, the guest line, the alert, its way back; then the rest, which may scroll.
+        // Taller than the deck's column, the right one starts at the panel's top, so its way back stays on screen
+        expect([...actions.children]).toEqual([
+            screen.getByTestId('guide-coffee'),
+            within(actions).getByText(en.guide.finish.tap),
+            within(actions).getByText(en.guide.finish.guest),
+            alert,
+            back,
+            screen.getByRole('button', { name: 'Play hand 2' }),
+            screen.getByRole('button', { name: 'Replay Bela school' }),
+            screen.getByRole('button', { name: 'Exit' }).parentElement,
+        ])
+        expect(back).toHaveClass('ui-btn--primary')
     })
 })
