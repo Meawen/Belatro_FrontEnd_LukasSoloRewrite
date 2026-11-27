@@ -89,6 +89,42 @@ describe('the finish on every screen (M1, S1)', () => {
         for (const name of ACTIONS) expect(within(column('actions')).getByRole('button', { name }), name).toBeInTheDocument()
     })
 
+    test.each([[360, 640], [375, 667], [390, 664]])(
+        'a short upright phone, %i×%i (fix round 1, I1): the one column, tighter, every row kept, the deck not shrunk',
+        (width, height) => {
+            windowOf(width, height)
+            renderFinish()
+            expect(finish()).toHaveAttribute('data-layout', 'narrowShort')
+            expect(finish()).toHaveClass('max-w-md', 'px-4', 'py-3')
+            expect(finish().querySelector('[data-columns]')).toHaveClass('flex', 'flex-col', 'gap-2')
+            const deck = column('deck')
+            const actions = column('actions')
+            expect(deck).toHaveClass('gap-1.5')
+            expect(actions).toHaveClass('gap-2')
+            // the heading a size down, as in two columns; Stipe, the score, the tag, the 30-px faces and the readout all stay
+            expect(within(deck).getByRole('heading', { level: 1, name: en.guide.finish.title })).toHaveClass('t-title')
+            expect(deck.firstElementChild).toBe(screen.getByTestId('guide-coffee'))
+            expect(within(deck).getByTestId('guide-score')).toBeInTheDocument()
+            expect(deckGroup().querySelector('[data-trump-tag]')).not.toBeNull()
+            expect(deckGroup()).toHaveAttribute('data-size', 'finish')
+            expect(within(deck).getByTestId('guide-points')).toBeInTheDocument()
+            expect(within(actions).getByText(en.guide.finish.tap)).toBeInTheDocument()
+            for (const name of ACTIONS) expect(within(actions).getByRole('button', { name }), name).toBeInTheDocument()
+        },
+    )
+
+    test('upright phones 740 tall and up keep the roomier one column', () => {
+        for (const [width, height] of [[375, 812], [360, 740]]) {
+            windowOf(width, height)
+            const { unmount } = renderFinish()
+            expect(finish(), `${width}×${height}`).toHaveAttribute('data-layout', 'narrow')
+            expect(finish().querySelector('[data-columns]'), `${width}×${height}`).toHaveClass('gap-4')
+            expect(within(finish()).getByRole('heading', { level: 1 }), `${width}×${height}`).toHaveClass('t-display')
+            unmount()
+            vi.unstubAllGlobals()
+        }
+    })
+
     test('off a phone, 1440×900: one column, the 44-px faces (S1)', () => {
         windowOf(1440, 900)
         renderFinish()
@@ -155,6 +191,9 @@ describe('the finish teaches the points (M3, C4)', () => {
         expect(points()).toHaveAttribute('aria-live', 'polite')
         // the numerals in the pixel face at callout size, the words in the system font
         expect([...points().querySelectorAll('.font-pix')].map((one) => one.textContent)).toEqual(['20', '2'])
+        // at the face's own weight (fix round 1, I2): Jersey 10 has only a 400 face, so the line's semibold would be faked
+        expect(points()).toHaveClass('font-semibold')
+        points().querySelectorAll('.font-pix').forEach((one) => expect(one).toHaveClass('font-normal'))
         expect(points()).toHaveClass('t-callout')
         expect(points().querySelector('.font-pix')!.parentElement).toBe(points())
         fireEvent.click(within(deckGroup()).getByRole('button', { name: '9 Karo' }))

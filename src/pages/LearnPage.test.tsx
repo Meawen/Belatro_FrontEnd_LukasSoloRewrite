@@ -472,6 +472,20 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         expect(within(finishDeck()).getAllByRole('button', { pressed: true })).toEqual([within(finishDeck()).getByRole('button', { name: '9 Karo' })])
     })
 
+    test('on a short upright phone (360×640) the finish keeps only 8 px of felt above and under it (fix round 1, I1)', async () => {
+        fake()
+        renderLearn()
+        await playHand1({ until: 'foulFound' })
+        // the window as the finish shows: the board's own size is read at mount and on resize, so it plays on unchanged
+        windowOf(360, 640)
+        await playHand1({ from: 'foulFound' })
+        expect(finish()).toHaveAttribute('data-layout', 'narrowShort')
+        expect(finish().parentElement).toHaveClass('px-4', 'py-2')
+        // the start card keeps its felt: only the finish needs the room
+        click(button('Replay Bela school'))
+        expect(screen.getByTestId('guide-start').parentElement).toHaveClass('p-4')
+    })
+
     test('the finish closes the story (C3, C8): the score as the recording ends it, and Stipe\'s coffee, said once', async () => {
         fake()
         renderLearn()

@@ -33,22 +33,32 @@ const ROOMY = '(min-width: 480px)';
  * longest line there, the English guest line (287), on one row.
  */
 const SHORT_DESK = '(min-width: 800px) and (max-height: 819px)';
+/**
+ * A phone too short for the roomier one column (fix round 1, I1): with Stipe, the score and the tag that column measured
+ * 697 px (hr) and 716 (en, Stipe's line in two rows) with the felt's padding, at 360 and 375 wide, so under 740 (24 px
+ * for other systems' fonts) it goes tighter: the heading a size down, closer rows, and 8 px of felt (LearnPage), about
+ * 84 px less, so 360×640 holds it. A short landscape window is `split` first (LearnPage asks that first too).
+ */
+export const SHORT_NARROW = '(max-width: 479px) and (max-height: 739px)';
 
 /**
  * How the finish lays out, so every action is on screen (M1):
  * - `split`: a short landscape window, two columns about 760 wide with the 30-px faces;
  * - `splitWide`: a desktop window too short for one column, two columns with the 44-px faces (R61);
- * - one column elsewhere: `wide` with the 44-px faces where the panel has room for them, `narrow` with the 30-px ones.
+ * - one column elsewhere: `wide` with the 44-px faces where the panel has room for them, `narrow` with the 30-px ones,
+ *   and `narrowShort`, the same tighter, on a phone too short for `narrow` (fix round 1).
  */
-type FinishLayout = 'split' | 'splitWide' | 'wide' | 'narrow';
+type FinishLayout = 'split' | 'splitWide' | 'wide' | 'narrow' | 'narrowShort';
 
 function useFinishLayout(): FinishLayout {
     const split = useMediaQuery(SHORT_LANDSCAPE);
     const shortDesk = useMediaQuery(SHORT_DESK);
     const roomy = useMediaQuery(ROOMY);
+    const shortNarrow = useMediaQuery(SHORT_NARROW);
     if (split) return 'split';
     if (shortDesk) return 'splitWide';
-    return roomy ? 'wide' : 'narrow';
+    if (roomy) return 'wide';
+    return shortNarrow ? 'narrowShort' : 'narrow';
 }
 
 /**
@@ -61,7 +71,10 @@ const PANEL: Record<FinishLayout, string> = {
     splitWide: 'max-w-[860px] p-6',
     wide: 'max-w-md p-6',
     narrow: 'max-w-md p-4',
+    narrowShort: 'max-w-md px-4 py-3',
 };
+/** The gap between the lines and the ways on: 6 px in a phone's two columns, 8 on a short phone, else 16. */
+const ACTIONS_GAP: Record<FinishLayout, string> = { split: 'gap-1.5', splitWide: 'gap-4', wide: 'gap-4', narrow: 'gap-4', narrowShort: 'gap-2' };
 
 export interface FinishProps {
     /** Hand 1's deck: the cards of its eight tricks, 32 by now. */
@@ -97,6 +110,8 @@ export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }
     const split = layout === 'split' || layout === 'splitWide';
     // the 44-px faces and the desktop's type
     const large = layout === 'wide' || layout === 'splitWide';
+    // the phones' short layouts: the heading a size down, the deck's rows closer
+    const tight = layout === 'split' || layout === 'narrowShort';
     const heading = useRef<HTMLHeadingElement>(null);
     // the trump Decko first (M3): bela's most surprising number, before any tap
     const [picked, setPicked] = useState<CardId | null>(() => (trump ? `${trump}-DECKO` : null));
@@ -113,10 +128,10 @@ export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }
     const coffee = <Coffee name={speaker} line={t.guide.finish.coffee} large={large} className={split ? 'self-start' : 'self-center'} />;
     return (
         <Panel padding="none" data-testid="guide-finish" data-layout={layout} className={cx('w-full', PANEL[layout])}>
-            <div data-columns="" className={split ? cx('grid grid-cols-[auto_minmax(0,1fr)]', large ? 'gap-x-8' : 'gap-x-6') : 'flex flex-col gap-4'}>
-                <div data-column="deck" className={cx('flex flex-col items-center', layout === 'split' ? 'gap-1.5' : 'gap-2')}>
+            <div data-columns="" className={split ? cx('grid grid-cols-[auto_minmax(0,1fr)]', large ? 'gap-x-8' : 'gap-x-6') : cx('flex flex-col', tight ? 'gap-2' : 'gap-4')}>
+                <div data-column="deck" className={cx('flex flex-col items-center', tight ? 'gap-1.5' : 'gap-2')}>
                     {!split && coffee}
-                    <h1 ref={heading} tabIndex={-1} className={cx('text-center', layout === 'split' ? 't-title' : 't-display')}>{t.guide.finish.title}</h1>
+                    <h1 ref={heading} tabIndex={-1} className={cx('text-center', tight ? 't-title' : 't-display')}>{t.guide.finish.title}</h1>
                     <Score {...score} />
                     <DeckGrid cards={deck} trump={trump} size={large ? 'finishLarge' : 'finish'} onPick={setPicked} picked={picked}
                         label={t.guide.deck.label(deck.length)} rowLabels={{ trump: t.guide.finish.trump }} />
@@ -125,7 +140,7 @@ export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }
                         {picked && <Points card={picked} />}
                     </p>
                 </div>
-                <div data-column="actions" className={cx('flex flex-col', layout === 'split' ? 'gap-1.5' : 'gap-4', split && 'self-center')}>
+                <div data-column="actions" className={cx('flex flex-col', ACTIONS_GAP[layout], split && 'self-center')}>
                     {split && coffee}
                     <p className="t-callout">{t.guide.finish.tap}</p>
                     {signedOut && <p className="t-callout text-text-2">{t.guide.finish.guest}</p>}
@@ -162,7 +177,8 @@ function Points({ card }: { card: CardId }) {
     const parts = t.guide.finish.points(CARD, cardPoints(rank, true), cardPoints(rank, false)).split(/(\d+)/);
     const name = cardLabel({ boja, rank });
     return parts.map((part, i) => (i % 2 === 1
-        ? <span key={i} className="font-pix">{part}</span>
+        // the face's own weight: Jersey 10 has only a 400 face, and the line's semibold would be faked (fix round 1, I2)
+        ? <span key={i} className="font-pix font-normal">{part}</span>
         : <Fragment key={i}>{part.replace(CARD, name)}</Fragment>));
 }
 

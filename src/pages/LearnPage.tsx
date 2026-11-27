@@ -9,7 +9,7 @@ import { Board } from '../components/board/Board';
 import type { Coach, CoachBubble } from '../components/board/coach';
 import type { CardId } from '../components/board/model/rules';
 import { BOJE, SUIT_LABEL } from '../components/game/gameView';
-import { Finish, SHORT_LANDSCAPE, type FinishProps } from '../components/guide/Finish';
+import { Finish, SHORT_LANDSCAPE, SHORT_NARROW, type FinishProps } from '../components/guide/Finish';
 import type { GuideExitProps } from '../components/guide/GuideExit';
 import { StartCard, type StartCardProps } from '../components/guide/StartCard';
 import { WhySheet } from '../components/guide/WhySheet';
@@ -259,8 +259,13 @@ export function LearnPage() {
     // hand 1's deck, trump and score, for the finish
     const [kept, setKept] = useState<Pick<FinishProps, 'deck' | 'trump' | 'score'>>({ deck: [], trump: null, score: { us: 0, them: 0 } });
     const [said, setSaid] = useState<HTMLElement | null>(null);
-    // a short landscape window (Task 10b, M1): the finish's two columns and the tighter start card take its whole height
+    // a short landscape window (Task 10b, M1): the finish's two columns and the tighter start card take its whole height;
+    // a phone too short for the finish's roomier one column keeps 8 px of felt above and under it (fix round 1, I1)
     const short = useMediaQuery(SHORT_LANDSCAPE);
+    const shortNarrow = useMediaQuery(SHORT_NARROW);
+    let felt = 'p-4';
+    if (short) felt = 'px-2 py-0';
+    else if (phase === 'finish' && shortNarrow) felt = 'px-4 py-2';
     // spec §9 (S15): this run's counts. A run starts at "Sjedni za stol" and ends at the next one, so each count goes once
     const run = useRef<{ hand1: boolean } | null>(null);
     usePageTitle(t.titles.learn);
@@ -291,7 +296,7 @@ export function LearnPage() {
             {phase === 'hand' ? (
                 <GuideHand member={member} exit={exit} said={said} onDone={handDone} />
             ) : (
-                <div className={cx('felt flex min-h-dvh items-center justify-center text-text', short ? 'px-2 py-0' : 'p-4')}>
+                <div className={cx('felt flex min-h-dvh items-center justify-center text-text', felt)}>
                     {phase === 'start'
                         ? <StartCard onStart={deal} exit={exit} cast={TABLE} compact={short} />
                         : <Finish {...kept} speaker={NAMES.ti} signedOut={!isAuthenticated} onAgain={() => setPhase('start')} exit={exit} />}
