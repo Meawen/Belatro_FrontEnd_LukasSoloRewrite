@@ -9,7 +9,7 @@ import { Board } from '../components/board/Board';
 import type { Coach, CoachBubble } from '../components/board/coach';
 import type { CardId } from '../components/board/model/rules';
 import { BOJE, SUIT_LABEL } from '../components/game/gameView';
-import { Finish, SHORT_LANDSCAPE, SHORT_NARROW, type FinishProps } from '../components/guide/Finish';
+import { Finish, LOW_NARROW, SHORT_LANDSCAPE, SHORT_NARROW, type FinishProps } from '../components/guide/Finish';
 import type { GuideExitProps } from '../components/guide/GuideExit';
 import { StartCard, type StartCardProps } from '../components/guide/StartCard';
 import { WhySheet } from '../components/guide/WhySheet';
@@ -38,11 +38,15 @@ const nameOf = (seat: string) => NAMES[seat] ?? seat;
  */
 const CAST: Readonly<Record<string, string>> = { mara: NAMES.mara, ivo: NAMES.ivo, ana: NAMES.ana };
 const STIPE: Readonly<Record<string, string>> = { ...CAST, [HAND1.me]: NAMES.ti };
-/** The start card's table (Task 10b, S8): the cast where the board seats them in the recording, Mara on my team. */
+/**
+ * The start card's table (Task 10b, S8): the cast where the board seats them in the recording, Mara on my team, and in
+ * my seat Stipe, who deals (§5.3; 11.7a, editor 17).
+ */
 const TABLE: StartCardProps['cast'] = {
     partner: { name: NAMES.mara, team: 'A' },
     left: { name: NAMES.ana, team: 'B' },
     right: { name: NAMES.ivo, team: 'B' },
+    me: { name: NAMES.ti, team: 'A' },
 };
 
 /** A beat's lines (t.guide.beat), in BEAT_SEATS' order; none for a move. */
@@ -260,11 +264,14 @@ export function LearnPage() {
     const [kept, setKept] = useState<Pick<FinishProps, 'deck' | 'trump' | 'score'>>({ deck: [], trump: null, score: { us: 0, them: 0 } });
     const [said, setSaid] = useState<HTMLElement | null>(null);
     // a short landscape window (Task 10b, M1): the finish's two columns and the tighter start card take its whole height;
-    // a phone too short for the finish's roomier one column keeps 8 px of felt above and under it (fix round 1, I1)
+    // a phone too short for the finish's roomier one column keeps 8 px of felt above and under it (fix round 1, I1), and
+    // one under 640 tall none (11.7a, editor 10)
     const short = useMediaQuery(SHORT_LANDSCAPE);
     const shortNarrow = useMediaQuery(SHORT_NARROW);
+    const lowNarrow = useMediaQuery(LOW_NARROW);
     let felt = 'p-4';
     if (short) felt = 'px-2 py-0';
+    else if (phase === 'finish' && lowNarrow) felt = 'px-4 py-0';
     else if (phase === 'finish' && shortNarrow) felt = 'px-4 py-2';
     // spec §9 (S15): this run's counts. A run starts at "Sjedni za stol" and ends at the next one, so each count goes once
     const run = useRef<{ hand1: boolean } | null>(null);

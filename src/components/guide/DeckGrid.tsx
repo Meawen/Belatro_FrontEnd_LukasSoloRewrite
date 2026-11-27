@@ -15,8 +15,14 @@ import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from './deck';
 const FILL_FADE = { ...fade, duration: 0.15 };
 
 /** Each size's slot box and gap (deck.ts SLOT); the finish's slot is a card face in the art's shape. */
-const BOX = { compact: 'w-[9px] h-[12px]', large: 'w-[14px] h-[19px]', finish: 'w-[30px] aspect-[71/95]', finishLarge: 'w-[44px] aspect-[71/95]' } as const;
-const GAP = { compact: 'gap-[2px]', large: 'gap-[3px]', finish: 'gap-[3px]', finishLarge: 'gap-[3px]' } as const;
+const BOX = {
+    compact: 'w-[9px] h-[12px]',
+    large: 'w-[14px] h-[19px]',
+    finishSmall: 'w-[26px] aspect-[71/95]',
+    finish: 'w-[30px] aspect-[71/95]',
+    finishLarge: 'w-[44px] aspect-[71/95]',
+} as const;
+const GAP = { compact: 'gap-[2px]', large: 'gap-[3px]', finishSmall: 'gap-[3px]', finish: 'gap-[3px]', finishLarge: 'gap-[3px]' } as const;
 /**
  * A filled slot's edge: its ink, and on the board's compact deck a 1-px highlight of --text at 40% inside it (editor
  * review S6), so a dark suit reads as filled: Pik (#4b692f) is about 1.4:1 against an empty slot on the felt.
@@ -32,10 +38,10 @@ export interface DeckGridProps {
     /** This hand's trump: its row carries `data-trump`. */
     trump: Boja | null;
     /**
-     * compact (the board's) and large: a filled slot in its suit's colour; finish (§5.9): the card's face, 30 wide, and
-     * finishLarge the same 44 wide (off a phone, Task 10b S1).
+     * compact (the board's) and large: a filled slot in its suit's colour; finish (§5.9): the card's face, 30 wide,
+     * finishLarge the same 44 wide (off a phone, Task 10b S1), and finishSmall 26 wide (a phone under 640 tall, 11.7a).
      */
-    size: 'compact' | 'large' | 'finish' | 'finishLarge';
+    size: 'compact' | 'large' | 'finishSmall' | 'finish' | 'finishLarge';
     /** Large or a finish size only: every slot is a button named by its card, and a press picks it. */
     onPick?: (id: CardId) => void;
     /** The picked slot (with onPick): pressed. */
@@ -52,8 +58,8 @@ export interface DeckGridProps {
 /**
  * The 32-slot deck (Škola bele redesign §5.8): rows Herc, Karo, Pik, Tref; columns 7, 8, 9, 10, Dečko, Baba, Kralj, As,
  * so its shape teaches the deck. Each slot has `data-slot` (its card id) and `data-got` once the card is in. Compact
- * (the board's, display-only and hidden from screen readers: the board says the count), large, or finish and
- * finishLarge (the finish's, §5.9: each card's face, its rows labelled with `rowLabels`); large and finish slots are
+ * (the board's, display-only and hidden from screen readers: the board says the count), large, or finishSmall, finish
+ * and finishLarge (the finish's, §5.9: each card's face, its rows labelled with `rowLabels`); large and finish slots are
  * buttons only with `onPick`, in a group named `label`.
  * With motion, the board's minis bring each card to its slot; under reduced motion a slot that fills after mount fades
  * in.
@@ -64,7 +70,7 @@ export function DeckGrid({ cards, trump, size, onPick, picked = null, label, row
     const [born] = useState(() => new Set(cards));
     const got = new Set(cards);
     const buttons = size !== 'compact' && onPick !== undefined;
-    const face = size === 'finish' || size === 'finishLarge';
+    const face = size === 'finishSmall' || size === 'finish' || size === 'finishLarge';
     const gap = GAP[size];
     return (
         <div data-size={size} className={cx('flex flex-col', gap)} role={buttons ? 'group' : undefined} aria-label={buttons ? label : undefined}

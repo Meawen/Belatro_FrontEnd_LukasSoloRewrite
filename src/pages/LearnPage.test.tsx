@@ -154,8 +154,10 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         const cast = screen.getByTestId('guide-table')
         expect(cast).toHaveAttribute('aria-hidden', 'true')
         expect(cast).toHaveAttribute('inert')
-        const plates = [...cast.querySelectorAll<HTMLElement>('.board-seat__name')].map((one) => [one.dataset.position!, one.textContent!])
-        expect(plates).toEqual([['partner', 'Mara'], ['left', 'Ana'], ['right', 'Ivo']])
+        const plates = [...cast.querySelectorAll<HTMLElement>('.board-seat__name')].map((one) => [one.dataset.position!, one.querySelector('.board-seat__label')!.textContent!])
+        // and in my seat Stipe, the dealer (11.7a, editor 17)
+        expect(plates).toEqual([['partner', 'Mara'], ['left', 'Ana'], ['right', 'Ivo'], ['me', 'Stipe']])
+        expect(cast.querySelector('[data-position="me"] [data-dealer]')).toHaveTextContent(/^D$/)
         // the card waits as long as it likes: no timer, interval or animation frame is pending behind it, so none will ever
         // fire, nothing is asked and nothing counted. (jsdom's own 0-ms task as the primary takes focus, its selection's,
         // runs first: Selection-impl's _associateRange)
@@ -174,6 +176,9 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
             const team = cast.querySelector(`[data-position="${position}"] .board-seat__team`)!.className
             expect(seat.querySelector('.board-seat__team')!.className, position).toBe(team)
         }
+        // the picture's D is true: the board deals hand 1 from my seat
+        expect(document.querySelector('[data-testid^="seat-"][data-position="me"] [data-testid="dealer-chip"]')).not.toBeNull()
+        expect(document.querySelectorAll('[data-testid="dealer-chip"]')).toHaveLength(1)
     })
 
     test('on a short landscape window (667×323) the start card is the tighter one, and the felt keeps no padding above or under it', () => {
@@ -482,6 +487,18 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         expect(finish()).toHaveAttribute('data-layout', 'narrowShort')
         expect(finish().parentElement).toHaveClass('px-4', 'py-2')
         // the start card keeps its felt: only the finish needs the room
+        click(button('Replay Bela school'))
+        expect(screen.getByTestId('guide-start').parentElement).toHaveClass('p-4')
+    })
+
+    test('on a phone under 640 tall (375×553) the finish keeps no felt above and under it, so Exit stays whole on screen (11.7a, editor 10)', async () => {
+        fake()
+        renderLearn()
+        await playHand1({ until: 'foulFound' })
+        windowOf(375, 553)
+        await playHand1({ from: 'foulFound' })
+        expect(finish()).toHaveAttribute('data-layout', 'narrowLow')
+        expect(finish().parentElement).toHaveClass('px-4', 'py-0')
         click(button('Replay Bela school'))
         expect(screen.getByTestId('guide-start').parentElement).toHaveClass('p-4')
     })

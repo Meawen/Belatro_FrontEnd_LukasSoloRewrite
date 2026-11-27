@@ -46,6 +46,10 @@ const finish = () => screen.getByTestId('guide-finish')
 const deckGroup = () => within(finish()).getByRole('group', { name: 'Deck 32 / 32' })
 const points = () => screen.getByTestId('guide-points')
 const column = (which: 'deck' | 'actions') => finish().querySelector<HTMLElement>(`[data-column="${which}"]`)!
+// Stipe's seat at the finish: his bubble over his plate (11.7a, editor 13)
+const stipe = () => screen.getByTestId('guide-stipe')
+// a short phone's first row: Stipe beside the heading and the score (11.7a, editor 10)
+const header = () => finish().querySelector<HTMLElement>('[data-header]')!
 const ACTIONS = ['Play hand 2', 'Replay Bela school', 'Exit']
 
 describe('the finish on every screen (M1, S1)', () => {
@@ -72,8 +76,13 @@ describe('the finish on every screen (M1, S1)', () => {
             for (const name of ACTIONS) expect(within(deck).queryByRole('button', { name }), name).toBeNull()
             // the deck isn't shrunk to fit: the 30-px faces
             expect(deckGroup()).toHaveAttribute('data-size', 'finish')
-            // Stipe heads the right column there: over the heading the left column has no room for him at 667×323
-            expect(actions.firstElementChild).toBe(screen.getByTestId('guide-coffee'))
+            // Stipe, his bubble over his plate, heads the right column there: over the heading the left column has no room
+            // for him at 667×323
+            expect(actions.firstElementChild).toBe(stipe())
+            // with his plate under it, his line stays on one row (280 at most, the right column holds it), and the ways on
+            // closer (4 px), so the right column still fits 667×323 (11.7a)
+            expect(screen.getByTestId('guide-coffee')).toHaveStyle({ maxWidth: '280px' })
+            expect(actions).toHaveClass('gap-1')
         },
     )
 
@@ -89,7 +98,7 @@ describe('the finish on every screen (M1, S1)', () => {
         for (const name of ACTIONS) expect(within(column('actions')).getByRole('button', { name }), name).toBeInTheDocument()
     })
 
-    test.each([[360, 640], [375, 667], [390, 664]])(
+    test.each([[360, 640], [375, 667], [390, 664], [360, 740], [375, 769]])(
         'a short upright phone, %i×%i (fix round 1, I1): the one column, tighter, every row kept, the deck not shrunk',
         (width, height) => {
             windowOf(width, height)
@@ -103,7 +112,8 @@ describe('the finish on every screen (M1, S1)', () => {
             expect(actions).toHaveClass('gap-2')
             // the heading a size down, as in two columns; Stipe, the score, the tag, the 30-px faces and the readout all stay
             expect(within(deck).getByRole('heading', { level: 1, name: en.guide.finish.title })).toHaveClass('t-title')
-            expect(deck.firstElementChild).toBe(screen.getByTestId('guide-coffee'))
+            // Stipe beside the heading and the score, so his plate costs no row of its own (11.7a)
+            expect(deck.firstElementChild).toBe(header())
             expect(within(deck).getByTestId('guide-score')).toBeInTheDocument()
             expect(deckGroup().querySelector('[data-trump-tag]')).not.toBeNull()
             expect(deckGroup()).toHaveAttribute('data-size', 'finish')
@@ -113,8 +123,39 @@ describe('the finish on every screen (M1, S1)', () => {
         },
     )
 
-    test('upright phones 740 tall and up keep the roomier one column', () => {
-        for (const [width, height] of [[375, 812], [360, 740]]) {
+    test.each([[375, 553], [360, 639], [414, 600]])(
+        'a phone under 640 tall, %i×%i (editor 10, Ruling 69): Stipe beside the heading and the slots a step smaller, so Exit stays on screen',
+        (width, height) => {
+            windowOf(width, height)
+            renderFinish()
+            expect(finish()).toHaveAttribute('data-layout', 'narrowLow')
+            // a little closer than the short phone's (10 px above and under, 6 between the lines and the ways on), so Exit
+            // and where it goes stay whole on screen
+            expect(finish()).toHaveClass('max-w-md', 'px-4', 'py-2.5')
+            const deck = column('deck')
+            const actions = column('actions')
+            expect(actions).toHaveClass('gap-1.5')
+            // one row: Stipe (his bubble over his plate) at its start, then the heading over the score, centred on him
+            expect(deck.firstElementChild).toBe(header())
+            expect(header()).toHaveClass('flex', 'items-center')
+            expect([...header().children].map((one) => one.getAttribute('data-testid') ?? one.tagName)).toEqual(['guide-stipe', 'DIV'])
+            const titles = header().lastElementChild!
+            expect([...titles.children]).toEqual([within(deck).getByRole('heading', { level: 1, name: en.guide.finish.title }), screen.getByTestId('guide-score')])
+            expect(within(deck).getByRole('heading', { level: 1 })).toHaveClass('t-title')
+            // the slots one step down: the faces 26 wide (from 30); every row, the tag and the readout stay
+            expect(deckGroup()).toHaveAttribute('data-size', 'finishSmall')
+            expect(deckGroup().querySelector<HTMLElement>('[data-fill] .ui-card')!.style.width).toBe('26px')
+            expect(deckGroup().querySelector('[data-trump-tag]')).not.toBeNull()
+            expect(within(deck).getByTestId('guide-points')).toBeInTheDocument()
+            // no line is merged or dropped (the copy is the owner's): the tap line, the guest line and every way on
+            expect(within(actions).getByText(en.guide.finish.tap)).toBeInTheDocument()
+            expect(within(actions).getByText(en.guide.finish.guest)).toBeInTheDocument()
+            for (const name of ACTIONS) expect(within(actions).getByRole('button', { name }), name).toBeInTheDocument()
+        },
+    )
+
+    test('upright phones 770 tall and up keep the roomier one column', () => {
+        for (const [width, height] of [[375, 812], [360, 770]]) {
             windowOf(width, height)
             const { unmount } = renderFinish()
             expect(finish(), `${width}×${height}`).toHaveAttribute('data-layout', 'narrow')
@@ -145,7 +186,7 @@ describe('the finish on every screen (M1, S1)', () => {
         expect(deckGroup()).toHaveAttribute('data-size', 'finishLarge')
     })
 
-    test.each([[1280, 720], [1440, 790], [800, 600], [1440, 819]])(
+    test.each([[1280, 720], [1440, 790], [800, 600], [1440, 819], [1440, 851]])(
         'a desktop window too short for the one column (R61), %i×%i: two columns, the 44-px faces on the left, every action on the right',
         (width, height) => {
             windowOf(width, height)
@@ -164,13 +205,13 @@ describe('the finish on every screen (M1, S1)', () => {
             for (const name of ACTIONS) expect(within(actions).getByRole('button', { name }), name).toBeInTheDocument()
             for (const name of ACTIONS) expect(within(deck).queryByRole('button', { name }), name).toBeNull()
             // Stipe heads the right column, in the desktop's callout type
-            expect(actions.firstElementChild).toBe(screen.getByTestId('guide-coffee'))
+            expect(actions.firstElementChild).toBe(stipe())
             expect(screen.getByTestId('guide-coffee').querySelector('.board-lesson__line')).toHaveClass('t-callout')
         },
     )
 
-    test('the one column comes back where it fits (820 tall and up), and where two columns with the 44-px faces don\'t fit (under 800 wide)', () => {
-        for (const [width, height] of [[1440, 820], [1440, 900], [799, 700]]) {
+    test('the one column comes back where it fits (852 tall and up), and where two columns with the 44-px faces don\'t fit (under 800 wide)', () => {
+        for (const [width, height] of [[1440, 852], [1440, 900], [799, 700]]) {
             windowOf(width, height)
             const { unmount } = renderFinish()
             expect(finish(), `${width}×${height}`).toHaveAttribute('data-layout', 'wide')
@@ -189,23 +230,45 @@ describe('the finish teaches the points (M3, C4)', () => {
         expect(jack).toHaveAttribute('aria-pressed', 'true')
         expect(points()).toHaveTextContent(/^Decko Herc: 20 in trump, 2 otherwise$/)
         expect(points()).toHaveAttribute('aria-live', 'polite')
-        // the numerals in the pixel face at callout size, the words in the system font
-        expect([...points().querySelectorAll('.font-pix')].map((one) => one.textContent)).toEqual(['20', '2'])
-        // at the face's own weight (fix round 1, I2): Jersey 10 has only a 400 face, so the line's semibold would be faked
+        // the numerals in the pixel face, the words in the system font
+        expect([...points().querySelectorAll('[data-numeral]')].map((one) => one.textContent)).toEqual(['20', '2'])
+        // the line's semibold is the words'; the numerals take the pixel face's own weight (Jersey 10 has only a 400 face)
         expect(points()).toHaveClass('font-semibold')
-        points().querySelectorAll('.font-pix').forEach((one) => expect(one).toHaveClass('font-normal'))
         expect(points()).toHaveClass('t-callout')
-        expect(points().querySelector('.font-pix')!.parentElement).toBe(points())
+        expect(points().querySelector('[data-numeral]')!.parentElement).toBe(points())
         fireEvent.click(within(deckGroup()).getByRole('button', { name: '9 Karo' }))
         expect(points()).toHaveTextContent(/^9 Karo: 14 in trump, 0 otherwise$/)
         // the card's own digit isn't a point: only the two numbers are pixel numerals
-        expect([...points().querySelectorAll('.font-pix')].map((one) => one.textContent)).toEqual(['14', '0'])
+        expect([...points().querySelectorAll('[data-numeral]')].map((one) => one.textContent)).toEqual(['14', '0'])
         expect(within(deckGroup()).getAllByRole('button', { pressed: true })).toEqual([within(deckGroup()).getByRole('button', { name: '9 Karo' })])
         // the keyboard as before: Enter on a slot picks it
         within(deckGroup()).getByRole('button', { name: '10 Tref' }).focus()
         await user.keyboard('{Enter}')
         expect(points()).toHaveTextContent(/^10 Tref: 10 in trump, 10 otherwise$/)
         expect(within(deckGroup()).getByRole('button', { name: '10 Tref' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    test.each([[375, 812], [375, 553], [812, 375]])(
+        'the numerals land with weight (editor 12, R77): on a phone, %i×%i, the 20-px pixel numerals, on the words\' baseline',
+        (width, height) => {
+            windowOf(width, height)
+            renderFinish()
+            const numerals = [...points().querySelectorAll<HTMLElement>('[data-numeral]')]
+            expect(numerals.map((one) => one.textContent)).toEqual(['20', '2'])
+            // t-score-sm: Jersey 10 at 1.25rem (20 px), line-height 1, so the line keeps its height; on the words' baseline
+            numerals.forEach((one) => expect(one).toHaveClass('t-score-sm', 'align-baseline'))
+            numerals.forEach((one) => expect(one).not.toHaveClass('t-score'))
+        },
+    )
+
+    test.each([[1440, 900], [1280, 720]])('the numerals land with weight on desktop, %i×%i (R77): t-score, the 24-px numerals of the score above', (width, height) => {
+        windowOf(width, height)
+        renderFinish()
+        const numerals = [...points().querySelectorAll<HTMLElement>('[data-numeral]')]
+        expect(numerals.map((one) => one.textContent)).toEqual(['20', '2'])
+        numerals.forEach((one) => expect(one).toHaveClass('t-score', 'align-baseline'))
+        // the score above wears the same class
+        expect(screen.getByTestId('guide-score').querySelector('.t-score')).not.toBeNull()
     })
 
     test('with no trump, nothing is picked and the line keeps its height empty', () => {
@@ -246,8 +309,8 @@ describe('the finish closes the story (C3, C8)', () => {
         windowOf(375, 812)
         renderFinish()
         const bubble = screen.getByTestId('guide-coffee')
-        // the page's live region says it (LearnPage); the bubble is for the eye
-        expect(bubble).toHaveAttribute('aria-hidden', 'true')
+        // the page's live region says it (LearnPage); his seat, the bubble and its plate, is for the eye
+        expect(stipe()).toHaveAttribute('aria-hidden', 'true')
         expect(bubble).toHaveClass('board-lesson__bubble')
         // his name in his team's colour (my team, A) over the line; the pixel tail at its bottom left, as at his seat
         expect(bubble.querySelector('.board-lesson__name')).toHaveTextContent(/^Stipe$/)
@@ -256,10 +319,33 @@ describe('the finish closes the story (C3, C8)', () => {
         expect(bubble.querySelector('.board-lesson__line')).toHaveClass('t-footnote')
         expect(bubble.querySelector('.board-lesson__tail')).toHaveAttribute('data-side', 'bottom-left')
         expect(bubble).toHaveStyle({ maxWidth: '220px' })
-        // right over the heading
-        expect(bubble.nextElementSibling).toBe(within(finish()).getByRole('heading', { level: 1 }))
+        // his seat right over the heading
+        expect(stipe().nextElementSibling).toBe(within(finish()).getByRole('heading', { level: 1 }))
         expect(screen.getAllByTestId('guide-coffee')).toHaveLength(1)
     })
+
+    test.each([[375, 812], [375, 553], [360, 640], [812, 375], [667, 323], [1440, 900], [1280, 720]])(
+        'Stipe speaks from a seat (editor 13), %i×%i: his plate under the bubble, at the start of its column, the tail pointing down at it',
+        (width, height) => {
+            windowOf(width, height)
+            renderFinish()
+            const bubble = screen.getByTestId('guide-coffee')
+            const plate = screen.getByTestId('guide-stipe-plate')
+            // the bubble, then his plate under it, both at the seat's start: in one column the panel's padding
+            expect([...stipe().children]).toEqual([bubble, plate])
+            expect(stipe()).toHaveClass('flex', 'flex-col', 'items-start', 'self-start')
+            // the tail at the bubble's bottom, over the plate's start, pointing down at it
+            expect(bubble.querySelector('.board-lesson__tail')).toHaveAttribute('data-side', 'bottom-left')
+            // the plate the start card's cast wears: ink, notched, his team's square (mine, A) before his name; no D here
+            expect(plate).toHaveClass('board-seat__name', 'notch', 't-footnote', 'font-semibold')
+            expect(plate.querySelector('.board-seat__team')).toHaveClass('bg-team-a')
+            expect(plate.querySelector('.board-seat__label')).toHaveTextContent(/^Stipe$/)
+            expect(plate.querySelector('[data-dealer]')).toBeNull()
+            // not the board's own plate (Seats, G6): no seat test id, no speaking ring
+            expect(plate.closest('[data-testid^="seat-"]')).toBeNull()
+            expect(screen.getAllByTestId('guide-stipe-plate')).toHaveLength(1)
+        },
+    )
 
     test('off a phone the bubble takes the callout type, 280 wide at most, as the board\'s on desktop', () => {
         windowOf(1440, 900)
@@ -288,7 +374,7 @@ describe('the finish when hand 2 is refused (R63)', () => {
         // top to bottom: Stipe, the tap line, the guest line, the alert, its way back; then the rest, which may scroll.
         // Taller than the deck's column, the right one starts at the panel's top, so its way back stays on screen
         expect([...actions.children]).toEqual([
-            screen.getByTestId('guide-coffee'),
+            stipe(),
             within(actions).getByText(en.guide.finish.tap),
             within(actions).getByText(en.guide.finish.guest),
             alert,
