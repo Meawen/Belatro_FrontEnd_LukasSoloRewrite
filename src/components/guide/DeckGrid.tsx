@@ -24,13 +24,17 @@ const BOX = {
 } as const;
 const GAP = { compact: 'gap-[2px]', large: 'gap-[3px]', finishSmall: 'gap-[3px]', finish: 'gap-[3px]', finishLarge: 'gap-[3px]' } as const;
 /**
- * A filled slot's edge: its ink, and on the board's compact deck a 1-px highlight of --text at 40% inside it (editor
- * review S6), so a dark suit reads as filled: Pik (#4b692f) is about 1.4:1 against an empty slot on the felt.
+ * A filled slot's edge on the board's decks, compact and large (editor review S6, and editor 14 for the large one): its
+ * ink, and a 1-px highlight of --text at 40% inside it, so a dark suit reads as filled: Pik (#4b692f) is about 1.4:1
+ * against an empty slot.
  */
-const FILL_EDGE = {
-    compact: 'shadow-[inset_0_0_0_1px_var(--ink),inset_0_0_0_2px_color-mix(in_srgb,var(--text)_40%,transparent)]',
-    large: 'shadow-[inset_0_0_0_1px_var(--ink)]',
-} as const;
+const FILL_EDGE = 'shadow-[inset_0_0_0_1px_var(--ink),inset_0_0_0_2px_color-mix(in_srgb,var(--text)_40%,transparent)]';
+/**
+ * An empty slot (R76, editor 3): on the board's decks an opaque well in the tray's ink, so no felt, card back or particle
+ * shows through it and 4 / 32 reads apart from 12 / 32. The finish's slots are never empty (its deck is whole) and keep
+ * their ink at 55 % under each face.
+ */
+const EMPTY = { compact: 'bg-surface-3', large: 'bg-surface-3', finishSmall: 'bg-ink/55', finish: 'bg-ink/55', finishLarge: 'bg-ink/55' } as const;
 
 export interface DeckGridProps {
     /** The cards in the deck so far: their slots fill (`data-got`). */
@@ -96,7 +100,7 @@ export function DeckGrid({ cards, trump, size, onPick, picked = null, label, row
                             const fill = has && (
                                 <m.span
                                     data-fill=""
-                                    className={cx('absolute inset-0', !face && cx(FILL_EDGE[size === 'compact' ? 'compact' : 'large'], SUIT_FILL[boja]))}
+                                    className={cx('absolute inset-0', !face && cx(FILL_EDGE, SUIT_FILL[boja]))}
                                     initial={reduced && !born.has(id) ? { opacity: 0 } : false}
                                     animate={{ opacity: 1 }}
                                     transition={FILL_FADE}
@@ -106,7 +110,7 @@ export function DeckGrid({ cards, trump, size, onPick, picked = null, label, row
                                     {face && <PlayingCard card={{ boja, rank }} width={SLOT[size].w} exact alt="" />}
                                 </m.span>
                             );
-                            const slot = cx('relative block shrink-0 bg-ink/55 shadow-[inset_0_0_0_1px_var(--ink)]', BOX[size]);
+                            const slot = cx('relative block shrink-0 shadow-[inset_0_0_0_1px_var(--ink)]', EMPTY[size], BOX[size]);
                             return buttons ? (
                                 <button
                                     key={id}

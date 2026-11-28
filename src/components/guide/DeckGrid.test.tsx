@@ -51,11 +51,24 @@ describe('DeckGrid (Škola bele redesign §5.8)', () => {
         expect(document.querySelector('[data-slot="PIK-SEDMICA"] [data-fill]')).toBeNull()
     })
 
-    test('large: a filled slot keeps its ink edge alone (S6 is the compact deck\'s)', () => {
+    test('large (editor 14): a filled slot has S6\'s light inner edge too, so filled Pik reads apart from an empty slot on desktop', () => {
         render(<MotionProvider><DeckGrid cards={['PIK-AS']} trump="HERC" size="large" /></MotionProvider>)
         const fill = document.querySelector('[data-slot="PIK-AS"] [data-fill]')
-        expect(fill).toHaveClass('shadow-[inset_0_0_0_1px_var(--ink)]', 'bg-suit-pik')
-        expect(fill!.className).not.toMatch(/--text/)
+        expect(fill).toHaveClass('shadow-[inset_0_0_0_1px_var(--ink),inset_0_0_0_2px_color-mix(in_srgb,var(--text)_40%,transparent)]', 'bg-suit-pik')
+    })
+
+    test.each(['compact', 'large'] as const)('R76: on the board\'s deck (%s) an empty slot is opaque, a well of --surface-3 in its ink edge: no felt, card back or particle shows through it', (size) => {
+        render(<MotionProvider><DeckGrid cards={['HERC-AS']} trump="HERC" size={size} /></MotionProvider>)
+        const empty = document.querySelector<HTMLElement>('[data-slot="PIK-SEDMICA"]')!
+        expect(empty).toHaveClass('bg-surface-3', 'shadow-[inset_0_0_0_1px_var(--ink)]')
+        // no translucent fill: no colour class with an alpha (bg-…/NN)
+        expect(empty.className).not.toMatch(/\bbg-[\w-]+\/\d+/)
+    })
+
+    test('the finish\'s slots keep their ink at 55 % under each face (its deck is whole: no slot of it is ever empty)', () => {
+        const all = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+        render(<MotionProvider><DeckGrid cards={all} trump="HERC" size="finish" onPick={vi.fn()} label="Deck 32 / 32" /></MotionProvider>)
+        expect(slots()[0]).toHaveClass('bg-ink/55')
     })
 
     test('large with onPick: 32 buttons named by card; a press picks it; the picked one is pressed', () => {

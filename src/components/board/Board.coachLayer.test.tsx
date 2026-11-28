@@ -284,17 +284,17 @@ describe('the lesson layer: goal line, seat bubbles, deck and Exit (Škola bele 
         expect(bubbles().map((one) => one.dataset.place)).toEqual(['seat', 'seat'])
     })
 
-    test('a covered seat\'s bubble goes under the goal line, the others stay at their seats (667x323 while someone else bids: the right seat is taken)', () => atDpr(2, () => {
+    test('a covered seat\'s bubble speaks in the goal room, the others stay at their seats (667x323 while someone else bids: the right seat is taken)', () => atDpr(2, () => {
         // (Task 4c: at 812x375 in play my partner's bubble would now meet the opponents' pile, so it no longer shows the "others")
         const size = { width: 667, height: 323 }
         const rooms = roomsOf(size, 2, 'bidding')
         expect(rooms.covers).toBe('right')
         renderBoard({ state: othersBid(), viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [say('1', 'dave'), say('2', 'bob')] }) })
         expect(bubbleOf('dave')[0]).toHaveAttribute('data-place', 'strip')
-        // under the goal line in the goal room (Task 10d: while someone else bids the deck keeps my bid turn's room, and
-        // the goal room here is 90.4 tall, its goal compact over 30.4 px)
-        expect(rect(strip()!)).toEqual(px({ ...rooms.goal, y: rooms.goal.y + GOAL_HEIGHT.compact, h: rooms.goal.h - GOAL_HEIGHT.compact }))
-        expect(goal()).not.toHaveAttribute('data-replaced')
+        // R76: while someone else bids the deck is in play's room right of the trick, so the goal room here is 61.5 tall,
+        // its goal compact over 1.5 px: the bubble takes the goal's place while it shows (R19; hand 1's dalje has no goal)
+        expect(rect(strip()!)).toEqual(px(rooms.goal))
+        expect(goal()).toHaveAttribute('data-replaced')
         expect(bubbleOf('bob')[0]).toHaveAttribute('data-place', 'seat')
     }))
 
@@ -350,8 +350,9 @@ describe('the lesson layer: goal line, seat bubbles, deck and Exit (Škola bele 
             const transform = mini.style.transform
             const x = Number(/translateX\((-?[\d.]+)px\)/.exec(transform)?.[1] ?? 0)
             const y = Number(/translateY\((-?[\d.]+)px\)/.exec(transform)?.[1] ?? 0)
-            expect(room.x + Number.parseFloat(mini.style.left) + SLOT.large.w / 2 + x, mini.dataset.fly).toBeCloseTo(centre.x, 0)
-            expect(room.y + Number.parseFloat(mini.style.top) + SLOT.large.h / 2 + y, mini.dataset.fly).toBeCloseTo(centre.y, 0)
+            // (the deck's panel 4 px into its tray, R76)
+            expect(room.x + 4 + Number.parseFloat(mini.style.left) + SLOT.large.w / 2 + x, mini.dataset.fly).toBeCloseTo(centre.x, 0)
+            expect(room.y + 4 + Number.parseFloat(mini.style.top) + SLOT.large.h / 2 + y, mini.dataset.fly).toBeCloseTo(centre.y, 0)
         }
         // the slot fills once its mini has landed; the points beside it in this hand's trump
         expect(got()).toEqual([])
@@ -544,8 +545,10 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         </div>
     )
     test.each([
-        [DESK, 1, 'roomy'], [UPRIGHT, 3, 'compact'], [{ width: 390, height: 844 }, 3, 'compact'],
-        [{ width: 375, height: 553 }, 2, 'short'], [{ width: 667, height: 323 }, 2, 'short'], [{ width: 360, height: 640 }, 2, 'short'],
+        // (R76: at 1440x900 the deck's tray leaves the goal the felt right of the trick, compact; at 360x640 the goal compact
+        // over one compact line, its strip the rest, R54)
+        [DESK, 1, 'compact'], [UPRIGHT, 3, 'compact'], [{ width: 390, height: 844 }, 3, 'compact'],
+        [{ width: 375, height: 553 }, 2, 'short'], [{ width: 667, height: 323 }, 2, 'short'], [{ width: 360, height: 640 }, 2, 'compact'],
     ] as const)('R18, R21: the goal\'s density follows its room (%o @%d: %s)', (size, dpr, density) => atDpr(dpr, () => {
         renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL }) })
         const rooms = roomsOf(size, dpr, 'play')
@@ -626,7 +629,7 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         expect(goal()).not.toHaveAttribute('data-truncated')
     }))
 
-    test('fix round 2: in short and tight the title row never wraps; at 360x640\'s 218-px room the HR mustTrump title gives way, the goal keeps to 44 px, and it is marked data-truncated', () => atDpr(2, () => {
+    test('fix round 2: in short and tight the title row never wraps; at 375x553\'s 233-px room the HR mustTrump title gives way, the goal keeps to its short height, and it is marked data-truncated', () => atDpr(2, () => {
         // two rows, fixed: the title and "Zašto?" in row 1 (columns 2 and 3 of four, the outer two centring them), the
         // sub-line in row 2 across all four. A grid row can't wrap, and the title's column can shrink to 0
         const goalRule = rule('.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal')
@@ -641,15 +644,16 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         // across every column, adding nothing to their widths: the full width, and the title's column stays the title's
         expect([value(sub, 'grid-row'), value(sub, 'grid-column'), value(sub, 'contain')]).toEqual(['2', '1 / -1', 'inline-size'])
 
-        const size = { width: 360, height: 640 }
+        // (R76: 375x553 in play, its goal short beside the deck's tray; 360x640's is compact over its strip now)
+        const size = { width: 375, height: 553 }
         const rooms = roomsOf(size, 2, 'play')
-        expect([+rooms.goal.w.toFixed(1), goalDensity(rooms.goal.h)]).toEqual([218, 'short'])
-        // measured in Chromium with board.css: the title at 1.25rem is 188 px, "Zašto?" 43.4, 6 apart: 237.4 > 218, so
-        // the title gives way (its column 169 wide, cut by its ellipsis); the goal is two rows, 21 + 2 + 18.2 = 41.2 tall
+        expect([+rooms.goal.w.toFixed(1), goalDensity(rooms.goal.h)]).toEqual([233, 'short'])
+        // measured in Chromium with board.css: the title at 1.25rem is 188 px, "Zašto?" 43.4, 6 apart: 237.4 > 233, so
+        // the title gives way (its column 183.6 wide, cut by its ellipsis); the goal is two rows, 21 + 2 + 18.2 = 41.2 tall
         expect(188 + 6 + 43.4).toBeGreaterThan(rooms.goal.w)
         expect(1.05 * 20 + 2 + 1.4 * 13).toBeLessThanOrEqual(GOAL_HEIGHT.short)
         vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? 188 : 0 })
-        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? 169 : 0 })
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-goal__title') ? 183.6 : 0 })
         const mustTrump = (
             <div className="board-goal">
                 <p className="board-goal__title">Nemaš Karo? Reži adutom.</p>
@@ -661,9 +665,10 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
         )
         renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: mustTrump }) })
         expect(goal()).toHaveAttribute('data-density', 'short')
-        // upright: the goal's box is its room (44.1), on the strip under it; the goal's 41.2 within it
-        expect(rooms.strip).not.toBeNull()
-        expect(rect(goal())).toEqual(px(goalBox(rooms)))
+        // upright with no strip (R15 (1) can't be met here): the goal at its density's height from its room's top; the
+        // goal's 41.2 within it
+        expect(rooms.strip).toBeNull()
+        expect(rect(goal())).toEqual(px(goalBox(rooms, layoutFor({ ...size, dpr: 2 }))))
         expect(rooms.goal.h).toBeGreaterThanOrEqual(1.05 * 20 + 2 + 1.4 * 13)
         expect(goal()).toHaveAttribute('data-truncated', 'true')
     }))
@@ -1238,8 +1243,9 @@ describe('Task 4c: the lesson layer keeps off the trick, the piles, the seats an
     }))
 
     test.each([
-        ['844x340', { width: 844, height: 340 }, 3, { x: 142, y: 86.4, w: 560, h: 253.6 }, { x: 726, y: 260, w: 110, h: 72 }],
-        ['851x329', { width: 851, height: 329 }, 2.75, { x: 145.5, y: 75.4, w: 560, h: 253.6 }, { x: 733, y: 249, w: 110, h: 72 }],
+        // (R76: the tray's room, where play has it, 8 px off the right seat's chip row)
+        ['844x340', { width: 844, height: 340 }, 3, { x: 142, y: 86.4, w: 560, h: 253.6 }, { x: 720, y: 252, w: 116, h: 80 }],
+        ['851x329', { width: 851, height: 329 }, 2.75, { x: 145.5, y: 75.4, w: 560, h: 253.6 }, { x: 727, y: 241, w: 116, h: 80 }],
     ] as const)('R40, fix round 1: %s at the hand result, the deck shows beside Exit, whole, beside the sheet, the lesson taking the right seat\'s place (R34)', (_, size, dpr, sheet, deck) => atDpr(dpr, async () => {
         dockAt(sheet)
         renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
@@ -1252,23 +1258,25 @@ describe('Task 4c: the lesson layer keeps off the trick, the piles, the seats an
         expect(document.querySelectorAll('[data-slot]')).toHaveLength(32)
         expect(within(deckRoom()).getByRole('button', { name: 'Izađi' })).toBeInTheDocument()
         expect(deckRoom()).not.toHaveAttribute('data-narrow')
+        expect(deckRoom()).toHaveAttribute('data-tray')
         expect(goal()).toBeInTheDocument()
     }))
 
     test.each([
-        ['while someone else bids', othersBid, 'bidding', 92, 32],
-        ['on my bid turn', bidding, 'myBid', 82.7, 0],
-    ] as const)('375x553 %s: the deck room is 78.7 wide, and the deck shows in it, its counter over Exit\'s row (Task 10f: too narrow for the two side by side), and its grid over them where the room is tall enough (as before Task 4c, fix round 1)', (_, state, at, tall, slots) => atDpr(2, () => {
+        ['while someone else bids', othersBid, 'bidding'],
+        ['on my bid turn', bidding, 'myBid'],
+    ] as const)('375x553 %s: the deck room is the tray of its counter over Exit (R76: one form from the deal through the last trick, R37), at the top left where the HUD shows Challenge in play', (_, state, at) => atDpr(2, () => {
         const size = { width: 375, height: 553 }
         const { deck } = roomsOf(size, 2, at)
-        expect([+deck.w.toFixed(1), +deck.h.toFixed(1)]).toEqual([78.7, tall])
+        expect([deck.x, deck.y, deck.w, deck.h]).toEqual([8, 58, 78, 46])
         renderBoard({ state: state(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
         expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 1 / 32')
         expect(screen.getByTestId('guide-deck')).not.toHaveAttribute('data-row')
-        expect(document.querySelectorAll('[data-slot]')).toHaveLength(slots)
+        expect(deckRoom()).toHaveAttribute('data-tray')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(0)
     }))
 
-    test('812x375 at the end sheet: the deck room under the goal beside the sheet is 54.4 tall, its counter and Exit show and the grid doesn\'t (it would run off the board)', () => atDpr(2, async () => {
+    test('812x375 at the end sheet: beside it the goal, and the deck\'s counter over Exit at the top left (R76: the end sheet leaves no room of the grid; the HUD\'s Challenge is the sheet\'s then)', () => atDpr(2, async () => {
         const size = { width: 812, height: 375 }
         const sheet = { x: 126, y: 65.8, w: 560, h: 309.2 }
         dockAt(sheet)
@@ -1278,7 +1286,7 @@ describe('Task 4c: the lesson layer keeps off the trick, the piles, the seats an
         const layout = layoutFor({ ...size, dpr: 2 })
         const rooms = coachRooms(layout, 'result', sheet)
         expect(rect(deckRoom())).toEqual(px(rooms.deck))
-        expect(rooms.deck.y + 72).toBeGreaterThan(layout.board.h)
+        expect([rooms.deck.x, rooms.deck.y, rooms.deck.w, rooms.deck.h]).toEqual([8, 58, 78, 46])
         expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 1 / 32')
         expect(document.querySelectorAll('[data-slot]')).toHaveLength(0)
         expect(within(deckRoom()).getByRole('button', { name: 'Izađi' })).toBeInTheDocument()
@@ -1527,7 +1535,8 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
     test.each([
         ['up', 'Mara upright', UPRIGHT, ivoPassed, 'mara'],
         ['down', 'my seat upright', UPRIGHT, ivoPassed, 'ti'],
-        ['right', 'Ivo upright', UPRIGHT, ivoPassed, 'ivo'],
+        // (R76: while someone else bids the deck is at the top left, so the strip runs the board's width, Ivo's plate under it)
+        ['down', 'Ivo upright', UPRIGHT, ivoPassed, 'ivo'],
         ['left', 'my seat at 812x375 on my mus (Ana anchors at her seat now, Task 10d S3)', LAND, myMus, 'ti'],
     ] as const)('S3: a strip or goal-room bubble has the anchored form, its name over its line, and a pixel tail %s toward its speaker (%s)', (side, _, size, state, seat) => atDpr(3, () => {
         renderBoard({ state: state(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, bubbles: [say('1', seat, 'Line')] }) })
@@ -1834,19 +1843,19 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
 
     test.each([
         ['1440x900', DESK, 1], ['1280x720', { width: 1280, height: 720 }, 1],
-    ] as const)('S1, R44: at %s in play the deck is the large grid in a 133 × 103 room, the goal roomy in its title\'s display type (R53: no room by the trick holds it as well), and the bubbles at most 280 wide in callout type', (_, size, dpr) => atDpr(dpr, () => {
+    ] as const)('S1, R44: at %s in play the deck is the large grid in its 212 × 115 tray (R76), the goal compact in its title\'s title type (R53: beside the tray no room holds it denser), and the bubbles at most 280 wide in callout type', (_, size, dpr) => atDpr(dpr, () => {
         const layout = layoutFor({ ...size, dpr })
         expect(lessonScale(layout)).toBe('desktop')
         renderBoard({ state: inPlay(), me: 'ti', viewport: size, coach: lesson({ goal: <p className="board-goal__title">Goal</p>, deck: { cards: ['HERC-AS'], trump: 'HERC' }, bubbles: CAST.map(({ id }, i) => say(`${i}`, id)) }) })
         const rooms = roomsOf(size, dpr, 'play')
-        expect(size === DESK ? rooms.deck : { w: rooms.deck.w, h: rooms.deck.h }).toMatchObject({ w: 133, h: 103 })
+        expect(size === DESK ? rooms.deck : { w: rooms.deck.w, h: rooms.deck.h }).toMatchObject({ w: 212, h: 115 })
         expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-size', 'large')
         expect(document.querySelectorAll('[data-slot]')[0]).toHaveClass('w-[14px]', 'h-[19px]')
-        expect(goal()).toHaveAttribute('data-density', 'roomy')
+        expect(goal()).toHaveAttribute('data-density', 'compact')
         expect(document.querySelector('.board-lesson')).toHaveAttribute('data-scale', 'desktop')
-        const title = rule('.board-lesson[data-scale="desktop"] .board-lesson__goal[data-density="roomy"] .board-goal__title')
+        const title = rule('.board-lesson[data-scale="desktop"] .board-lesson__goal:is([data-density="compact"], [data-density="short"]) .board-goal__title')
         // at the pixel face's 1.05 (.board-goal__title): at 1 its glyphs run a pixel past the line, which reads as cut
-        expect([value(title, 'font-size'), value(title, 'line-height')]).toEqual(['2.625rem', undefined])
+        expect([value(title, 'font-size'), value(title, 'line-height')]).toEqual(['1.75rem', undefined])
         expect(value(rule('.board-goal__title'), 'line-height')).toBe('1.05')
         expect(bubbles().length).toBeGreaterThan(0)
         for (const one of bubbles()) {
@@ -1858,11 +1867,11 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
 
     test.each([
         ['375x812', UPRIGHT, 3], ['812x375', { width: 812, height: 375 }, 3],
-    ] as const)('S1: %s is unchanged: the compact grid in a 110 × 72 room, footnote type, bubbles at their seat at most 220 wide', (_, size, dpr) => atDpr(dpr, () => {
+    ] as const)('S1: %s is unchanged: the compact grid in its 116 × 80 tray (R76), footnote type, bubbles at their seat at most 220 wide', (_, size, dpr) => atDpr(dpr, () => {
         renderBoard({ state: inPlay(), me: 'ti', viewport: size, coach: lesson({ goal: <p>Goal</p>, deck: { cards: ['HERC-AS'], trump: 'HERC' }, bubbles: CAST.map(({ id }, i) => say(`${i}`, id)) }) })
         expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-size', 'compact')
         expect(document.querySelector('.board-lesson')).toHaveAttribute('data-scale', 'phone')
-        expect([rect(deckRoom())[2], rect(deckRoom())[3]]).toEqual(['110px', '72px'])
+        expect([rect(deckRoom())[2], rect(deckRoom())[3]]).toEqual(['116px', '80px'])
         for (const one of bubbles()) {
             expect(one.querySelector('.board-lesson__line'), one.dataset.seat).toHaveClass('t-footnote')
             if (one.dataset.place === 'seat') expect(Number.parseFloat(one.parentElement!.style.maxWidth), one.dataset.seat).toBeLessThanOrEqual(220)
@@ -1959,7 +1968,7 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
 
     test.each([
         ['360x640', { width: 360, height: 640 }, 2], ['430x739', { width: 430, height: 739 }, 3],
-    ] as const)('item 10: at %s in play 22 (360x640) or all 24 (430x739) refusal lines show in the strip with the goal visible (9844cfa\'s bar kept it; 7236a70 replaced it for 21), en illegal.followPik among them', (_, size, dpr) => atDpr(dpr, () => {
+    ] as const)('item 10: at %s in play 22 of the 24 refusal lines show in the strip with the goal visible (9844cfa\'s bar kept it; 7236a70 replaced it for 21), en illegal.followPik among them', (_, size, dpr) => atDpr(dpr, () => {
         const replaced: string[] = []
         for (const [lang, copy] of [['hr', hr], ['en', en]] as const) {
             for (const { key, seat, line } of refusals(copy)) {
@@ -1969,10 +1978,9 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
                 unmount()
             }
         }
-        // the two longest en lines (56 and 54 characters: three compact rows) still take the goal's place (R19)
-        // the two longest en lines (56 and 54 characters: three compact rows) still take the goal's place at 360x640 (R19);
-        // at 430x739 the goal gives up the room they need (R54) and none does
-        expect(replaced).toEqual(size.width === 360 ? ['en other.followSuit', 'en other.bela'] : [])
+        // the two longest en lines (56 and 54 characters: three compact rows) still take the goal's place (R19), at 430x739
+        // too since R76 (the deck's tray, 80 tall and 8 px off my partner's chips, leaves the goal and its strip 111.8 there)
+        expect(replaced).toEqual(['en other.followSuit', 'en other.bela'])
     }), 60_000)
 
     test('item 10, parked (corrected, fix round 1): at 375x812 on my mus the goal sits under my bid panel, compact over a 33.5-px strip (R54); the two-row mus refusals (43.4 compact) need more than the 41.5 px the goal at its least (44) and C1\'s 8 leave of the 93.5, so they take the goal\'s place (R19), as at 7236a70', () => atDpr(3, () => {
@@ -2072,22 +2080,23 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
         expect(met).toEqual([])
     }))
 
-    test('I4, R56: at 812x375@2 on my bid turn (and while someone else bids) the goal\'s room is wide enough for the en lead\'s sub-line on one row (225.1 px in Chromium), beside a deck of its counter and Exit (the deck is empty then); play keeps the deck whole in the same corner', () => atDpr(2, () => {
+    test('I4, R56, R76: at 812x375@2 on my bid turn (and while someone else bids) the goal\'s room is wide enough for the en lead\'s sub-line on one row (225.1 px in Chromium), beside the whole deck, its empty grid, at the top left (the HUD\'s Challenge column, not shown while bidding); play takes the deck once, to the right of that column', () => atDpr(2, () => {
         const layout = layoutFor({ width: 812, height: 375, dpr: 2 })
         for (const at of ['myBid', 'bidding'] as const) {
             const rooms = coachRooms(layout, at)
             expect(goalDensity(rooms.goal.h), at).toBe('short')
             expect(rooms.goal.w, at).toBeGreaterThanOrEqual(225.1 + 0.5)
-            expect([rooms.deck.w, rooms.deck.h], at).toEqual([110, 38])
+            expect([rooms.deck.x, rooms.deck.y, rooms.deck.w, rooms.deck.h], at).toEqual([8, 58, 116, 80])
         }
         const play = coachRooms(layout, 'play')
-        expect([play.deck.x, play.deck.y]).toEqual([coachRooms(layout, 'myBid').deck.x, coachRooms(layout, 'myBid').deck.y])
+        expect([play.deck.x, play.deck.y, play.deck.w, play.deck.h]).toEqual([182, 58, 116, 80])
         setLang('en')
         renderBoard({ state: myMus(), me: 'ti', viewport: { width: 812, height: 375 }, coach: lesson({ goal: <p className="board-goal__title">{en.guide.goal.lead.goal}</p>, deck: { cards: [], trump: 'HERC' } }) })
         expect(Number.parseFloat(rect(goal())[2])).toBeGreaterThanOrEqual(226)
-        // the counter and Exit, no grid
+        // the empty grid over the counter and Exit's row
         expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 0 / 32')
-        expect(document.querySelectorAll('[data-slot]')).toHaveLength(0)
+        expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-row')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(32)
     }))
 
     /**
@@ -2307,16 +2316,13 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
     test.each([
         ['360x640@3', { width: 360, height: 640 }, 3],
         ['375x553', { width: 375, height: 553 }, 2],
-    ] as const)('R69, fix round 1: %s in play, where no stacked deck room is left, the grid shows beside its counter and Exit, its minis fly in, and Exit\'s hit area keeps off the rooms\' every obstacle but my partner\'s place (R87)', (_, size, dpr) => atDpr(dpr, async () => {
+    ] as const)('R76 (amends R69): %s in play, where no tray of the grid fits beside the goal 8 px off my partner\'s plate, the deck is its counter over Exit in their tray (R37), and Exit\'s hit area keeps off the rooms\' every obstacle but my partner\'s fan (R87)', (_, size, dpr) => atDpr(dpr, async () => {
         vi.useFakeTimers()
         const layout = layoutFor({ ...size, dpr })
-        const { rerenderWith } = renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: [], trump: 'HERC' }, exit: EXIT }) })
-        const deck = () => screen.getByTestId('guide-deck')
-        expect(deck()).toHaveAttribute('data-side')
-        expect(document.querySelectorAll('[data-slot]')).toHaveLength(32)
-        // a card added flies in as a mini, as in a stacked room
-        rerenderWith({ state: playing(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
-        expect(flying().map((one) => one.dataset.fly)).toEqual(['HERC-AS'])
+        renderBoard({ state: playing(), viewport: size, coach: lesson({ goal: GOAL, deck: { cards: ['HERC-AS'], trump: 'HERC' }, exit: EXIT }) })
+        expect(deckRoom()).toHaveAttribute('data-tray')
+        expect(screen.getByTestId('guide-deck')).toHaveTextContent('Deck 1 / 32')
+        expect(document.querySelectorAll('[data-slot]')).toHaveLength(0)
         // Exit's hit area (R20) off the trick, the piles, my hand, the HUD and every other seat; the rooms keep 6 px
         const room = boxIn(deckRoom())
         const hit = exitHitOf(room)
@@ -2326,7 +2332,7 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
         expect(meets(room, boxIn(goal()))).toBe(false)
     }))
 
-    test('R69, fix round 1: 375x553 while the declaration moment is up, the deck (side by side in play, on my partner\'s place) and Exit\'s hit area keep off its bubbles, measured as they show', () => atDpr(2, async () => {
+    test('R76: 375x553 while the declaration moment is up, the deck (its counter over Exit, on my partner\'s fan in play) stays where it is, off its bubbles, and Exit\'s hit area too, measured as they show', () => atDpr(2, async () => {
         vi.useFakeTimers()
         const size = { width: 375, height: 553 }
         // seed 113: the declaration moment after the call (Board.declarations.test.tsx)
@@ -2341,41 +2347,45 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
         const coach = lesson({ deck: { cards: [], trump: 'HERC' }, exit: EXIT })
         vi.setSystemTime(tie[call - 1].at)
         const { rerenderWith } = renderBoard({ state: tableState(tie[call - 1]), viewport: size, coach })
+        // play's room (the moment comes when play opens)
+        const before = boxOf(roomsOf(size, 2, 'play').deck)
         vi.setSystemTime(tie[call].at)
         rerenderWith({ state: tableState(tie[call]), viewport: size, coach })
         await advance(0)
         expect(document.querySelector('.board-moment__bubble[data-seat="alice"]')).not.toBeNull()
         const room = boxIn(deckRoom())
+        expect(room).toEqual(before)
         expect(meets(room, clear(boxOf(bubble), 6)), `the deck room ${show(room)} vs her bubble ${show(boxOf(bubble))}`).toBe(false)
         expect(meets(exitHitOf(room), boxOf(bubble))).toBe(false)
         expect(screen.getByTestId('guide-deck')).toBeInTheDocument()
-        // play opens, the moment goes: the grid side by side again
+        // play opens, the moment goes: the deck where it was
         await advance(5000)
         expect(document.querySelector('.board-moment')).toBeNull()
-        expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-side')
+        expect(boxIn(deckRoom())).toEqual(before)
     }))
 
     test('fix round 1: a panel that comes or goes with no render of the board (the moment\'s bubbles come on its own clock) is read as it comes and as it goes', () => atDpr(2, async () => {
         const size = { width: 375, height: 553 }
-        const bubble = { x: 251, y: 102.3, w: 80, h: 24 }
+        // a moment bubble laid out over the deck's room (R76: its counter over Exit on my partner's fan, [134, 58, 78, 46])
+        const bubble = { x: 150, y: 80, w: 80, h: 24 }
         layAt([['.board-moment__bubble', bubble]])
         renderBoard({ state: playing(), viewport: size, coach: lesson({ deck: { cards: [], trump: 'HERC' }, exit: EXIT }) })
         await act(async () => {})
-        const side = boxIn(deckRoom())
-        expect(meets(side, boxOf(bubble)), 'the side-by-side deck reaches round my partner\'s plate').toBe(true)
+        const kept = boxIn(deckRoom())
+        expect(meets(kept, boxOf(bubble)), 'the deck\'s room is where the bubble comes').toBe(true)
         // the board's own element, added and removed outside React (no render of the board)
         const one = Object.assign(document.createElement('span'), { className: 'board-moment__bubble' })
         await act(async () => { document.querySelector('.board-area')!.appendChild(one) })
         expect(meets(boxIn(deckRoom()), clear(boxOf(bubble), 6)), `the deck room ${show(boxIn(deckRoom()))} as the bubble shows`).toBe(false)
         await act(async () => { one.remove() })
-        expect(boxIn(deckRoom())).toEqual(side)
+        expect(boxIn(deckRoom())).toEqual(kept)
     }))
 
     test.each([
         ['375x553 at dalje (someone else bids)', { width: 375, height: 553 }, 2, othersBid, null],
         ['375x553 at the challenge (the hand result docked)', { width: 375, height: 553 }, 2, null, { x: 0, y: 321, w: 375, h: 232 }],
         ['667x323 at followSuit (in play)', { width: 667, height: 323 }, 2, playing, null],
-        // fix round 1 (R69): where no stacked room is left in play, the grid beside the counter and Exit
+        // R76: in play the counter over Exit in their tray (R37: no tray of the grid fits there)
         ['360x640@3 in play', { width: 360, height: 640 }, 3, playing, null],
         ['375x553 in play', { width: 375, height: 553 }, 2, playing, null],
     ] as const)('%s: Exit, its line, the counter and the grid never meet', (_, size, dpr, state, sheet) => atDpr(dpr, async () => {
@@ -2384,11 +2394,13 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
         renderBoard({ state: state ? state() : tableState(find(playTable(), 'window-open')), viewport: size, coach: lesson({ goal: GOAL, deck: full, exit: EXIT }) })
         await act(async () => {})
         const [, , w, h] = numbers(deckRoom())
-        // as board.css lays them out in the room: the grid at its top left (compact: 86 × 54), the counter under it 2 px
-        // down (or at the top without it), at its widest 70 × 16 ("Deck 32 / 32"); Exit's chip at the bottom right, 38.8
-        // ("Izađi") × 18
-        expect(value(rule('.board-lesson__exit'), 'right')).toBe('0')
-        expect(value(rule('.board-lesson__exit'), 'bottom')).toBe('0')
+        // as board.css lays them out in the room's tray (R76: 4 px in): the grid at its top left (compact: 86 × 54), the
+        // counter under it 2 px down (or at the top without it), at its widest in Exit's language 64.8 × 16 ("Špil 32 / 32";
+        // en's "Deck 32 / 32" is 69.4 beside "Exit"'s 32-px chip); Exit's chip at the bottom right, 38.8 ("Izađi") × 18
+        expect(deckRoom()).toHaveAttribute('data-tray')
+        expect(value(rule('.board-lesson__deck[data-tray] .board-lesson__exit'), 'right')).toBe('4px')
+        expect(value(rule('.board-lesson__deck[data-tray] .board-lesson__exit'), 'bottom')).toBe('4px')
+        expect(value(rule('.board-lesson__deck[data-tray] .board-lesson__deck-panel'), 'left')).toBe('4px')
         expect(value(rule('.board-lesson__deck-panel'), 'gap')).toBe('2px')
         const chipH = pxs(value(rule('.board-lesson__exit-chip'), 'height'))[0]
         const grid = document.querySelectorAll('[data-slot]').length === 32
@@ -2396,9 +2408,11 @@ describe('Task 10f: the lesson keeps off the board\'s prompts and banners; Exit 
         // side by side (R69): the counter at the top of the column 4 px right of the grid (the panel a row, gap 4)
         const side = screen.queryByTestId('guide-deck')?.hasAttribute('data-side') ?? false
         if (side) expect(css).toMatch(/\.board-lesson__deck-panel\[data-side\] \{\s*flex-direction: row;\s*align-items: flex-start;\s*gap: 4px;/)
-        const parts: [string, Box][] = [['Exit', { x0: w - 38.8, x1: w, y0: h - chipH, y1: h }]]
-        if (grid) parts.push(['grid', { x0: 0, x1: 86, y0: 0, y1: 54 }])
-        if (counter) parts.push(['counter', side ? { x0: 90, x1: 160, y0: 0, y1: 16 } : { x0: 0, x1: 70, y0: grid ? 56 : 0, y1: (grid ? 56 : 0) + 16 }])
+        // (the tray of the counter and Exit's row alone sits at the room's bottom: --tray-top)
+        const top = Number.parseFloat(deckRoom().style.getPropertyValue('--tray-top') || '0') + 4
+        const parts: [string, Box][] = [['Exit', { x0: w - 4 - 38.8, x1: w - 4, y0: h - 4 - chipH, y1: h - 4 }]]
+        if (grid) parts.push(['grid', { x0: 4, x1: 4 + 86, y0: top, y1: top + 54 }])
+        if (counter) parts.push(['counter', side ? { x0: 4 + 90, x1: 4 + 90 + 64.8, y0: top, y1: top + 16 } : { x0: 4, x1: 4 + 64.8, y0: top + (grid ? 56 : 0), y1: top + (grid ? 56 : 0) + 16 }])
         for (const [i, [a, one]] of parts.entries()) {
             for (const [b, other] of parts.slice(i + 1)) expect(meets(one, other), `${a} ${show(one)} meets ${b} ${show(other)} in a ${w}x${h} room`).toBe(false)
         }
@@ -2500,9 +2514,9 @@ describe('Task 10f fix round 3: the coach\'s line keeps its band while the decla
     test.each([
         // 667×323: the fan-free rooms keep off the moment's bubbles (as at 68d7415), and their band holds the line whole
         ['667x323@2', { width: 667, height: 323 }, 2, true],
-        // 740×300 (a known miss): no room over the fan reads it whole where the fan-free band doesn't (Chromium cuts it in
-        // both, f0's sweep): R71 3 before 4, so it stays off the right seat's fan, in the 151-px band (fix round 2 had moved
-        // it over the fan, still cut). Whole or not is the browser's here, not this stand-in's
+        // 740×300 (a known miss): off the right seat's fan (R71 3 before 4); since R76 the deck steps aside while the moment
+        // shows rather than squeeze the goal room into the R14 tier, so its band is 218.4 wide (151 before). Whole or not is
+        // the browser's here, not this stand-in's
         ['740x300@3', { width: 740, height: 300 }, 3, null],
     ] as const)('%s at zvanja: my partner\'s line shows by the moment, in the fan-free rooms\' band (R71)', (_, size, dpr, whole) => atDpr(dpr, async () => {
         vi.useFakeTimers()
@@ -2541,11 +2555,74 @@ describe('Task 10f fix round 3: the coach\'s line keeps its band while the decla
             const text = LINE.length * 6 + (form === 'compact' ? 5 * 6 + 5 * 0.48 + 6 : 0)
             const lines = Number(bubbleOf('alice')[0].style.getPropertyValue('--lines') || 2)
             if (whole !== null) expect(Math.ceil(text / inner) <= lines, `${form}, ${Math.ceil(text / inner)} rows in ${lines}`).toBe(whole)
-            else expect(+(box.x1 - box.x0).toFixed(1)).toBeCloseTo(150.9, 0)
+            else expect(+(box.x1 - box.x0).toFixed(1)).toBeCloseTo(218.4, 0)
             // play opens: the moment ends on fake time (left open, its frames hang the next test's)
             await advanceUntil(() => document.querySelector('.board-moment') === null, 'the moment to close', 15_000)
         } finally {
             undo()
         }
+    }))
+})
+
+describe('Task 11.7b (R76): the deck is one object, on an opaque tray', () => {
+    const EXIT = { label: 'Izađi', line: 'Natrag na početnu stranicu', short: 'na početnu', onExit: () => {} }
+    const DECK = { cards: [], trump: 'HERC' as const }
+    const boxIn = (element: Element): Box => {
+        const [x, y, w, h] = rect(element).map(Number.parseFloat)
+        return { x0: x, x1: x + w, y0: y, y1: y + h }
+    }
+    /** Every fan back where the board draws it (board coordinates). */
+    const backsOf = (state: BoardState, layout: Layout) => Object.entries(cardTargets(boardModel(state, 'carol', EMPTY_LOCAL), layout).cards)
+        .filter(([key]) => key.startsWith('back:')).map(([, card]) => boundsOf(card))
+
+    test.each([
+        ['375x553 in play: its counter over Exit, over my partner\'s fan', { width: 375, height: 553 }, 2, true, false],
+        ['667x323 in play: the grid beside the counter and Exit, under the right seat\'s chips', { width: 667, height: 323 }, 2, false, false],
+        ['844x340 in play: the grid over the counter and Exit\'s row, under the right seat\'s chips', { width: 844, height: 340 }, 3, false, true],
+    ] as const)('%s: the deck lies on its tray (wherever it meets a card, and on the felt too: one object), opaque ink with the bubbles\' pixel corners, its parts 4 px in; the counter and Exit in one row where the tray holds the row', (_, size, dpr, card, row) => atDpr(dpr, async () => {
+        const layout = layoutFor({ ...size, dpr })
+        const state = playing()
+        renderBoard({ state, viewport: size, coach: lesson({ deck: DECK, exit: EXIT }) })
+        await act(async () => {})
+        const room = boxIn(deckRoom())
+        expect(backsOf(state, layout).some((back) => meets(room, back)), `the deck room ${show(room)} meets a back`).toBe(card)
+        expect(deckRoom()).toHaveAttribute('data-tray')
+        // the tray: drawn under the room's parts (its corners never clip Exit's hit area), opaque --ink, the bubbles'
+        // pixel corners (--notch), 4 px round the grid, the counter and Exit
+        const tray = rule('.board-lesson__deck[data-tray]::before')
+        expect([value(tray, 'background'), value(tray, 'clip-path'), value(tray, 'z-index')]).toEqual(['var(--ink)', 'var(--notch)', '-1'])
+        expect(value(rule('.board-lesson__bubble'), 'position')).toBe('relative')
+        expect(value(rule('.board-lesson__body'), 'clip-path')).toBe('var(--notch)')
+        expect([value(rule('.board-lesson__deck[data-tray] .board-lesson__exit'), 'right'), value(rule('.board-lesson__deck[data-tray] .board-lesson__exit'), 'bottom')]).toEqual(['4px', '4px'])
+        expect(value(rule('.board-lesson__deck[data-tray] .board-lesson__deck-panel'), 'left')).toBe('4px')
+        // the counter and Exit in one row: the counter at the panel's bottom, Exit's chip at the tray's bottom right
+        expect(screen.getByTestId('guide-deck').hasAttribute('data-row')).toBe(row)
+        // Exit reads as a tag on the ink (a well of --surface-2), not the felt's ink chip
+        expect(value(rule('.board-lesson__deck[data-tray] .board-lesson__exit-chip'), 'background')).toBe('var(--surface-2)')
+    }))
+
+    test('the empty grid on the tray reads at 0 / 32: every empty slot an opaque well, no felt or card through it', () => atDpr(2, async () => {
+        renderBoard({ state: playing(), viewport: { width: 844, height: 340 }, coach: lesson({ deck: { cards: ['PIK-AS'], trump: 'HERC' }, exit: EXIT }) })
+        await act(async () => {})
+        const empty = [...document.querySelectorAll<HTMLElement>('[data-slot]:not([data-got])')]
+        expect(empty).toHaveLength(31)
+        for (const one of empty) expect(one, one.dataset.slot).toHaveClass('bg-surface-3')
+    }))
+
+    test('desktop (editor 14): the counter at 20 px, and Exit and where it goes in one tag row beside it in the tray', () => atDpr(1, async () => {
+        renderBoard({ state: playing(), viewport: DESK, coach: lesson({ deck: { cards: ['PIK-AS'], trump: 'HERC' }, exit: EXIT }) })
+        await act(async () => {})
+        expect(deckRoom()).toHaveAttribute('data-tray')
+        expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-row')
+        const count = rule('.board-lesson[data-scale="desktop"] .board-lesson__count')
+        expect([value(count, 'font-size'), value(count, 'line-height')]).toEqual(['1.25rem', '20px'])
+        // where Exit goes is inside its tag, after its label, in the button (one tag row; a tap on it exits)
+        const button = within(screen.getByTestId('coach-exit')).getByRole('button', { name: 'Izađi' })
+        const chip = button.querySelector('.board-lesson__exit-chip')!
+        expect(chip.querySelector('.board-lesson__exit-line')).toHaveTextContent('na početnu')
+        expect(chip.querySelector('.board-lesson__exit-line')).toHaveAttribute('aria-hidden', 'true')
+        expect(button).toHaveAccessibleDescription('Natrag na početnu stranicu')
+        expect(value(rule('.board-lesson__exit-line'), 'white-space')).toBe('nowrap')
+        expect(value(rule('.board-lesson__exit-line'), 'position')).toBeUndefined()
     }))
 })

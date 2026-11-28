@@ -1248,8 +1248,10 @@
     font-size: 0.9375rem;
     line-height: 1.45;
 }
-/* the deck room (≥ 110 × 72): the compact grid (86 × 54) with its counter under it, and Exit at the bottom right; on
-   desktop (≥ 133 × 103) the large grid (133 × 85) */
+/* the deck room: the deck is one object (Ruling R76), its grid, its counter and Exit on one opaque ink tray with the
+   bubbles' pixel corners, 4 px in all round (coachRooms' TRAY): the compact grid (86 × 54) over the row of the counter
+   and Exit, in 116 × 80; on desktop the large grid (133 × 85) over the 20-px counter and Exit with where it goes. The
+   tray is drawn under the room (::before), so its corners never clip Exit's 44-px hit area. Exit alone has no tray */
 .board-lesson__deck {
     position: absolute;
 }
@@ -1262,8 +1264,9 @@
     flex-direction: column;
     gap: 2px;
 }
-/* the side-by-side deck (Ruling R69, coachRooms' SIDE): where no room holds the grid over the counter's row, the grid at
-   the left and the counter at the top of the column beside it, 4 px on (SIDE_GAP); Exit at the room's bottom right */
+/* the side-by-side deck (Ruling R69, coachRooms' SIDE, in its tray since R76): where no room holds the grid over the
+   counter's row, the grid at the left and the counter at the top of the column beside it, 4 px on (SIDE_GAP); Exit at
+   the tray's bottom right */
 .board-lesson__deck-panel[data-side] {
     flex-direction: row;
     align-items: flex-start;
@@ -1276,6 +1279,11 @@
     color: var(--text);
     text-shadow: 0 2px 0 var(--ink);
     white-space: nowrap;
+}
+/* desktop (editor 14): the counter at 20 px beside 130-px cards (coachRooms' COUNTER) */
+.board-lesson[data-scale="desktop"] .board-lesson__count {
+    font-size: 1.25rem;
+    line-height: 20px;
 }
 /* a card's miniature on its way to its slot (9 × 12, on its slot's place; Motion moves it by transform) and its points */
 .board-lesson__mini {
@@ -1311,9 +1319,31 @@
     bottom: 0;
     z-index: 2;
 }
-/* quiet: an ink chip in the counter's row, 18 tall. Its button is the app's 44-px hit area (Ruling R20): padding round
-   the chip and a negative margin as large, so the chip stays put; it reaches over the display-only grid above and left
-   of it and 6 px down into the room's clearance (coachRooms keeps 6 px round every room), never onto another control */
+/* the tray (R76): drawn under the room's parts; the grid, the counter and Exit 4 px in */
+.board-lesson__deck[data-tray] {
+    isolation: isolate;
+}
+.board-lesson__deck[data-tray]::before {
+    content: "";
+    position: absolute;
+    inset: var(--tray-top, 0px) 0 0;
+    z-index: -1;
+    background: var(--ink);
+    clip-path: var(--notch);
+}
+/* (the counter and Exit's row alone: the tray at the room's bottom, Exit's hit area over it: CoachLayer's --tray-top) */
+.board-lesson__deck[data-tray] .board-lesson__deck-panel {
+    left: 4px;
+    top: calc(var(--tray-top, 0px) + 4px);
+}
+.board-lesson__deck[data-tray] .board-lesson__exit {
+    right: 4px;
+    bottom: 4px;
+}
+/* quiet: an ink chip in the counter's row, 18 tall (in the tray a well of --surface-2, so it reads as a tag on the ink).
+   Its button is the app's 44-px hit area (Ruling R20): padding round the chip and a negative margin as large, so the
+   chip stays put; it reaches over the display-only grid and counter above and left of it and down past the tray into
+   the room's clearance (coachRooms keeps 6 px round every room), never onto another control */
 .board-lesson__exit-button {
     display: flex;
     align-items: flex-end;
@@ -1342,25 +1372,31 @@
     background: var(--material-ink);
     white-space: nowrap;
 }
+.board-lesson__deck[data-tray] .board-lesson__exit-chip {
+    background: var(--surface-2);
+}
 @media (hover: hover) {
     .board-lesson__exit-button:hover {
         color: var(--text);
     }
 }
-/* off a phone the line under Exit says where it goes (Ruling 69): under the deck room, right-aligned, in one short row
-   that never wraps (Task 10c, M5: "na početnu"; the whole sentence is Exit's description) */
+/* off a phone Exit says where it goes (Ruling 69) in its own tag, after its label (editor 14, R76: one tag row in the
+   tray, not two stacked tags), in one short row that never wraps (Task 10c, M5: "na početnu"; the whole sentence is
+   Exit's description) */
 .board-lesson__exit-line {
+    margin-left: 4px;
+    white-space: nowrap;
+}
+/* a coach without the short form: the whole line under the deck room, wrapping within its width (CoachLayer's max-width) */
+.board-lesson__exit-line[data-whole] {
     position: absolute;
     top: calc(100% + 2px);
     right: 0;
     width: max-content;
+    margin: 0;
     padding: 0 4px;
     background: var(--material-ink);
     color: var(--text-2);
     text-align: right;
-    white-space: nowrap;
-}
-/* a coach without the short form: the whole line, wrapping within the deck room's width (CoachLayer's max-width) */
-.board-lesson__exit-line[data-whole] {
     white-space: normal;
 }

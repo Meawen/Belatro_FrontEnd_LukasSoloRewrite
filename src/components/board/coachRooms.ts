@@ -1,9 +1,9 @@
 import { SLOT } from '../guide/deck';
 import { goalDensity, goalHeights, type GoalDensity, type LessonScale } from './coach';
 import { CLEAR, EDGE, largest, obstacles, type Box, type CoachAt } from './coachSpot';
-import { declaredStep, seatSpot } from './seatSpot';
-import { boundsOf, fanPlaces, handPlaces, pilePlaces, tableTargets, trickCentre, trickSlots, yourTurnBox, type Layout, type Rect, type Size, type Targets } from './model/cardTargets';
-import type { BoardModel, SeatModel } from './model/boardModel';
+import { declaredStep, seatBoxes, seatSpot } from './seatSpot';
+import { boundsOf, fanPlaces, handPlaces, hudBoxes, pilePlaces, tableTargets, trickCentre, trickSlots, yourTurnBox, type Layout, type Rect, type Size, type Targets } from './model/cardTargets';
+import type { BoardModel, SeatModel, SeatPosition } from './model/boardModel';
 
 /**
  * Where the lesson is set at desktop scale (Task 10d, S1, R44): a layout whose hand card is at least this wide (1280×720's
@@ -58,8 +58,9 @@ export interface LessonRooms {
     /** Upright phones: up to two bubble rows under the goal, 8 px under it (STRIP_ROW, UNDER_GOAL). Else null. */
     strip: Rect | null;
     /**
-     * ≥ 110 × 72 (on desktop 133 × 103, DECK_ROOM): the deck and Exit beside its counter, in a corner, the same room from
-     * the deal through the last trick where one is free all that time (S4); never under Exit's 39 × 38.
+     * The deck's tray (R76) in one of deckKit's forms, its grid, its counter and Exit in it: whole, 116 × 80 (on desktop
+     * 212 × 115, deckRoom), else the form that shows the most of it (R37 at the least: Exit alone, 39 × 38); one room from
+     * the deal through the last trick where one holds every moment, else moved once, when play opens (deckPlan).
      */
     deck: Rect;
     /** The seat the lesson takes where no room fits (Rulings 87/89/92 fallback), else null. */
@@ -77,60 +78,119 @@ const GOAL = { w: 200, least: 110, h: 44, maxW: 420 };
 const goalH = (scale: LessonScale) => ({ least: Math.max(GOAL.h, goalHeights(scale).short), most: goalHeights(scale).roomy });
 /** A deck grid's size: 8 ranks across, 4 suits down (§5.8). */
 export const gridOf = ({ w, h, gap }: { w: number; h: number; gap: number }): Size => ({ w: 8 * w + 7 * gap, h: 4 * h + 3 * gap });
-/** The deck's counter row under its grid: 2 px and the pixel face's 16. */
-export const COUNTER_H = 18;
 /**
- * The deck room (§5.8) with the quiet Exit beside the counter: the compact grid (9 × 12 slots, gap 2: 86 × 54) and its
- * counter in 110 × 72 (the counter's 70 and Exit's 39 side by side); on desktop the large grid (14 × 19, gap 3:
- * 133 × 85) and its counter in 133 × 103 (S1).
+ * The deck's tray (Ruling R76): the deck is one object, its grid, its counter and Exit on one opaque --ink tray with the
+ * bubbles' pixel border, 4 px in from its edge all round. A deck room is the tray's outer box.
  */
-export const DECK_ROOM: Record<LessonScale, Size> = {
-    phone: { w: 110, h: 72 },
-    desktop: { w: gridOf(SLOT.large).w, h: gridOf(SLOT.large).h + COUNTER_H },
-};
+export const TRAY = 4;
+const trayed = ({ w, h }: Size): Size => ({ w: w + 2 * TRAY, h: h + 2 * TRAY });
 /**
- * Exit in the deck room's bottom right (§5.1, R20): its chip (38.8 × 18, "Izađi") and its 44-px hit area's 20 px over
- * it; the hit area's other 6 px reach into the room's clearance. A deck room is never smaller (Task 4c): Exit in it
- * stays tappable, the grid and the counter showing as the room lets them.
+ * The deck's counter (the pixel face) at its widest ("Deck 32 / 32": 69.4 px in Chromium, "Špil 32 / 32" 64.8), on its
+ * line 2 px under the grid: on phones 16 px, on desktop 20 (editor 14: 86.8 wide at its widest).
+ */
+const COUNTER: Record<LessonScale, Size> = { phone: { w: 70, h: 2 + 16 }, desktop: { w: 87, h: 2 + 20 } };
+/**
+ * Exit's chip (38.8 × 18, "Izađi"; "Exit" 32) in the counter's row: on a phone the row of the two is 108 wide and holds
+ * hr's (64.8 and 38.8, 4.4 px apart) and en's (69.4 and 32, 6.6 apart).
+ */
+const EXIT_CHIP = 38;
+/**
+ * Off a phone (Board's `phone`: upright, or sideways narrower than 1024), Exit's destination is a tag beside its chip in
+ * the same row (R76, editor 14: one tag row, not two stacked tags), 2 px on: its short form at its widest, "na početnu"
+ * (76.5 px in Chromium; "to start" 52.3, "Doma" 43.6).
+ */
+const DEST = 2 + 77;
+/** Whether Exit's destination shows beside it (Board.tsx's `phone`: on a phone it is for screen readers only). */
+const exitLineShows = (layout: Layout) => !(layout.kind === 'portrait' || (layout.kind === 'landscape' && layout.viewport.width < 1024));
+/** Exit's row under the counter, where the two can't sit side by side: 2 px and its chip's 18. */
+const EXIT_ROW = 2 + 18;
+/**
+ * Exit's 44-px hit area reaches 20 px over its chip (R20): in a tray of the counter and Exit's row alone, 16 px over the
+ * tray, so that room is as much taller, the tray at its bottom (deckForm's `trayTop`).
+ */
+const REACH = 20 - TRAY;
+/**
+ * Between the grid and the counter's column beside it (R69's side-by-side form: the compact grid, 86 × 54, with the counter
+ * over Exit beside it, 160 × 54 in its 168 × 62 tray).
+ */
+const SIDE_GAP = 4;
+
+/** What a deck shows in each room it may take (deckKit): its grid, its counter and the row of the counter and Exit. */
+export interface DeckKit {
+    /** The grid it fills: compact on phones (86 × 54), large on desktop (133 × 85, S1). */
+    grid: Size;
+    counter: Size;
+    /** The counter and Exit side by side, with Exit's destination where it shows. */
+    row: number;
+    /** Exit's chip with its destination where it shows. */
+    exit: number;
+    /** The rooms it may take (each a tray's outer box but Exit alone's), most shown first (deckPlan, R76). */
+    forms: readonly Size[];
+}
+const kits = new WeakMap<Layout, DeckKit>();
+/**
+ * A layout's deck (R76): its rooms, most shown first, each its tray's outer box (TRAY round it):
+ * - the grid over the row of the counter and Exit: on a phone 116 × 80, on desktop as wide as that row with Exit's
+ *   destination, 212 × 115 (deckRoom);
+ * - on a phone window the side-by-side form (R69, inside the tray now): the grid beside the counter over Exit, 168 × 62;
+ * - the grid over the counter over Exit (94 × 100: 800×300's result, in the column the sheet leaves);
+ * - the counter and Exit in their row, no grid (116 × 26, under the 16 px Exit's hit area reaches over it: 116 × 42);
+ * - the counter over Exit (78 × 46);
+ * - Exit alone, no tray (39 × 38: its chip and its hit area over it, Task 4c): R37's last resort.
+ */
+export function deckKit(layout: Layout): DeckKit {
+    const known = kits.get(layout);
+    if (known) return known;
+    const scale = lessonScale(layout);
+    const grid = gridOf(scale === 'desktop' ? SLOT.large : SLOT.compact);
+    const counter = COUNTER[scale];
+    const line = exitLineShows(layout);
+    const exit = EXIT_CHIP + (line ? DEST : 0);
+    const row = counter.w + exit;
+    const forms = [
+        trayed({ w: Math.max(grid.w, row), h: grid.h + counter.h }),
+        ...(line ? [] : [trayed({ w: grid.w + SIDE_GAP + counter.w, h: grid.h })]),
+        trayed({ w: Math.max(grid.w, counter.w, exit), h: grid.h + counter.h + EXIT_ROW }),
+        { ...trayed({ w: row, h: counter.h }), h: trayed({ w: row, h: counter.h }).h + REACH },
+        trayed({ w: Math.max(counter.w, exit), h: counter.h + EXIT_ROW }),
+        EXIT,
+    ];
+    const kit = { grid, counter, row, exit, forms };
+    kits.set(layout, kit);
+    return kit;
+}
+/**
+ * The deck room that shows it all, the grid over its row (deckKit's first): on a phone window 118 × 80; on desktop, the
+ * large grid over the 20-px counter and Exit with its destination, 214 × 115.
+ */
+export const deckRoom = (layout: Layout): Size => deckKit(layout).forms[0];
+/**
+ * Exit alone (§5.1, R20): its chip (38.8 × 18, "Izađi") and its 44-px hit area's 20 px over it; the hit area's other 6 px
+ * reach into the room's clearance. A deck room is never smaller (Task 4c): Exit in it stays tappable.
  */
 const EXIT = { w: 39, h: 38 };
 /**
- * The deck's counter at its widest ("Deck 32 / 32", 69.4 px in Chromium; "Špil 32 / 32" 61.7): a deck room at least this
- * wide shows the deck (CoachLayer: its counter, and its grid where the room is tall enough), a narrower one Exit alone.
+ * What a deck room of `room`'s size shows (R76; CoachLayer lays it out), its parts never meeting (Task 10f): inside the
+ * tray (`tray`, 4 px in), the grid over the row of the counter and Exit; where the tray is narrower than that row, the
+ * counter over Exit's row under the grid; where it is too low for the grid over them, the grid beside the counter over
+ * Exit (`side`, R69); else, no grid, the counter and Exit in their row or the counter over Exit. A room too small for
+ * the counter in its tray shows Exit alone, no tray (R37's last resort). On desktop the large grid where the tray holds
+ * it, else the compact one (`size`).
  */
-export const COUNTER_W = 70;
-/**
- * Exit's chip (38.8, "Izađi") beside the counter at its widest: a deck room narrower than the two side by side (110, the
- * phone deck room's width) shows the counter on a row of its own and Exit under it, 2 px apart (Task 10f: Exit, the
- * counter and the grid never meet), and coachRooms gives it as much more height where the felt is free.
- */
-export const ROW_W = COUNTER_W + 40;
-export const EXIT_ROW = 2 + 18;
-/** Between the grid and the counter's column beside it (R69's side-by-side form). */
-export const SIDE_GAP = 4;
-/**
- * The side-by-side deck (Ruling R69): the compact grid (86 × 54) with the counter over Exit in a column beside it, as
- * wide as the counter at its widest: 160 × 54. Where no stacked room (110 × 72, the grid over the counter's row) is left,
- * a room this size keeps the grid (360×640@3 and 375×553 in play, where the stacked form showed the counter alone).
- */
-export const SIDE: Size = { w: gridOf(SLOT.compact).w + SIDE_GAP + COUNTER_W, h: gridOf(SLOT.compact).h };
-/**
- * What a deck room of `room`'s size shows, its parts never meeting (Task 10f; CoachLayer lays them out): Exit always, at
- * its bottom right; the counter where the room is as wide as it ("Deck 32 / 32"), beside Exit (`row`) where the room
- * holds both side by side (ROW_W), else on a row of its own over Exit's (EXIT_ROW); the grid (`grid`: compact 86 × 54,
- * large 133 × 85) over the counter's row where the room holds it over the rows under it. Where it doesn't, a room as wide
- * as the grid, SIDE_GAP and the counter and as tall as the grid takes the side-by-side form (`side`, R69): the grid at
- * its left, the counter at the top of the column beside it and Exit at its bottom. Else (a room lower than the grid: the
- * smallest windows, R14), the counter and Exit only; narrower than the counter, Exit alone. A room narrower than the grid
- * keeps it where it is tall enough, the grid reaching past the room's side (R14: 375×553).
- */
-export function deckForm(room: Size, grid: Size): { counter: boolean; row: boolean; grid: boolean; side: boolean } {
-    const row = room.w >= ROW_W;
-    const rows = COUNTER_H + (row ? 0 : EXIT_ROW);
-    const counter = room.w >= COUNTER_W && room.h >= rows;
-    const stacked = counter && room.h >= grid.h + rows;
-    const side = !stacked && room.w >= grid.w + SIDE_GAP + COUNTER_W && room.h >= grid.h;
-    return { counter: counter || side, row: row && !side, grid: stacked || side, side };
+export function deckForm(room: Size, kit: DeckKit): { tray: boolean; trayTop: number; counter: boolean; row: boolean; grid: boolean; side: boolean; size: 'large' | 'compact' } {
+    const inner = { w: room.w - 2 * TRAY, h: room.h - 2 * TRAY };
+    const { counter } = kit;
+    const row = inner.w >= kit.row;
+    const rows = counter.h + (row ? 0 : EXIT_ROW);
+    const shows = inner.w >= Math.max(counter.w, kit.exit) && inner.h >= rows;
+    const fits = (grid: Size) => shows && inner.w >= grid.w && inner.h >= grid.h + rows;
+    const large = kit.grid.w > gridOf(SLOT.compact).w && fits(kit.grid);
+    const grid = large ? kit.grid : gridOf(SLOT.compact);
+    const stacked = fits(grid);
+    const side = !stacked && kit.exit === EXIT_CHIP && inner.w >= grid.w + SIDE_GAP + counter.w && inner.h >= grid.h;
+    // the counter and Exit's row alone: the tray at the room's bottom, Exit's hit area over it
+    const trayTop = !stacked && !side && shows && row ? Math.max(0, room.h - (counter.h + 2 * TRAY)) : 0;
+    return { tray: shows || side, trayTop, counter: shows || side, row: row && !side, grid: stacked || side, side, size: large ? 'large' : 'compact' };
 }
 /** The busy column's declared cards (seatSpot's BUSY, the dev board's busy=1): six, where a common column shows four. */
 const BUSY_DECLARED = 6;
@@ -206,6 +266,45 @@ export function lessonObstacles(layout: Layout, at: LessonAt, sheet?: Rect, pane
     ];
 }
 
+/** The deck's tray keeps 8 px from every plate and chip (R76): 2 more than every room's 6 (coachSpot's CLEAR). */
+const PLATE_CLEAR = 8;
+/** My partner's row sideways wraps a busy column (a long name) onto a second line (coachSpot): the plate's 26 and 4 px. */
+const SECOND_LINE = 30;
+
+/**
+ * Each seat's plate with its timer bar, and its row of chips, as Seats draws them at their widest (a long name: as far as
+ * the seat's maxWidth lets it run, my partner's row sideways a line taller, as coachSpot's obstacles have them), without
+ * their declared cards. The deck's tray keeps 8 px from them (R76), its own seat's too where the lesson takes a seat's
+ * place: the tray may lie over that seat's fan and declared cards (R87, R89), never its plate or its chips.
+ */
+function plateBoxes(layout: Layout): Box[] {
+    const targets = tableTargets(layout);
+    // a seat's declared cards come with one team's boxes: none for me and my partner in 'theirs', none for the side seats in 'mine'
+    const bare = [
+        ...seatBoxes(layout, targets, 'theirs').filter(({ id }) => id === 'me' || id === 'partner'),
+        ...seatBoxes(layout, targets, 'mine').filter(({ id }) => id === 'left' || id === 'right'),
+    ];
+    return bare.map(({ id, box }) => {
+        const position = id as SeatPosition;
+        const b: Box = { ...boxOf(box), of: position };
+        if (position === 'me') return b;
+        const { left, maxWidth, transform } = seatSpot(TABLE_SEATS[position], targets, layout);
+        const wide = maxWidth === undefined ? b : transform ? { ...b, x0: Math.min(b.x0, left - maxWidth) } : { ...b, x1: Math.max(b.x1, left + maxWidth) };
+        return position === 'partner' && layout.kind === 'landscape' ? { ...wide, y1: wide.y1 + SECOND_LINE } : wide;
+    });
+}
+
+/**
+ * The HUD's Challenge column as coachSpot keeps it (hudBoxes: upright Challenge over its info button under the first line,
+ * sideways Challenge's line under the left group's): the HUD shows it only while a trump is called, until the docked hand
+ * result holds it (Hud.tsx). While someone else bids, on my bid turn and at the result the deck may take its place.
+ */
+function challengeBox(layout: Layout): Box | null {
+    const parts = hudBoxes(layout).slice(1);
+    const column = layout.kind === 'portrait' ? parts.find((one) => one.h > 50) : layout.kind === 'landscape' ? parts.find((one) => one.y > 50) : undefined;
+    return column ? boxOf(column) : null;
+}
+
 /**
  * What a seat's bubble keeps off (CoachLayer, R33): lessonObstacles, its own seat's fan too (R33 lets it cover its own
  * plate, chips and declared cards only: the fans' boxes are no seat's here). While bidding and at the result, when no
@@ -271,15 +370,6 @@ const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b
 const inside = (room: Box, bounds: Box) => room.x0 >= bounds.x0 && room.x1 <= bounds.x1 && room.y0 >= bounds.y0 && room.y1 <= bounds.y1;
 /** A room keeps 6 px from every box (coachSpot's CLEAR). */
 const free = (room: Box, boxes: Box[]) => !boxes.some((b) => meets(room, { x0: b.x0 - CLEAR, x1: b.x1 + CLEAR, y0: b.y0 - CLEAR, y1: b.y1 + CLEAR }));
-/**
- * A deck's room at a free room's top-left corner, at most the deck's size `D`; one narrower than `D` but as wide as the
- * counter as much taller as Exit's row under the counter's takes (EXIT_ROW, Task 10f: there the two can't sit side by
- * side, CoachLayer's deckForm).
- */
-const deckAt = (room: Box, D: Size): Rect => {
-    const w = Math.min(room.x1 - room.x0, D.w);
-    return { x: room.x0, y: room.y0, w, h: Math.min(room.y1 - room.y0, D.h + (w < D.w && w >= COUNTER_W ? EXIT_ROW : 0)) };
-};
 const whole = (deck: Rect, D: Size) => deck.w >= D.w && deck.h >= D.h;
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
@@ -316,13 +406,16 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  * and the deck's room with Exit, from the layout and `at` alone, so nothing moves during play. Each keeps 6 px from
  * what the lesson leaves alone (lessonObstacles: coachSpot's obstacles, board-fit G1, G2; my partner's busy declared
  * cards aside; the piles, which take taps, Ruling R22, coachSpot leaving them out for hand 2's panel) and from the others.
- * - **The deck** is a free room of its size (DECK_ROOM: on desktop the large grid's, S1) with its middle in a corner's
- *   quarter of the board (the middle lines count with the right and the bottom): top-left, top-right, then bottom-left
- *   above my hand and bottom-right beside it, the nearer the corner the better, every such room a candidate. From the
- *   deal through the last trick it keeps one room (Task 10d, S4: steadyDeck): one free while someone else bids, on my
- *   bid turn and in play alike, where the three moments' goals all fit beside it; else play's, at the moments where
- *   that is free. At the result it stays there if that's free (the docked sheet may move it, R40). A deck room is never
- *   smaller than Exit needs (39 × 38: its chip and its hit area over it, Task 4c).
+ * - **The deck** (R76) is one object: its grid, its counter and Exit on one opaque tray, its room the tray's outer box in
+ *   one of deckKit's forms (the whole deck 116 × 80, on desktop 212 × 115; the grid beside its counter and Exit; the
+ *   grid over the counter over Exit; the counter and Exit's row; the counter over Exit; Exit alone, R37), 8 px off every
+ *   plate and chip (plateBoxes), its own seat's too where the lesson takes it (it may lie over that seat's fan and
+ *   declared cards), and over the HUD's Challenge column where the HUD doesn't show it (bidding, the result). Its rooms
+ *   are corner rooms (deckSpots): top-left, top-right, then bottom-left above my hand and bottom-right beside it, the
+ *   nearer the corner the better. From the deal through the last trick it keeps one form and moves once at most, when
+ *   play opens (deckPlan). At the result it stays in play's room where that is free of the sheet and shows the grid,
+ *   else it takes the form that shows the most of it (its grid first). A deck room is never smaller than Exit needs
+ *   (39 × 38: its chip and its hit area over it, Task 4c).
  * - **The goal** takes the largest free room of at least 200 × 44 (on desktop 49.6 tall, its title a type step up;
  *   upright with the strip's bubble rows under it, STRIP_ROW) beside the deck. On desktop in play it tries first the felt
  *   over the trick's top slot within 210 px each side of the trick's middle, then the band between the trick's lowest
@@ -349,67 +442,172 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  * - **`panels`** (Task 10f) are the board's panels over the felt while they show (the bela prompt, the challenge banner;
  *   board coordinates, CoachLayer measures them): the rooms keep off them too, for as long as they show (the banner
  *   3.2 s). The deck stays in the room it has without them where that is free of them, a goal room is left beside it
- *   (at least the R14 tier's 110) and it takes no seat that moving the deck would leave free: only the goal and its strip
- *   move (375×553's banner: the goal room 175.5 wide on my partner's place, the full deck where it was). Else it moves as
- *   the rooms do, and where no room is left for it, it shows what its room holds down to Exit alone (R37), whose hit area
- *   keeps off them as off every control.
+ *   (at least the R14 tier's 110, and 200 where moving the deck aside keeps that: 667×323's declaration moment) and it
+ *   takes no seat that moving the deck would leave free: only the goal and its strip move (375×553's banner). Else it
+ *   moves as the rooms do, and where no room is left for it, it shows what its room holds down to Exit alone (R37),
+ *   whose hit area keeps off them as off every control.
  * - **`offFans`** (fix round 1, R68): where the goal takes a seat's place, it keeps off that seat's fan where a room as
  *   tall (its density) and as wide (up to SUB_W) is left there. Off (false), the rooms over the fan: R71's second choice,
  *   which CoachLayer takes where a bubble the fan-free rooms would cut reads whole there (fix round 2).
  */
 export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [] }: RoomOptions = {}): LessonRooms {
-    const steady = steadyDeck(layout);
-    const prefer = at === 'bidding' ? steady.bidding : steady.deck;
-    const without = arrange(layout, at, sheet, prefer, steady.kept && at !== 'result', NO_PANELS, offFans);
+    const plan = deckPlan(layout);
+    const prefer = at === 'result' ? plan.play : plan[at];
+    const without = at === 'result' ? atResult(layout, sheet, prefer, offFans) : arrange(layout, at, sheet, prefer, true, NO_PANELS, offFans);
     if (!panels.length && !deckPanels.length) return without;
     const stays = arrange(layout, at, sheet, without.deck, 'kept', { all: panels, deck: deckPanels }, offFans);
     const moved = arrange(layout, at, sheet, prefer, false, { all: panels, deck: deckPanels }, offFans);
-    const keeps = sameRect(stays.deck, without.deck) && stays.goal.w >= GOAL.least && (stays.covers === null || moved.covers !== null);
+    // (a panel never squeezes the goal into the R14 tier where moving the deck aside keeps it whole: 667×323's declaration
+    // moment, R76: the coach's line keeps its band, the deck steps aside while the moment shows)
+    const least = moved.goal.w >= GOAL.w ? GOAL.w : GOAL.least;
+    // (at the result the seat play's rooms take may stay taken, R40: 844×340's challenge banner over the grid's corner's
+    // column leaves the grid where it is)
+    const taken = at === 'result' && stays.covers !== null && arrange(layout, 'play', undefined, plan.play, true).covers === stays.covers;
+    const keeps = sameRect(stays.deck, without.deck) && stays.goal.w >= least && (stays.covers === null || moved.covers !== null || taken);
     return keeps ? stays : moved;
 }
 
-/** The moments from the deal through the last trick, play's first: the deck keeps one room through them (S4). */
-const DEAL: readonly CoachAt[] = ['play', 'bidding', 'myBid'];
-/** Each layout's steady deck room, worked out once (a few dozen arrangements; a layout changes only with the window). */
-const steadyDecks = new WeakMap<Layout, Steady>();
-/** The deck room the deal keeps (`kept`: at no cost to the rest, R52), else play's; and the one offered while someone else bids. */
-interface Steady {
-    deck: Rect;
-    kept: boolean;
-    bidding: Rect;
+/**
+ * The result (R76): the deck stays in play's room where that is free of the sheet, shows its grid there and costs the rest
+ * little (costsLittle; the seat play's rooms take may stay taken, R40: 844×340 and 800×300, the bottom-right corner
+ * beside the sheet, the goal taking what is left); else
+ * the rooms as R15 has them, the deck where the most of it shows (its grid first: never the bare counter where a room
+ * holds the grid).
+ */
+function atResult(layout: Layout, sheet: Rect | undefined, play: Rect, offFans: boolean): LessonRooms {
+    const moved = arrange(layout, 'result', sheet, play, false, NO_PANELS, offFans);
+    if (!deckForm(play, deckKit(layout)).grid) return moved;
+    const stays = arrange(layout, 'result', sheet, play, true, NO_PANELS, offFans);
+    // (the seat play's rooms take may stay taken: R40, where R34 lets the lesson take the right seat's place)
+    const taken = arrange(layout, 'play', undefined, play, true).covers;
+    return sameRect(stays.deck, play) && costsLittle(stays, { ...moved, covers: moved.covers ?? taken }, lessonScale(layout)) ? stays : moved;
 }
-/** How many of the rooms free at every moment of the deal steadyDeck tries after the moments' own (each costs three arrangements). */
-const STEADY_TRIES = 6;
+
+/** The moments from the deal through the last trick, play's first. */
+const DEAL: readonly CoachAt[] = ['play', 'bidding', 'myBid'];
+/** Each layout's deck plan, worked out once (a few dozen arrangements; a layout changes only with the window). */
+const plans = new WeakMap<Layout, Record<CoachAt, Rect>>();
+/** How many free rooms of a form deckPlan tries for a set of moments (each costs an arrangement a moment). */
+const PLAN_TRIES = 6;
+/**
+ * The widest a goal line of each density needs, so that its first line reads whole (hand 1's widest, in Chromium): short
+ * and tight set the title and "Zašto?" on one row (hr mustTrump, 288.9 at 20 px), compact the title alone (239.9); roomy
+ * wraps it. On desktop the title is a type step up (1.4 ×).
+ */
+const GOAL_NEEDS: Record<GoalDensity, number> = { tight: 290, short: 290, compact: 240, roomy: 0 };
 
 /**
- * The deck's room from the deal through the last trick (Task 10d, S4, R52). Of the rooms play, someone else's bid and my
- * bid turn would each take (play's first), then of the rooms free at all three (by the deck's corner order), the first
- * that each of the three keeps at no cost to anything else (`kept`): with the deck there, the same seat taken (or none),
- * the strip as tall (its rows), and the goal as wide and as tall (its density, and the room under it for bubbles). Where
- * none is, play's (S4: "use play's room from the deal on"), which each moment takes where it is whole and free and
- * leaves it a goal, else its own. Where my bid turn can't take it (375×812: my bid panel over it; 812×375@2), someone
- * else's bid offers my bid turn's room instead, as before Task 10d, so the deck moves once in the deal, when play opens,
- * not twice.
+ * Whether `rooms` (the deck where deckPlan offers it) cost the rest little against `today` (the deck where the rooms put it
+ * freely, R15): no seat taken that today leaves free (R15 (2)), the goal 200 wide at least (or as wide as today's, where
+ * that is less: the R14 tier) and as wide as its first line needs at its density (GOAL_NEEDS) where today's is, and
+ * upright the goal and its strip as tall as the goal at its least over a stacked row, where today's are (R15 (1)). R76
+ * amends R52 here: the deck's steadiness may take the goal's spare room (its density, while its first line reads whole)
+ * and the strip's second row; f0's fit-check gates what that costs.
  */
-function steadyDeck(layout: Layout): Steady {
-    const known = steadyDecks.get(layout);
+function costsLittle(rooms: LessonRooms, today: LessonRooms, scale: LessonScale): boolean {
+    if (rooms.covers !== null && rooms.covers !== today.covers) return false;
+    const need = Math.max(GOAL.w, GOAL_NEEDS[goalDensity(rooms.goal.h, scale)] * (scale === 'desktop' ? 1.4 : 1));
+    if (rooms.goal.w < Math.min(today.goal.w, need) - 0.01) return false;
+    // (the goal and its strip as one block: the goal gives a bubble under it what it needs, R54, R55)
+    const block = (one: LessonRooms) => one.goal.h + (one.strip?.h ?? 0);
+    return !today.strip || (rooms.strip !== null && block(rooms) >= Math.min(block(today), goalH(scale).least + stripHeight(1)) - 0.01);
+}
+
+/**
+ * The deck's rooms from the deal through the last trick (R76: one object, one form, moved once at most, from bidding to
+ * play, where the room allows). Of the forms deckKit offers, most shown first, play takes the first it holds a room for at
+ * little cost to the rest (costsLittle). The deal keeps that room where someone else's bid and my bid turn hold it too,
+ * else a room of that form that all three hold. Else, where play's room shows the grid and someone else's bid holds it
+ * but no room of its form is left on my bid turn (667×323: my bid panel over it), the deck is in play's room while
+ * someone else bids, and on my bid turn in the room that shows the most (R37). Else the deal keeps one form, the most
+ * both show: someone else's bid and my bid turn share a room of it, and play has its own (one move, when play opens; R37
+ * where that form shows less than play could: 375×553 and 360×640, the counter over Exit).
+ */
+function deckPlan(layout: Layout): Record<CoachAt, Rect> {
+    const known = plans.get(layout);
     if (known) return known;
-    const own = DEAL.map((at) => arrange(layout, at));
+    const kit = deckKit(layout);
+    const scale = lessonScale(layout);
     const { w: W, h: H } = layout.board;
-    const everywhere = deckSpots(layout, { x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE }, DEAL.flatMap((at) => lessonObstacles(layout, at)),
-        ['top-left', 'top-right', 'bottom-left', 'bottom-right'], DECK_ROOM[lessonScale(layout)]).slice(0, STEADY_TRIES);
-    const offered = [...own.map((rooms) => rooms.deck), ...everywhere].filter((deck, i, list) => list.findIndex((one) => sameRect(one, deck)) === i);
-    const keeps = (deck: Rect) => DEAL.every((at, i) => {
-        const rooms = arrange(layout, at, undefined, deck, true);
-        const was = own[i];
-        return sameRect(rooms.deck, deck) && rooms.covers === was.covers && (rooms.strip?.h ?? 0) >= (was.strip?.h ?? 0)
-            && rooms.goal.w >= was.goal.w - 0.01 && rooms.goal.h >= was.goal.h - 0.01;
-    });
-    const kept = offered.find(keeps);
-    const myBid = kept ? kept : arrange(layout, 'myBid', undefined, own[0].deck).deck;
-    const steady = kept ? { deck: kept, kept: true, bidding: kept } : { deck: own[0].deck, kept: false, bidding: sameRect(myBid, own[0].deck) ? own[0].deck : myBid };
-    steadyDecks.set(layout, steady);
-    return steady;
+    const bounds: Box = { x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE };
+    const today = { play: arrange(layout, 'play'), bidding: arrange(layout, 'bidding'), myBid: arrange(layout, 'myBid') };
+    const tried = new Map<string, boolean>();
+    const holds = (at: CoachAt, deck: Rect) => {
+        const key = `${at}:${deck.x},${deck.y},${deck.w},${deck.h}`;
+        if (!tried.has(key)) {
+            const rooms = arrange(layout, at, undefined, deck, true);
+            tried.set(key, sameRect(rooms.deck, deck) && costsLittle(rooms, today[at], scale));
+        }
+        return tried.get(key)!;
+    };
+    const rank = (deck: Rect) => kit.forms.findIndex((form) => deck.w >= form.w && deck.h >= form.h);
+    const shows = (deck: Rect) => deckForm(deck, kit).grid;
+    // the rooms of `form` free at every moment of `ats` (on the seat's place where each may take it): today's first
+    const spots = (ats: readonly CoachAt[], form: Size): Rect[] => {
+        const own = ats.map((at) => today[at].deck).filter((deck) => deck.w === form.w && deck.h === form.h);
+        const free = deckSpots(layout, bounds, ats.flatMap((at) => deckBlocks(layout, at).near), CORNERS, form).slice(0, PLAN_TRIES);
+        return [...own, ...free].filter((deck, i, list) => list.findIndex((one) => sameRect(one, deck)) === i);
+    };
+    // of the forms, most shown first, the first room (by its corner, deckSpots) every moment of `ats` holds
+    const best = (ats: readonly CoachAt[]): Rect | null => {
+        for (const form of kit.forms) {
+            const room = spots(ats, form).find((deck) => ats.every((at) => holds(at, deck)));
+            if (room) return room;
+        }
+        return null;
+    };
+    const play = best(['play']) ?? today.play.deck;
+    const of = (ats: readonly CoachAt[], form: Size) => spots(ats, form).find((deck) => ats.every((at) => holds(at, deck))) ?? null;
+    const form = kit.forms[Math.max(0, rank(play))];
+    let plan: Record<CoachAt, Rect> | null = null;
+    if (holds('bidding', play) && holds('myBid', play)) plan = { play, bidding: play, myBid: play };
+    else {
+        const all = of(DEAL, form);
+        if (all) plan = { play: all, bidding: all, myBid: all };
+        else if (shows(play) && holds('bidding', play) && !of(['bidding', 'myBid'], form)) {
+            // (667×323: my bid panel over play's room, and no room of its form beside it on my bid turn)
+            plan = { play, bidding: play, myBid: best(['myBid']) ?? today.myBid.deck };
+        } else {
+            // one form for the deal, as much as both show: someone else's bid and my bid turn share its room, play has its own
+            for (const one of kit.forms.slice(kit.forms.indexOf(form))) {
+                const bid = of(['bidding', 'myBid'], one);
+                const own = one === form ? play : of(['play'], one);
+                if (bid && own) {
+                    plan = { play: own, bidding: bid, myBid: bid };
+                    break;
+                }
+            }
+        }
+    }
+    plan ??= { play, bidding: best(['bidding']) ?? today.bidding.deck, myBid: best(['myBid']) ?? today.myBid.deck };
+    plans.set(layout, plan);
+    return plan;
+}
+
+/** The deck's corners, in the order its rooms are tried (deckSpots). */
+const CORNERS: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+/** The seat the lesson may take (Rulings 87/89/92): sideways the right seat, else my partner. */
+const seatOf = (layout: Layout): Seat => (layout.kind === 'landscape' ? 'right' : 'partner');
+/** Whether the lesson may take that seat at `at`: in play (Ruling 87), at the result (R16), sideways while bidding too (Ruling 89). */
+const mayCoverAt = (layout: Layout, at: LessonAt) => at === 'play' || at === 'result' || layout.kind === 'landscape';
+const sameBox = (a: Box, b: Box) => a.x0 === b.x0 && a.x1 === b.x1 && a.y0 === b.y0 && a.y1 === b.y1;
+
+/**
+ * What the deck room keeps off at `at` (R76): lessonObstacles' boxes (the HUD's Challenge column only in play, where it
+ * shows: challengeBox), the board's panels for it alone (`deck`: the declaration moment's bubbles), and every seat's plate
+ * and chips, 8 px (plateBoxes). `free` keeps off every seat; `over` lies on the seat the lesson may take, over its fan and
+ * declared cards only; `near` is `over` where `at` lets the lesson take that seat, else `free`.
+ */
+function deckBlocks(layout: Layout, at: LessonAt, sheet?: Rect, panels: Panels = NO_PANELS): { free: Box[]; over: Box[]; near: Box[] } {
+    const challenge = at === 'play' ? null : challengeBox(layout);
+    const all = lessonObstacles(layout, at, sheet, panels.all).filter((b) => challenge === null || !sameBox(b, challenge));
+    const more = PLATE_CLEAR - CLEAR;
+    const plates = plateBoxes(layout).map((b) => ({ ...b, x0: b.x0 - more, x1: b.x1 + more, y0: b.y0 - more, y1: b.y1 + more }));
+    const moment = panels.deck.map(boxOf);
+    const seat = seatOf(layout);
+    const free = [...all, ...moment, ...plates];
+    const over = [...all.filter((b) => b.of !== seat), ...moment, ...plates];
+    return { free, over, near: mayCoverAt(layout, at) ? over : free };
 }
 
 /** The goal's densities, least first (R53 compares them). */
@@ -446,8 +644,9 @@ export interface RoomOptions {
 }
 
 /**
- * The rooms at `at`, with `prefer` (the steady deck) offered first for the deck where it is whole and free; with `only`,
- * the deck there and nowhere else (where no goal fits beside it, the rooms of last resort, which steadyDeck turns down);
+ * The rooms at `at`, with `prefer` (the planned deck) offered first for the deck where it is whole and free; with `only`,
+ * the deck there, whatever its form, and nowhere else (where no goal fits beside it, the rooms of last resort, which
+ * deckPlan turns down);
  * with `nearTrick`, on desktop in play the rooms over and under the trick first (S2); off the board's `panels` too; with
  * `offFans`, where the goal takes a seat's place, off its fan where a room as tall is left (R68).
  */
@@ -456,15 +655,15 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const bounds: Box = { x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE };
     const result = at === 'result';
     const scale = lessonScale(layout);
-    const DECK = DECK_ROOM[scale];
+    const kit = deckKit(layout);
+    const DECK = kit.forms[0];
     const goalTall = goalH(scale);
     // coachSpot's obstacles (hand 2's panel keeps them as they are), my partner's busy cards aside, and the piles (R22)
     const all = lessonObstacles(layout, at, sheet, panels.all);
-    const seat: Seat = layout.kind === 'landscape' ? 'right' : 'partner';
+    const seat = seatOf(layout);
     const rest = all.filter((b) => b.of !== seat);
-    // what the deck room keeps off besides: the board's panels for it alone (the declaration moment's bubbles)
-    const allD = panels.deck.length ? [...all, ...panels.deck.map(boxOf)] : all;
-    const restD = panels.deck.length ? [...rest, ...panels.deck.map(boxOf)] : rest;
+    // what the deck room keeps off (R76): every plate and chip 8 px, its own seat's too; the board's panels for it alone
+    const { free: allD, over: restD } = deckBlocks(layout, at, sheet, panels);
     // sideways from the right seat's top (its fan's), as coachSpot's
     const area = seat === 'right' ? { ...bounds, y0: Math.min(...all.filter((b) => b.of === 'right').map((b) => b.y0)) } : bounds;
     // the seat's fan at its widest (eight backs): where the goal takes the seat's place, it keeps off the fan where a room
@@ -472,7 +671,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const fanBacks = fanPlaces(layout, seat, 8).map((back) => boundsOf(back));
     const fan: Box = { x0: Math.min(...fanBacks.map((b) => b.x0)), x1: Math.max(...fanBacks.map((b) => b.x1)), y0: Math.min(...fanBacks.map((b) => b.y0)), y1: Math.max(...fanBacks.map((b) => b.y1)) };
     // a seat may be covered in play (Ruling 87) and at its result (R16), and sideways while bidding too (Ruling 89)
-    const mayCover = at === 'play' || result || layout.kind === 'landscape';
+    const mayCover = mayCoverAt(layout, at);
     const upright = layout.kind === 'portrait';
     const centre = trickCentre(layout);
 
@@ -495,20 +694,18 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         : null;
     const tiers = [overTrick, underTrick, under, band, above, bounds].filter((tier): tier is Box => tier !== null && tier.y1 > tier.y0);
 
-    // the deck's whole rooms, best first: the steady one, then free in the corners' quarters (the top ones first: at the
-    // result the sheet is at the bottom, sideways between the bottom corners), then over the seat
-    const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
-    // (where the moment may take the seat, the steady deck may be on its place: R34's sideways phones)
-    // (sideways while someone else bids, my bid turn's room even where it isn't whole: I4 makes it a counter-and-Exit one)
-    const lowOk = at === 'bidding' && layout.kind === 'landscape' && prefer !== undefined && prefer.w >= DECK.w && prefer.h >= EXIT.h;
-    const offered = prefer && (whole(prefer, DECK) || lowOk || only === 'kept') ? prefer : null;
+    // the deck's whole rooms, best first: the planned one (deckPlan), then free in the corners' quarters (the top ones
+    // first: at the result the sheet is at the bottom, sideways between the bottom corners), then over the seat
+    const corners = CORNERS;
+    // (where the moment may take the seat, the planned deck may be on its place: R34's sideways phones; with `only`, the
+    // planned room whatever its form)
+    const offered = prefer && (only || whole(prefer, DECK)) ? prefer : null;
     const steady = offered && inside(boxOf(offered), bounds) && free(boxOf(offered), allD) ? [offered] : [];
     const steadyOver = offered && mayCover && inside(boxOf(offered), area) && free(boxOf(offered), restD) ? [offered] : [];
     const freeDecks = only ? steady : [...steady, ...deckSpots(layout, bounds, allD, corners, DECK)];
     const seen = new Set(freeDecks.map((d) => `${d.x},${d.y}`));
     // (a deck kept from the rooms without the board's panels, where the goal takes the seat: on its place or free)
-    const coverDecks = only === 'kept' ? (mayCover ? [...steadyOver, ...steady.filter((d) => !steadyOver.includes(d))] : [])
-        : only ? steadyOver
+    const coverDecks = only ? (mayCover ? [...steadyOver, ...steady.filter((d) => !steadyOver.includes(d))] : [])
         : mayCover ? [...steadyOver, ...freeDecks.filter((d) => !steadyOver.includes(d)), ...deckSpots(layout, area, restD, corners, DECK).filter((d) => !seen.has(`${d.x},${d.y}`))] : [];
     // R15: by rows (upright: a stacked row, then one compact line, then none), then free before over the seat
     const groups: { rows: number[]; cover: boolean }[] = (upright ? [[ROWS, 1], [ONE_LINE], [0]] : [[0]])
@@ -520,9 +717,14 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         if (found) return widened(found);
     }
     // no room holds even that (667×323's result): no goal, and the deck room the largest that holds Exit, free first
+    // (R76: the form that shows the most of the deck, its grid first: 800×300's result, on the right seat's place)
+    for (const form of only ? [] : kit.forms) {
+        const one = largest(bounds, allD, form.w, form.h) ?? (mayCover ? largest(area, restD, form.w, form.h) : null);
+        if (one) return placed({ goal: { x: one.x0, y: one.y0, w: 0, h: 0 }, strip: null, deck: { x: one.x0, y: one.y0, w: form.w, h: form.h } });
+    }
     const exitRoom = largest(bounds, allD, EXIT.w, EXIT.h) ?? (mayCover ? largest(area, restD, EXIT.w, EXIT.h) : null);
     if (exitRoom) {
-        const deck = deckAt(exitRoom, DECK);
+        const deck = formIn(exitRoom);
         return placed({ goal: { x: deck.x, y: deck.y, w: 0, h: 0 }, strip: null, deck });
     }
     // a window too small for the table (board-fit §7's known misses): under the HUD, whatever it meets
@@ -537,7 +739,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
      * over the seat, and stands only where that has no deck that shows either (844×340 and 851×329 beside the sheet).
      */
     function search(goalW: number): LessonRooms | null {
-        const shows = (rooms: LessonRooms) => rooms.deck.w >= COUNTER_W;
+        const shows = (rooms: LessonRooms) => deckForm(rooms.deck, kit).counter;
         let held: LessonRooms | null = null;
         // the goal's room with `rows` bubble rows under it, off `taken`; over the seat's place only with `cover`. Where no
         // free room holds it with nothing taken, none does with something taken: only the seat's place is searched then
@@ -575,13 +777,16 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     }
 
     /**
-     * Within a group: a seat left free, a whole deck, the second row (R15's 2–4); then a deck that shows its grid (stacked
-     * or side by side, R69), the goal off the seat's fan (R68), and the larger deck (R15's 5).
+     * Within a group: a seat left free, a whole deck, the second row (R15's 2–4); then a deck that shows its grid (R69,
+     * R76), the goal off the seat's fan (R68), the deck's form that shows the most of it (R15's 5: deckKit's order, not its
+     * area, 10f's M4), and of two alike the wider goal.
      */
     function rank(rooms: LessonRooms, rows: number): number {
         return (rooms.covers === null ? 8 : 0) + (whole(rooms.deck, DECK) ? 4 : 0) + (rows >= ROWS ? 2 : 0)
-            + (deckForm(rooms.deck, gridOf(SLOT.compact)).grid ? 1 : 0) + (offFans && !meets(boxOf(rooms.goal), fan) ? 0.5 : 0)
-            + (rooms.deck.w * rooms.deck.h) / (4 * (SIDE.w * DECK.h + 1));
+            + (deckForm(rooms.deck, kit).grid ? 1 : 0) + (offFans && !meets(boxOf(rooms.goal), fan) ? 0.5 : 0)
+            + (kit.forms.length - kit.forms.findIndex((form) => rooms.deck.w >= form.w && rooms.deck.h >= form.h)) / (4 * (kit.forms.length + 1))
+            // (of two that show the deck alike, the wider goal: its title reads whole the more, R74)
+            + Math.min(rooms.goal.w, GOAL.maxW) / (100 * GOAL.maxW);
     }
 
     /**
@@ -605,7 +810,13 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
      */
     function leastGoals(rows: number, cover: boolean, goalW: number): LessonRooms[] {
         const tall = goalTall.least + stripHeight(rows);
-        const rooms = [...tiers.map((within) => largest(within, all, goalW, tall)), ...(cover ? [largest(area, [...rest, fan], goalW, tall), largest(area, rest, goalW, tall)] : [])]
+        // each tier's largest room, and the next largest beside it (812×375's end sheet: the felt over it as well as the
+        // column beside it, where the deck's tray no longer fits)
+        const twoIn = (within: Box, boxes: Box[]) => {
+            const one = largest(within, boxes, goalW, tall);
+            return one ? [one, largest(within, [...boxes, one], goalW, tall)] : [];
+        };
+        const rooms = [...tiers.flatMap((within) => twoIn(within, all)), ...(cover ? [largest(area, [...rest, fan], goalW, tall), largest(area, rest, goalW, tall)] : [])]
             .filter((room): room is Box => room !== null);
         const out: LessonRooms[] = [];
         const seenGoals = new Set<string>();
@@ -618,15 +829,14 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
                         const goal: Rect = { x, y, w, h: goalTall.least };
                         const strip: Rect | null = rows > 0 ? { x, y: y + goalTall.least, w, h: stripHeight(rows) } : null;
                         const taken = [boxOf(goal), ...(strip ? [boxOf(strip)] : [])];
+                        // the deck in the form that shows the most of it (deckKit, R76), free before on the seat's place
                         const deck = [{ within: bounds, boxes: allD }, ...(cover ? [{ within: area, boxes: restD }] : [])]
-                            // (R69: where no stacked room is left, a side-by-side one, the grid beside the counter and Exit)
-                            .flatMap(({ within, boxes }) => [[DECK.w, EXIT.h, DECK.w], [EXIT.w, DECK.h, DECK.w], [EXIT.w, EXIT.h, DECK.w], [SIDE.w, SIDE.h, SIDE.w]]
-                                .map(([dw, dh, most]) => {
-                                    const one = largest(within, [...boxes, ...taken], dw, dh);
-                                    return one && deckAt(one, { w: most, h: DECK.h });
-                                }))
-                            .filter((one): one is Rect => one !== null)
-                            .reduce<Rect | null>((most, one) => (most === null || one.w * one.h > most.w * most.h ? one : most), null);
+                            .flatMap(({ within, boxes }) => kit.forms.map((form, i) => {
+                                const one = largest(within, [...boxes, ...taken], form.w, form.h);
+                                return one && { i, deck: { x: one.x0, y: one.y0, w: form.w, h: form.h } };
+                            }))
+                            .filter((one): one is { i: number; deck: Rect } => one !== null)
+                            .reduce<{ i: number; deck: Rect } | null>((most, one) => (most === null || one.i < most.i ? one : most), null)?.deck;
                         if (deck) out.push(placed({ goal, strip, deck }));
                     }
                 }
@@ -671,18 +881,22 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         if (layout.kind !== 'landscape' || (at !== 'bidding' && at !== 'myBid') || found.goal.w >= SUB_W || found.goal.w === 0) return found;
         const rank = (rooms: LessonRooms) => DENSITIES.indexOf(goalDensity(rooms.goal.h, scale));
         if (rank(found) > DENSITIES.indexOf('short')) return found;
-        const low = deckSpots(layout, bounds, allD, corners, { w: DECK.w, h: EXIT.h });
+        // (only: the planned deck alone)
+        const low = only ? [] : deckSpots(layout, bounds, allD, corners, kit.forms[kit.forms.length - 3]);
+        // (the row form: deckKit's third from last)
         for (const deck of [...freeDecks, ...low]) {
             const room = tiers.reduce<Box | null>((one, within) => one ?? largest(within, [...all, boxOf(deck)], SUB_W, goalTall.least), null);
             if (!room) continue;
-            const { goal } = cut(room, 0);
-            // the deck as tall as the felt over it lets it, up to its whole room
-            const over = [...all, boxOf(goal)].filter((b) => b.x0 - CLEAR < deck.x + deck.w && deck.x < b.x1 + CLEAR && b.y1 + CLEAR <= deck.y + deck.h);
-            const top = Math.max(deck.y + deck.h - DECK.h, ...over.map((b) => b.y1 + CLEAR));
-            const rooms = placed({ goal, strip: null, deck: { ...deck, y: Math.min(deck.y, top), h: deck.y + deck.h - Math.min(deck.y, top) } });
+            const rooms = placed({ goal: cut(room, 0).goal, strip: null, deck });
             if (rooms.covers === found.covers && rank(rooms) >= rank(found)) return rooms;
         }
         return found;
+    }
+
+    /** The deck's form that shows the most of it (deckKit) in `room`, at its top-left corner: Exit alone at the least. */
+    function formIn(room: Box): Rect {
+        const form = kit.forms.find((one) => room.x1 - room.x0 >= one.w && room.y1 - room.y0 >= one.h) ?? EXIT;
+        return { x: room.x0, y: room.y0, w: form.w, h: form.h };
     }
 
     /** The rooms, and the seat any of them meets. */

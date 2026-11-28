@@ -6,7 +6,7 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { BUBBLE, BUBBLE_TYPE, COUNTER_H, LEAST_ROW, SUB_W, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, gridOf, lessonObstacles, lessonScale, type LessonAt, type LessonRooms } from './coachRooms';
+import { BUBBLE, BUBBLE_TYPE, LEAST_ROW, SUB_W, TRAY, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, deckKit, gridOf, lessonObstacles, lessonScale, type DeckKit, type LessonAt, type LessonRooms } from './coachRooms';
 import { CLEAR, EDGE, largest, type CoachAt } from './coachSpot';
 import { bubbleSpot, seatSpot } from './seatSpot';
 import { boundsOf, trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
@@ -61,12 +61,7 @@ const boxOf = (r: Rect): Box => ({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.
 /** A mini's flight (spring.ui settles in about its visual duration), then its points beside its slot (spec §5.8). */
 const FLY_MS = spring.ui.visualDuration * 1000;
 const POINTS_MS = 700;
-/**
- * The grid (compact 4 × 12 + 3 × 2 tall; on desktop the large one, 4 × 19 + 3 × 3, S1) with its counter under it
- * (2 + 16): a deck room lower than the grid shows the counter and Exit only, and one narrower than the counter
- * (coachRooms' COUNTER_W) Exit alone (Task 4c: 667×323's result). A desktop room too small for the large grid takes the
- * compact one.
- */
+/** The grid: compact (4 × 12 + 3 × 2 tall) on phones, the large one (4 × 19 + 3 × 3) on desktop where its tray holds it (S1). */
 type DeckSize = 'compact' | 'large';
 /** Exit's chip (38.8, "Izađi") and the 12 px its hit area reaches left of it (board.css): a narrower room drops that reach. */
 const EXIT_W = 51;
@@ -104,8 +99,9 @@ export interface CoachLayerProps {
  *   bubbles, speaks there too; where there is no strip, under the goal line in the goal room (Ruling 1). While the moment
  *   is up, in the goal's place too, clear of the moment's bubbles (clearOfMoment). One form everywhere (Task 10c, S3):
  *   away from its seat a bubble's tail points at its speaker's plate (`data-tail`);
- * - the deck in the deck room (`guide-deck`, `data-count`): each card added flies in from the trick's centre as a mini
- *   and shows its points for 700 ms (under reduced motion its slot fades in), with Exit beside it (`coach-exit`).
+ * - the deck in the deck room (`guide-deck`, `data-count`), one object on its opaque tray with Exit (`coach-exit`, R76):
+ *   each card added flies in from the trick's centre as a mini and shows its points for 700 ms (under reduced motion its
+ *   slot fades in).
  * The region takes no taps; only the goal's controls and Exit do. The bubbles are for the eye: the page's live region
  * says each one. Who speaks where goes to the seats through `onVoices` (Task 10c): a seat whose bubble shows in the strip
  * or the goal room is `speaking` (its plate's cue, M4a), and one whose bubble at its seat meets its bid chip is `hushed`
@@ -119,6 +115,8 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const at: LessonAt = docked ? 'result' : where;
     // desktop or phone (S1, R44): the deck's grid, the goal's title, a bubble's width and type
     const scale = lessonScale(layout);
+    // what the deck shows in its room (R76: the tray's forms)
+    const kit = deckKit(layout);
     // up to ~12 ms at the smallest windows (~40 with a panel up): once per layout, moment, sheet and panel. Where the lesson
     // takes a seat, the goal keeps off its fan where a room as tall is left (R68); the rooms without that preference are
     // R71's second choice, where a line the fan-free rooms would cut reads whole over the fan (on its backing)
@@ -290,6 +288,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     }, [voices, onVoices]);
     useLayoutEffect(() => () => onVoices?.(QUIET), [onVoices]);
     const teamOf = (bubble: CoachBubble) => seatOf(bubble)?.team ?? null;
+    const tray = deckForm(rooms.deck, kit);
 
     return (
         <div ref={root} className="board-region board-coach board-lesson" data-scale={scale}>
@@ -323,9 +322,11 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                 </AnimatePresence>
             </div>
             {(coach.deck || coach.exit) && (
-                <div className="board-lesson__deck" data-narrow={rooms.deck.w < EXIT_W || undefined}
-                    style={{ left: rooms.deck.x, top: rooms.deck.y, width: rooms.deck.w, height: rooms.deck.h }}>
-                    {coach.deck && <LessonDeck deck={coach.deck} room={rooms.deck} layout={layout} scale={scale} reduced={reduced} cards={cards} />}
+                // the deck is one object (R76): its grid, its counter and Exit on one opaque tray, wherever its room shows
+                // the counter; Exit alone has none
+                <div className="board-lesson__deck" data-tray={(coach.deck && tray.tray) || undefined} data-narrow={rooms.deck.w < EXIT_W || undefined}
+                    style={{ left: rooms.deck.x, top: rooms.deck.y, width: rooms.deck.w, height: rooms.deck.h, ...(tray.trayTop ? { '--tray-top': `${tray.trayTop}px` } : {}) }}>
+                    {coach.deck && <LessonDeck deck={coach.deck} room={rooms.deck} kit={kit} layout={layout} reduced={reduced} />}
                     {coach.exit && <Exit exit={coach.exit} phone={phone} width={rooms.deck.w} />}
                 </div>
             )}
@@ -1172,38 +1173,26 @@ function useFlights(cards: CardId[], flies: boolean): Flight[] {
 }
 
 /**
- * The deck and its counter (§5.8), display-only; its minis fly in from the trick's centre. On desktop the large grid
- * where the room holds it (S1), else the compact one.
+ * The deck and its counter (§5.8), display-only, in its tray (R76: 4 px in), as its room's form has them (coachRooms'
+ * deckForm: the grid over the row of the counter and Exit, or beside the counter over Exit, or the counter and Exit
+ * alone); its minis fly in from the trick's centre. On desktop the large grid where the tray holds it (S1), else the
+ * compact one. A grid that would run off the board's bottom (812×375's end sheet, Task 4c) doesn't show.
  */
-function LessonDeck({ deck, room, layout, scale, reduced, cards }: { deck: CoachDeck; room: Rect; layout: Layout; scale: LessonScale; reduced: boolean; cards: readonly Box[] }) {
+function LessonDeck({ deck, room, kit, layout, reduced }: { deck: CoachDeck; room: Rect; kit: DeckKit; layout: Layout; reduced: boolean }) {
     const t = useT();
-    // its counter over a card (my partner's fan, where the lesson takes her place, R87) gets a backing (Task 10f)
-    const panel = useRef<HTMLDivElement>(null);
-    const [backings, back] = useBackings(cards);
-    useLayoutEffect(() => {
-        if (panel.current) back(panel.current, '.board-lesson__count');
-    });
-    const large = gridOf(SLOT.large);
-    const size: DeckSize = scale === 'desktop' && room.w >= large.w && room.h >= large.h + COUNTER_H && room.y + large.h + COUNTER_H <= layout.board.h ? 'large' : 'compact';
+    const form = deckForm(room, kit);
+    const size: DeckSize = form.size;
     const gridSize = gridOf(SLOT[size]);
-    // Exit, the counter and the grid never meet (Task 10f, deckForm): a room too low for the grid and the rows under it
-    // takes the grid beside the counter and Exit where it is wide enough (R69: 360×640@3 and 375×553 in play), else (the
-    // smallest windows: Ruling R14), or where its counter would run off the board's bottom (812×375's end sheet, Task 4c),
-    // keeps the counter and Exit only; one narrower than the counter (667×323's result) Exit alone. One narrower than the
-    // counter and Exit side by side has the counter over Exit's row (375×553 while bidding and at the result: its grid
-    // reaching past the room's 78.7, as before Task 4c, R14)
-    const form = deckForm(room, gridSize);
-    const grid = form.grid && room.y + gridSize.h + (form.side ? 0 : COUNTER_H) <= layout.board.h;
+    const grid = form.grid && room.y + TRAY + gridSize.h + (form.side ? 0 : kit.counter.h) <= layout.board.h;
     const flights = useFlights(deck.cards, grid && !reduced);
     const flying = new Set(flights.map((flight) => flight.id));
     const centre = trickCentre(layout);
     if (!form.counter) return null;
     return (
-        <div ref={panel} data-testid="guide-deck" data-count={deck.cards.length} data-size={size} data-row={form.row || undefined} data-side={(grid && form.side) || undefined} className="board-lesson__deck-panel">
-            <Backings rects={backings} />
+        <div data-testid="guide-deck" data-count={deck.cards.length} data-size={size} data-row={form.row || undefined} data-side={(grid && form.side) || undefined} className="board-lesson__deck-panel">
             {grid && <DeckGrid cards={flying.size ? deck.cards.filter((id) => !flying.has(id)) : deck.cards} trump={deck.trump} size={size} />}
             <span className="board-lesson__count">{t.guide.deck.label(deck.cards.length)}</span>
-            {flights.map((flight) => <Mini key={flight.id} flight={flight} trump={deck.trump} size={size} from={{ x: centre.x - room.x, y: centre.y - room.y }} />)}
+            {flights.map((flight) => <Mini key={flight.id} flight={flight} trump={deck.trump} size={size} from={{ x: centre.x - room.x - TRAY, y: centre.y - room.y - TRAY }} />)}
         </div>
     );
 }
@@ -1242,11 +1231,11 @@ function Mini({ flight, trump, size, from }: { flight: Flight; trump: Boja | nul
 }
 
 /**
- * Exit in the deck room (§5.1, Ruling 69): a quiet chip beside the deck, its hit area the app's 44 px (R20: padding and
- * a negative margin, over the display-only grid and the room's clearance), its line its description. Off a phone where
- * it goes shows under it: its short form in one row that never wraps (Task 10c, M5: "na početnu"), the line still said
- * whole; without a short form the line itself, wrapping within the room's width (`data-whole`). On a phone the line is
- * for screen readers only.
+ * Exit in the deck room (§5.1, Ruling 69): a quiet tag in the tray's row beside the counter (R76), its hit area the app's
+ * 44 px (R20: padding and a negative margin, over the display-only grid and counter and the room's clearance), its line
+ * its description. Off a phone where it goes shows in the same tag, after its label (editor 14: one tag row, not two
+ * stacked tags): its short form, which never wraps ("na početnu"), the line still said whole; without a short form the
+ * line itself under the room, wrapping within its width (`data-whole`). On a phone the line is for screen readers only.
  */
 function Exit({ exit, phone, width }: { exit: NonNullable<Coach['exit']>; phone: boolean; width: number }) {
     const id = useId();
@@ -1254,18 +1243,15 @@ function Exit({ exit, phone, width }: { exit: NonNullable<Coach['exit']>; phone:
     return (
         <div data-testid="coach-exit" className="board-lesson__exit">
             <button type="button" className="board-lesson__exit-button press" aria-describedby={id} onClick={exit.onExit}>
-                <span className="board-lesson__exit-chip t-footnote font-semibold">{exit.label}</span>
-            </button>
-            {short ? (
-                <>
-                    <span id={id} className="sr-only">{exit.line}</span>
-                    <span aria-hidden="true" className="board-lesson__exit-line t-footnote">{exit.short}</span>
-                </>
-            ) : (
-                <span id={id} className={phone ? 'sr-only' : 'board-lesson__exit-line t-footnote'} data-whole={phone ? undefined : true}
-                    style={phone ? undefined : { maxWidth: width }}>
-                    {exit.line}
+                <span className="board-lesson__exit-chip t-footnote font-semibold">
+                    {exit.label}
+                    {short && <span aria-hidden="true" className="board-lesson__exit-line font-normal">{exit.short}</span>}
                 </span>
+            </button>
+            {phone || short ? (
+                <span id={id} className="sr-only">{exit.line}</span>
+            ) : (
+                <span id={id} className="board-lesson__exit-line t-footnote" data-whole style={{ maxWidth: width }}>{exit.line}</span>
             )}
         </div>
     );
