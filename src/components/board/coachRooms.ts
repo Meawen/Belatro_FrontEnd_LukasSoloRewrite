@@ -521,7 +521,8 @@ function costsLittle(rooms: LessonRooms, today: LessonRooms, scale: LessonScale,
  * the deck keeps play's room over Ivo's fan, and the goal its band over it.
  */
 function deckTakesSeat(layout: Layout, at: LessonAt, rooms: LessonRooms): boolean {
-    if (rooms.covers === null || !deckForm(rooms.deck, deckKit(layout)).tray) return false;
+    // (the ruled seats only, upright and sideways: on desktop the lesson takes no seat, the spec's goal)
+    if (layout.kind === 'desktop' || rooms.covers === null || !deckForm(rooms.deck, deckKit(layout)).tray) return false;
     return lessonObstacles(layout, at).some((b) => b.of === rooms.covers && meets(boxOf(rooms.deck), b));
 }
 
@@ -628,7 +629,8 @@ const DENSITIES: readonly GoalDensity[] = ['tight', 'short', 'compact', 'roomy']
 /**
  * The rooms at `at` (see coachRooms). On desktop in play (S2, R53) the goal takes a room over or under the trick only
  * where it holds the goal at the density of the room it takes without them, or better: it never moves nearer at a lower
- * density (1440×900: the 48.5 px over the trick don't hold it at all, the room without them holds it roomy).
+ * density (1440×900: the 48.5 px over the trick don't hold it at all, so it keeps the room without them, right of the
+ * trick and compact since R76's 212-wide tray took the top left's felt; 1280×720: over the trick, compact both ways).
  */
 function arrange(layout: Layout, at: LessonAt, sheet?: Rect, prefer?: Rect, only: Only = false, panels: Panels = NO_PANELS, offFans = true): LessonRooms {
     const near = arrangeIn(layout, at, sheet, prefer, only, true, panels, offFans);
