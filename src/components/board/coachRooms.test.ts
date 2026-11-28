@@ -827,6 +827,20 @@ describe('Task 11.7b (R76): the deck is one steady, opaque object, its tray 8 px
         expect(deckForm(bidding, deckKit(layout))).toMatchObject({ tray: true, row: true, grid: true })
     })
 
+    test('740x300@3 on my bid turn (R83): the deck keeps play\'s room over the right seat\'s fan, its grid in its tray, 8 px off every plate and chip and clear of my bid panel; the goal keeps its room beside it', () => {
+        const layout = layoutAt('740x300@3')
+        const play = coachRooms(layout, 'play').deck
+        expect(coachRooms(layout, 'bidding').deck, 'bidding').toEqual(play)
+        const rooms = coachRooms(layout, 'myBid')
+        expect(rooms.deck, 'myBid').toEqual(play)
+        for (const plate of platesOf(layout)) expect(overlap(boxOf(rooms.deck), clear8(plate)), `${show(boxOf(rooms.deck))} vs ${show(plate)}`).toBe(false)
+        expect(deckForm(rooms.deck, deckKit(layout))).toMatchObject({ tray: true, grid: true })
+        const panel = { x0: (layout.board.w - BID.landscape.w) / 2, x1: (layout.board.w + BID.landscape.w) / 2, y0: BID.landscape.at * layout.board.h - BID.landscape.h / 2, y1: BID.landscape.at * layout.board.h + BID.landscape.h / 2 }
+        expect(overlap(boxOf(rooms.deck), panel), 'my bid panel').toBe(false)
+        // (dc473be's goal room on my bid turn: 191 wide over the deck, not 132.5 at the bottom right)
+        expect(rooms.goal.w, show(boxOf(rooms.goal))).toBeGreaterThanOrEqual(190)
+    })
+
     test('desktop (1440x900): the tray holds the large grid over one row of the 20-px counter, Exit and where it goes (editor 14)', () => {
         const layout = layoutAt('1440x900@1')
         const { deck } = coachRooms(layout, 'play')

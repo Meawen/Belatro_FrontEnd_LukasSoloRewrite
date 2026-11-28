@@ -502,15 +502,27 @@ const GOAL_NEEDS: Record<GoalDensity, number> = { tight: 290, short: 290, compac
  * that is less: the R14 tier) and as wide as its first line needs at its density (GOAL_NEEDS) where today's is, and
  * upright the goal and its strip as tall as the goal at its least over a stacked row, where today's are (R15 (1)). R76
  * amends R52 here: the deck's steadiness may take the goal's spare room (its density, while its first line reads whole)
- * and the strip's second row; f0's fit-check gates what that costs.
+ * and the strip's second row; f0's fit-check gates what that costs. R83: the seat may be taken where the deck takes it in
+ * its tray (`deckOnSeat`: deckTakesSeat).
  */
-function costsLittle(rooms: LessonRooms, today: LessonRooms, scale: LessonScale): boolean {
-    if (rooms.covers !== null && rooms.covers !== today.covers) return false;
+function costsLittle(rooms: LessonRooms, today: LessonRooms, scale: LessonScale, deckOnSeat = false): boolean {
+    if (rooms.covers !== null && rooms.covers !== today.covers && !deckOnSeat) return false;
     const need = Math.max(GOAL.w, GOAL_NEEDS[goalDensity(rooms.goal.h, scale)] * (scale === 'desktop' ? 1.4 : 1));
     if (rooms.goal.w < Math.min(today.goal.w, need) - 0.01) return false;
     // (the goal and its strip as one block: the goal gives a bubble under it what it needs, R54, R55)
     const block = (one: LessonRooms) => one.goal.h + (one.strip?.h ?? 0);
     return !today.strip || (rooms.strip !== null && block(rooms) >= Math.min(block(today), goalH(scale).least + stripHeight(1)) - 0.01);
+}
+
+/**
+ * Whether the deck takes the ruled seat's place in `rooms`, in its tray (R83: for the deck, R76's steadiness ranks above
+ * R15 (2)'s no-seat preference on the ruled fan; deckBlocks keeps the tray 8 px off every plate and chip and off my bid
+ * panel). The seat taken, the goal may take its place too, as wherever the lesson takes it (R34). 740×300 on my bid turn:
+ * the deck keeps play's room over Ivo's fan, and the goal its band over it.
+ */
+function deckTakesSeat(layout: Layout, at: LessonAt, rooms: LessonRooms): boolean {
+    if (rooms.covers === null || !deckForm(rooms.deck, deckKit(layout)).tray) return false;
+    return lessonObstacles(layout, at).some((b) => b.of === rooms.covers && meets(boxOf(rooms.deck), b));
 }
 
 /**
@@ -536,7 +548,7 @@ function deckPlan(layout: Layout): Record<CoachAt, Rect> {
         const key = `${at}:${deck.x},${deck.y},${deck.w},${deck.h}`;
         if (!tried.has(key)) {
             const rooms = arrange(layout, at, undefined, deck, true);
-            tried.set(key, sameRect(rooms.deck, deck) && costsLittle(rooms, today[at], scale));
+            tried.set(key, sameRect(rooms.deck, deck) && costsLittle(rooms, today[at], scale, deckTakesSeat(layout, at, rooms)));
         }
         return tried.get(key)!;
     };
