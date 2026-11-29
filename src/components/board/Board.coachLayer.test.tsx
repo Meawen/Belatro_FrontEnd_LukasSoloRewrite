@@ -2851,6 +2851,27 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
         ]
         return () => spies.forEach((spy) => spy.mockRestore())
     }
+    /** The plates stood in as standInPlates does, and the docked sheet at `sheet` (board coordinates) with them. */
+    function standInPlatesAndSheet(sheet: Rect): () => void {
+        const plateOf = (element: Element) => {
+            const seat = element.classList.contains('board-seat__name') ? element.closest<HTMLElement>('.board-seat') : null
+            if (!seat) return null
+            const left = Number.parseFloat(seat.style.left)
+            return { x: seat.style.transform.includes('translateX(-100%)') ? left - 60 : left, y: Number.parseFloat(seat.style.top), w: 60, h: 26 }
+        }
+        const docked = (element: Element) => element.classList.contains('board-dock')
+        const spies = [
+            vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.w : plateOf(this)?.w ?? 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.h : plateOf(this)?.h ?? 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.y : 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.x : 0 }),
+            vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+                const box = plateOf(this)
+                return box ? new DOMRect(box.x, box.y, box.w, box.h) : new DOMRect(0, 0, 0, 0)
+            }),
+        ]
+        return () => spies.forEach((spy) => spy.mockRestore())
+    }
     const marasPlate = (size: { width: number; height: number }, dpr: number): Box => {
         const layout = layoutFor({ ...size, dpr })
         const model = boardModel(inPlay(), 'ti', EMPTY_LOCAL)
@@ -2886,18 +2907,59 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
         }
     }))
 
-    test('R75 binds the goal alone, the bubbles keep R71: at 667x323 in play, Ivo\'s plate drawn, Mara\'s foul line, which the goal\'s room off his plate would cut, reads whole where the deck\'s rules put the lesson\'s room on his place (R34), as before', () => atDpr(2, () => {
-        const size = { width: 667, height: 323 }
+    test('item 8 (pre-review fix): at 812x375 in play Mara\'s beat takes the felt under her plate, by her, before the goal\'s empty room; its tail at the top edge\'s end nearest her', () => atDpr(2, () => {
+        const size = { width: 812, height: 375 }
         const undo = standInPlates()
         try {
-            renderBoard({ state: inPlay(), me: 'ti', viewport: size, coach: lesson({ bubbles: [voice('1', 'mara', en.guide.beat.foul[0])] }) })
+            renderBoard({ state: inPlay(), me: 'ti', viewport: size, coach: lesson({ bubbles: [voice('beat:8:0', 'mara', en.guide.beat.foulSeen[0])] }) })
+            const [one] = bubbleOf('mara')
+            const strip = one.closest<HTMLElement>('.board-lesson__strip')!
+            expect(strip).toHaveAttribute('data-near')
+            const [x, y, w, h] = rect(strip).map(Number.parseFloat)
+            const plate = marasPlate(size, 2)
+            // under her plate, clear of it, and no further than a bubble's width beside it
+            expect(y, `${x},${y} ${w}x${h}`).toBeGreaterThanOrEqual(plate.y1 + 6)
+            expect(y).toBeLessThan(plate.y1 + 120)
+            expect(x).toBeLessThan(plate.x1 + 220)
+            expect(x + w).toBeGreaterThan(plate.x0 - 220)
+            expect(one.querySelector('.board-lesson__tail')?.getAttribute('data-side') ?? one.dataset.tail ?? strip.dataset.tail).toMatch(/^up/)
+        } finally {
+            undo()
+        }
+    }))
+
+    test('item 5 (pre-review fix, editor 9): upright at the hand result, while no bubble shows in its strip, the goal itself sits 12 px over the docked sheet, by Challenge; a bubble in the strip lifts it back, the strip under it (C1)', () => atDpr(2, () => {
+        const sheet = { x: 0, y: 580.4, w: 375, h: 231.6 }
+        const undo = standInPlatesAndSheet(sheet)
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const { rerenderWith } = renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: UPRIGHT, coach: lesson({ goal: goalLine }) })
+            const [, top, , height] = rect(goal()).map(Number.parseFloat)
+            expect(+(top + height).toFixed(1)).toBe(+(sheet.y - 12).toFixed(1))
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [voice('1', 'mara', en.guide.beat.foulFound[0])] }) })
+            const [one] = bubbleOf('mara')
+            expect(one).toHaveAttribute('data-place', 'strip')
+            const [, lifted, , liftedH] = rect(goal()).map(Number.parseFloat)
+            const [, stripTop] = rect(one.closest('.board-lesson__strip')!).map(Number.parseFloat)
+            expect(lifted).toBeLessThan(top)
+            expect(stripTop).toBeGreaterThanOrEqual(lifted + liftedH)
+        } finally {
+            undo()
+        }
+    }))
+
+    test('R75 binds the goal alone, the bubbles keep R71: at 851x329 at the hand result, Ivo\'s plate drawn, Mara\'s foulFound line, which the goal\'s room off his plate would cut, reads whole where the deck\'s rules put the lesson\'s room on his place (R34), as before', () => atDpr(2.75, () => {
+        const size = { width: 851, height: 329 }
+        const sheet = { x: 145.5, y: 75.4, w: 560, h: 253.6 }
+        const undo = standInPlatesAndSheet(sheet)
+        try {
+            renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: size, coach: lesson({ bubbles: [voice('1', 'mara', en.guide.beat.foulFound[0])] }) })
             const [one] = bubbleOf('mara')
             const place = rect(one.closest('.board-lesson__strip')!).map(Number.parseFloat)
-            const rooms = coachRooms(layoutFor({ ...size, dpr: 2 }), 'play')
-            // the room the deck's rules give the lesson (its goal's, 230 wide), not the goal's own off Ivo's plate
-            expect([place[0], place[2]].map((n) => +n.toFixed(1))).toEqual([+rooms.goal.x.toFixed(1), +rooms.goal.w.toFixed(1)])
-            expect(rooms.goal.w).toBeGreaterThan(200)
-            expect(one.closest('.board-lesson__strip')).toHaveAttribute('data-form', 'compact')
+            const rooms = coachRooms(layoutFor({ ...size, dpr: 2.75 }), 'result', sheet, [], { bubbles: true })
+            // the room the deck's rules give the lesson on the right seat's place (108 tall), not the goal's own over his plate
+            expect(rooms.covers).toBe('right')
+            expect([place[0], place[1], place[2]].map((n) => +n.toFixed(1))).toEqual([rooms.goal.x, rooms.goal.y, rooms.goal.w].map((n) => +n.toFixed(1)))
         } finally {
             undo()
         }

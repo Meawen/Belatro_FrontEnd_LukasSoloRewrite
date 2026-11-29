@@ -485,10 +485,10 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  *   strip then take their room beside it by their own rules (goalBeside): never over a plate or chip (R75), by the
  *   HUD's controls as drawn (editor 1), above the sheet upright (editor 9).
  */
-export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [], plates, bubbles }: RoomOptions = {}): LessonRooms {
+export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [], plates, seats, bubbles }: RoomOptions = {}): LessonRooms {
     const shown: Panels = panels.length || deckPanels.length ? { all: panels, deck: deckPanels } : NO_PANELS;
     const [rooms, made] = deckRooms(layout, at, sheet, shown, offFans);
-    return bubbles ? rooms : goalBeside(layout, at, sheet, rooms, made, shown, offFans, plates);
+    return bubbles ? rooms : goalBeside(layout, at, sheet, rooms, made, shown, offFans, plates, seats);
 }
 
 /**
@@ -496,14 +496,19 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: r
  * its room as the deck's rooms had it where that meets no plate or chip drawn (a window too small for the table,
  * 667×323's result: none), else none (R75: never on a bar over a plate or chip).
  */
-function goalBeside(layout: Layout, at: LessonAt, sheet: Rect | undefined, rooms: LessonRooms, made: Only, panels: Panels, offFans: boolean, plates?: readonly Rect[]): LessonRooms {
+function goalBeside(layout: Layout, at: LessonAt, sheet: Rect | undefined, rooms: LessonRooms, made: Only, panels: Panels, offFans: boolean, plates?: readonly Rect[], seats?: readonly Rect[]): LessonRooms {
     // (a deck the rooms moved and made smaller than whole stood beside the goal at its least, as there: `least`)
     const only = made === false && !whole(rooms.deck, deckRoom(layout)) ? 'least' : 'kept';
     const kept = arrange(layout, at, sheet, rooms.deck, only, panels, offFans, { plates });
     // (sideways while bidding, where it has no room of 110, the felt of the HUD's Challenge column too: none is drawn then)
     const bare = kept.goal.w < GOAL.least && layout.kind === 'landscape' && (at === 'bidding' || at === 'myBid')
         ? arrange(layout, at, sheet, rooms.deck, only, panels, offFans, { plates, bare: true }) : kept;
-    const beside = bare.goal.w > kept.goal.w ? bare : kept;
+    // (R95: in play sideways, where beside the deck it has no room of 200, the seats as the board draws them, not their
+    // columns as coachSpot keeps them: 667×323, the felt under Ana's plate)
+    const wider = bare.goal.w > kept.goal.w ? bare : kept;
+    const asDrawn = wider.goal.w < GOAL.w && layout.kind === 'landscape' && at === 'play' && plates && seats
+        ? arrange(layout, at, sheet, rooms.deck, only, panels, offFans, { plates, seats }) : wider;
+    const beside = asDrawn.goal.w > wider.goal.w ? asDrawn : wider;
     // (the seat the deck takes as the deck's rooms have it: at the result the side seats' declared cards are gone, but the
     // deck on that seat's place still takes it, R40)
     const seat = seatOf(layout);
@@ -695,6 +700,8 @@ function deckBlocks(layout: Layout, at: LessonAt, sheet?: Rect, panels: Panels =
  * - every seat's plate and chips as the board draws them (`plates`, CoachLayer measures them), 8 px (R75: the goal never
  *   lies on a plate or a chip, the seat the lesson takes too; it may still lie over that seat's fan), no seat's (`of`
  *   none); where nothing is laid out (jsdom) there are none;
+ * - with `seats` (R95, goalBeside's last look in play sideways), the seats as the board draws them: their plates, chips,
+ *   declared cards and timer bars 8 px, every fan, and none of coachSpot's reserve for them;
  * - the HUD's Challenge column as the HUD draws it (Hud.tsx: Challenge while playing, and at the hand's end until the
  *   sheet holds it): in play upright its two controls, Challenge on its line and its info button under it, the goal's
  *   room starting 8 px right of that (editor 1: not right of Challenge's width), sideways the column; while bidding too
@@ -706,9 +713,9 @@ function deckBlocks(layout: Layout, at: LessonAt, sheet?: Rect, panels: Panels =
  *   and no seat shows declared cards then (Seats), so of the seats' columns only what is drawn: their plates and chips
  *   as measured, else the side seats' columns under their plates as their chip row (chipRows, as for the bubbles).
  */
-function goalObstacles(layout: Layout, at: LessonAt, shown: Box[], sheet?: Rect, plates?: readonly Rect[], bare = false): Box[] {
+function goalObstacles(layout: Layout, at: LessonAt, shown: Box[], sheet?: Rect, plates?: readonly Rect[], bare = false, seats?: readonly Rect[]): Box[] {
     const fan = fanOf(layout);
-    const all = at !== 'result' ? shown : plates ? shown.filter((b) => b.of === undefined || fan(b)) : chipRows(layout, shown);
+    const all = at !== 'result' && !seats ? shown : plates ? shown.filter((b) => b.of === undefined || fan(b)) : chipRows(layout, shown);
     const column = challengeBox(layout);
     const more = PLATE_CLEAR - CLEAR;
     const pad = (b: Box): Box => ({ x0: b.x0 - more, x1: b.x1 + more, y0: b.y0 - more, y1: b.y1 + more });
@@ -721,7 +728,7 @@ function goalObstacles(layout: Layout, at: LessonAt, shown: Box[], sheet?: Rect,
     return [
         ...(column ? all.filter((b) => !sameBox(b, column)) : all),
         ...hud,
-        ...(plates ?? []).map((plate) => pad(boxOf(plate))),
+        ...[...(plates ?? []), ...(seats ?? [])].map((plate) => pad(boxOf(plate))),
     ];
 }
 /** A line of the HUD (cardTargets' HUD.line): upright, Challenge's, and its info button's 44 × 44 under it. */
@@ -761,9 +768,9 @@ const NO_PANELS: Panels = { all: [], deck: [] };
  * plate where the lesson takes it); else beside the deck once decided (Task 11.7c: goalObstacles off the seats' `plates`
  * and chips as drawn, SHEET_GAP).
  */
-type GoalRules = 'deck' | { plates?: readonly Rect[]; bare?: boolean };
+type GoalRules = 'deck' | { plates?: readonly Rect[]; bare?: boolean; seats?: readonly Rect[] };
 /** Upright at the result the goal's block sits this far above the docked sheet's top (editor 9, spec §7.3). */
-const SHEET_GAP = 12;
+export const SHEET_GAP = 12;
 /**
  * coachRooms' options: `offFans` (R68, R71), the panels only the deck room keeps off (`deckPanels`, fix round 2), the
  * seats' plates and chips as the board draws them (`plates`, board coordinates, CoachLayer measures them; R75): the goal
@@ -774,6 +781,8 @@ export interface RoomOptions {
     offFans?: boolean;
     deckPanels?: readonly Rect[];
     plates?: readonly Rect[];
+    /** The seats' declared cards and timer bars as the board draws them (CoachLayer measures them; R95). */
+    seats?: readonly Rect[];
     bubbles?: boolean;
 }
 
@@ -795,7 +804,7 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     // coachSpot's obstacles (hand 2's panel keeps them as they are), my partner's busy cards aside, and the piles (R22);
     // beside the deck, the goal's own (R75, editor 1)
     const shown = lessonObstacles(layout, at, sheet, panels.all);
-    const all = rules === 'deck' ? shown : goalObstacles(layout, at, shown, sheet, rules.plates, rules.bare);
+    const all = rules === 'deck' ? shown : goalObstacles(layout, at, shown, sheet, rules.plates, rules.bare, rules.seats);
     const seat = seatOf(layout);
     const rest = all.filter((b) => b.of !== seat);
     // what the deck room keeps off (R76): every plate and chip 8 px, its own seat's too; the board's panels for it alone
@@ -833,7 +842,12 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const aboveSheet: Box | null = rules !== 'deck' && result && upright && sheet
         ? { ...bounds, y0: Math.max(bounds.y0, sheet.y - SHEET_GAP - goalTall.most - stripHeight(ROWS)), y1: sheet.y - SHEET_GAP }
         : null;
-    const tiers = [aboveSheet, overTrick, underTrick, under, band, above, bounds].filter((tier): tier is Box => tier !== null && tier.y1 > tier.y0);
+    // R95: in play sideways with the seats as the board draws them, first the felt under the left seat's plate, left of the
+    // trick (667×323: about 182 × 86 there, where the room beside the deck and off Ivo's plate is 127 wide)
+    const underLeft: Box | null = rules !== 'deck' && rules.seats
+        ? { ...bounds, x1: Math.min(...slots.map((s) => s.x0)), y0: seatSpot(TABLE_SEATS.left, tableTargets(layout), layout).top }
+        : null;
+    const tiers = [underLeft, aboveSheet, overTrick, underTrick, under, band, above, bounds].filter((tier): tier is Box => tier !== null && tier.y1 > tier.y0);
 
     // the deck's whole rooms, best first: the planned one (deckPlan), then free in the corners' quarters (the top ones
     // first: at the result the sheet is at the bottom, sideways between the bottom corners), then over the seat

@@ -945,6 +945,24 @@ describe('Task 11.7c (R74, R75, editor 1, 5, 7, 9): the goal beside the deck, by
         expect(rooms.deck).toEqual(coachRooms(layout, 'myBid').deck)
     })
 
+    test('R95 (pre-review fix): at 667x323 in play the goal reads whole and keeps R75: where the room beside the deck and off Ivo\'s plate is 127 wide, it takes the felt under Ana\'s plate as the board draws the seats, left of the trick, 8 px off every plate and chip; the deck stays where 11.7b put it', () => {
+        const layout = layoutAt('667x323@2')
+        // hand 1's plates and my DECL. 50 chip at mustTrump, as Chromium lays them out; no declared cards or timer bar drawn
+        const plates = [[12, 282, 92, 26], [563.5, 122.1, 46.9, 26], [385.9, 58, 60, 26], [56.6, 122.1, 52.7, 26], [12, 249.9, 70.8, 20]].map(rect)
+        for (const offFans of [true, false]) {
+            const rooms = coachRooms(layout, 'play', undefined, [], { plates, seats: [], offFans })
+            // whole: hr mustTrump's "Nemaš Karo? Reži adutom." at callout (188 × 0.75) alone on its row, its sub-line and
+            // "Zašto?" under it (compact)
+            expect(rooms.goal.w, show(boxOf(rooms.goal))).toBeGreaterThanOrEqual(188 * 0.75 + 20)
+            expect(rooms.goal.h).toBeGreaterThanOrEqual(60)
+            for (const plate of plates) expect(overlap(boxOf(rooms.goal), clear8(plate)), show(boxOf(plate))).toBe(false)
+            // left of the trick, under Ana's plate
+            expect(rooms.goal.x + rooms.goal.w).toBeLessThanOrEqual(Math.min(...Object.values(trickSlots(layout)).map((slot) => boundsOf({ ...slot, rotate: 4.8 }).x0)))
+            expect(rooms.goal.y).toBeGreaterThanOrEqual(122.1 + 26 + 8)
+            expect(rooms.deck).toEqual(coachRooms(layout, 'play').deck)
+        }
+    })
+
     test('editor 1: at 375x553 and 360x640 in play the goal\'s room starts by the (i) button (8 px right of it, or of the deck under it), not right of Challenge\'s width: wide enough for hr mustTrump\'s "Nemaš Karo? Reži adutom." and "Zašto?" on one row at title size (188 + 6 + 55 in Chromium)', () => {
         for (const key of ['375x553@2 play', '360x640@3 play']) {
             const rooms = roomsAt(key)

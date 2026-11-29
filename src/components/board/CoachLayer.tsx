@@ -6,7 +6,7 @@ import { DeckGrid } from '../guide/DeckGrid';
 import { DECK_RANKS, DECK_SUITS, SLOT, SUIT_FILL } from '../guide/deck';
 import { cx } from '../ui/cx';
 import { useArc } from './cardMotion';
-import { BUBBLE, BUBBLE_TYPE, LEAST_ROW, SUB_W, TRAY, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, deckKit, gridOf, lessonObstacles, lessonScale, type DeckKit, type LessonAt, type LessonRooms } from './coachRooms';
+import { BUBBLE, BUBBLE_TYPE, LEAST_ROW, SHEET_GAP, SUB_W, TRAY, UNDER_GOAL, bidChipBox, bubbleObstacles, coachRooms, deckForm, deckKit, gridOf, lessonObstacles, lessonScale, type DeckKit, type LessonAt, type LessonRooms } from './coachRooms';
 import { CLEAR, EDGE, largest, type CoachAt } from './coachSpot';
 import { bubbleSpot, seatSpot } from './seatSpot';
 import { boundsOf, trickCentre, type Layout, type Rect, type Targets } from './model/cardTargets';
@@ -125,8 +125,8 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // coach's line where the rooms without them leave none (667×323 at zvanja); the rooms over the fan keep the deck off them
     // only, R71's second choice where the line reads whole only there (800×300)
     // (Task 11.7c) the goal keeps 8 px off the seats' plates and chips as drawn (R75)
-    const offFans = useMemo(() => coachRooms(layout, at, sheet, panels.deck.length ? [...panels.all, ...panels.deck] : panels.all, { plates: panels.plates }), [layout, at, sheet, panels]);
-    const overFans = useMemo(() => (offFans.covers ? coachRooms(layout, at, sheet, panels.all, { offFans: false, deckPanels: panels.deck, plates: panels.plates }) : offFans), [offFans, layout, at, sheet, panels]);
+    const offFans = useMemo(() => coachRooms(layout, at, sheet, panels.deck.length ? [...panels.all, ...panels.deck] : panels.all, { plates: panels.plates, seats: panels.seats }), [layout, at, sheet, panels]);
+    const overFans = useMemo(() => (offFans.covers ? coachRooms(layout, at, sheet, panels.all, { offFans: false, deckPanels: panels.deck, plates: panels.plates, seats: panels.seats }) : offFans), [offFans, layout, at, sheet, panels]);
     // R75 binds the goal alone, the bubbles keep R71: a line the goal's rooms cut may take the goal's place (R19) in the
     // rooms as the deck's rules have them, over the seat the lesson takes (R34), as before (667×323 in play, 851×329 at the
     // result). Where nothing is laid out (jsdom) they are the goal's
@@ -138,6 +138,10 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // ANCHOR_ORDER (R19, R33), from the layout and the moment alone
     const seatKey = model.seats.map((seat) => `${seat.id}:${seat.position}:${seat.isMe}`).join();
     const bubbleBlocked = useMemo(() => bubbleObstacles(layout, at, sheet, panels.all), [layout, at, sheet, panels]);
+    // a room by its speaker (S3) in play, where the board is laid out: off the seats as it draws them (plates, chips,
+    // declared cards, timer bars) and every fan, not coachSpot's reserve for them (item 8: Mara's beat at 812×375 in the
+    // felt under her plate, before the goal's empty room)
+    const nearBlocked = useMemo(() => (at === 'play' && panels.plates ? [...bubbleBlocked.filter((b) => b.of === undefined), ...[...panels.plates, ...(panels.seats ?? [])].map(boxOf)] : blocked), [at, panels, bubbleBlocked, blocked]);
     // the seats' fans, each back where the board puts it (board coordinates): lesson text drawn over one gets a backing
     // (Task 10f). The rooms keep off the trick and my hand; a fan is the card the lesson may sit over, on the seat's place
     // Rulings 87 and 89 let it take (a trick still in the model at the result is swept, not drawn)
@@ -214,7 +218,7 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                 // off every lesson box placed so far, in one pass (I2): the whole goal room (where the other bubbles go), the
                 // deck room, the bubbles at their seats and the rooms by the speakers before it
                 const taken = [boxOf(rooms.goal), ...(rooms.strip ? [boxOf(rooms.strip)] : []), ...atSeatBoxes, ...near.map((one) => boxOf(one.room))];
-                const room = seat ? nearRoom(seat, targets, layout, [...blocked, boxOf(rooms.deck), ...taken]) : null;
+                const room = seat ? nearRoom(seat, targets, layout, [...nearBlocked, boxOf(rooms.deck), ...taken]) : null;
                 const one = room && placeAway([bubble], [{ room, replaces: false, grows: false }], { scale, tailOf, free: () => false }, false);
                 // (where its line reads whole there, by the widths the browser sets: R71, 812×375's foulFound)
                 if (one && readsWhole(bubble, one, scale)) near.push(one);
@@ -307,6 +311,11 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const teamOf = (bubble: CoachBubble) => seatOf(bubble)?.team ?? null;
     const tray = deckForm(rooms.deck, kit);
     const calloutShort = shrunk && goalShown < goalHeights(scale).short - 0.01;
+    // upright at the result, the goal's block in the band over the docked sheet (editor 9): while no bubble shows in its
+    // strip the goal sits at the block's bottom, 12 px over the sheet, by Challenge; a bubble there lifts it back to its
+    // room's top, spring.ui (the strip under the goal as ever: R73, R78)
+    const sinks = at === 'result' && layout.kind === 'portrait' && rooms.strip !== null && sheet !== undefined && Math.abs(rooms.strip.y + rooms.strip.h + SHEET_GAP - sheet.y) < 0.5;
+    const drop = sinks && !away ? rooms.strip!.y + rooms.strip!.h - rooms.goal.y - goalShown : 0;
 
     return (
         <div ref={root} className="board-region board-coach board-lesson" data-scale={scale}>
@@ -314,8 +323,8 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                 {goal && (
                     // a goal that gives way to a bubble under it cross-fades into its smaller self and back (R55)
                     // under its short density's height (R74, R94) still the short density, its title at callout
-                    <Goal key={shrunk ? 'goal:shrunk' : 'goal'} room={{ ...rooms.goal, h: goalShown }} density={!shrunk ? roomDensity : calloutShort ? 'short' : goalDensity(goalShown, scale)}
-                        least={calloutShort ? 'callout' : undefined} onStrip={rooms.strip !== null} replaced={replaced} reduced={reduced} cards={cards}>
+                    <Goal key={shrunk ? 'goal:shrunk' : 'goal'} room={{ ...rooms.goal, y: rooms.goal.y + drop, h: goalShown }} density={!shrunk ? roomDensity : calloutShort ? 'short' : goalDensity(goalShown, scale)}
+                        least={calloutShort ? 'callout' : undefined} onStrip={rooms.strip !== null} moves={sinks} replaced={replaced} reduced={reduced} cards={cards}>
                         {coach.goal}
                     </Goal>
                 )}
@@ -380,7 +389,7 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
  * its title or sub-line is cut even so (an ellipsis, the last resort), `tight` leaves the sub-line out, or it outgrows its
  * box (spills), it says so: `data-truncated`, for fit-check.
  */
-function Goal({ room, density, least = 'display', onStrip, replaced, reduced, cards, children }: {
+function Goal({ room, density, least = 'display', onStrip, moves = false, replaced, reduced, cards, children }: {
     room: Rect;
     density: ReturnType<typeof goalDensity>;
     /**
@@ -389,6 +398,8 @@ function Goal({ room, density, least = 'display', onStrip, replaced, reduced, ca
      */
     least?: TitleStep;
     onStrip: boolean;
+    /** Its place may move as bubbles come and go (editor 9): it goes there by spring.ui, never by a jump. */
+    moves?: boolean;
     replaced: boolean;
     reduced: boolean;
     /** The fans' backs' boxes (board coordinates): a line of the goal over one gets a backing (Task 10f, useBackings). */
@@ -480,6 +491,8 @@ function Goal({ room, density, least = 'display', onStrip, replaced, reduced, ca
             className="board-lesson__goal"
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             {...appear(reduced)}
+            // (a move of its place, as an upright goal's over its strip, the same: spring.ui, reduced the fade's 75 ms)
+            layout={moves ? 'position' : undefined}
             // upright, where it gives way to a bubble under it and back, a cross-fade of spring.ui (R55; reduced, the fade)
             transition={reduced ? fade : onStrip ? spring.ui : spring.quick}
             animate={{ opacity: replaced ? 0 : 1 }}
@@ -1197,11 +1210,15 @@ const MOMENT = '.board-moment__bubble';
 const PANELS = `[data-testid="bela-prompt"], .board-banner__panel, ${MOMENT}`;
 /** The seats' plates and chips as Seats draws them (R75: the goal keeps 8 px off them; fit-check's plate and chip). */
 const PLATES = '.board-seat__name, .board-seat__chips > *';
+/** The rest of a seat as Seats draws it: its declared cards and its timer bar (R95, item 8). */
+const SEAT_PARTS = '.board-seat__declared, .board-seat__timer';
 interface BoardPanels {
     all: readonly Rect[];
     deck: readonly Rect[];
     /** The seats' plates and chips (PLATES), undefined where none is laid out (jsdom): coachRooms then takes the layout's. */
     plates?: readonly Rect[];
+    /** With them, the seats' declared cards and timer bars (SEAT_PARTS). */
+    seats?: readonly Rect[];
 }
 const NO_PANELS: BoardPanels = { all: [], deck: [] };
 
@@ -1227,13 +1244,15 @@ function useBoardPanels(root: RefObject<HTMLDivElement | null>, layout: Layout):
         };
         const all = shown.filter((panel) => !panel.matches(MOMENT)).map(boxOfPanel);
         const deck = shown.filter((panel) => panel.matches(MOMENT)).map(boxOfPanel);
-        const drawn = [...area.querySelectorAll<HTMLElement>(PLATES)].filter((one) => one.offsetWidth > 0 && one.offsetHeight > 0).map(boxOfPanel);
+        const drawnOf = (selector: string) => [...area.querySelectorAll<HTMLElement>(selector)].filter((one) => one.offsetWidth > 0 && one.offsetHeight > 0).map(boxOfPanel);
+        const drawn = drawnOf(PLATES);
         const plates = drawn.length ? drawn : undefined;
+        const seats = plates && drawnOf(SEAT_PARTS);
         const same = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && a.w === b.w && a.h === b.h;
         const sameList = (a: readonly Rect[] = [], b: readonly Rect[] = []) => a.length === b.length && a.every((one, i) => same(one, b[i]));
-        setRead((was) => (was.layout === layout && sameList(was.panels.all, all) && sameList(was.panels.deck, deck) && (was.panels.plates === undefined) === (plates === undefined) && sameList(was.panels.plates, plates)
+        setRead((was) => (was.layout === layout && sameList(was.panels.all, all) && sameList(was.panels.deck, deck) && (was.panels.plates === undefined) === (plates === undefined) && sameList(was.panels.plates, plates) && sameList(was.panels.seats, seats)
             ? was
-            : { layout, panels: all.length || deck.length || plates ? { all, deck, plates } : NO_PANELS }));
+            : { layout, panels: all.length || deck.length || plates ? { all, deck, plates, seats } : NO_PANELS }));
     }, [root, layout]);
     useLayoutEffect(() => measure());
     useEffect(() => {
