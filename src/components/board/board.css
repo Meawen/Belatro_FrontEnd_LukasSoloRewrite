@@ -1105,6 +1105,30 @@
 .board-lesson[data-scale="desktop"] .board-lesson__goal:is([data-density="compact"], [data-density="short"]) .board-goal__title {
     font-size: 1.75rem;
 }
+/* R74: the title's first line never wraps at display size and never ends in "…" while a smaller size holds it: it steps
+   down (CoachLayer's data-step) display → title → callout (the pixel face at callout's size) on one line, then wraps to
+   two rows at callout; only then its ellipsis, the marked last resort (data-truncated) */
+.board-lesson .board-lesson__goal[data-density="roomy"] .board-goal__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-lesson .board-lesson__goal[data-density="roomy"][data-step="title"] .board-goal__title {
+    font-size: 1.25rem;
+}
+.board-lesson[data-scale="desktop"] .board-lesson__goal[data-density="roomy"][data-step="title"] .board-goal__title {
+    font-size: 1.75rem;
+}
+.board-lesson[data-scale] .board-lesson__goal:is([data-step="callout"], [data-step="wrap"]) .board-goal__title {
+    font-size: 0.9375rem;
+}
+.board-lesson[data-scale] .board-lesson__goal[data-step="wrap"] .board-goal__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+}
 /* a seat's bubble at its bubble spot (seatSpot's bubbleSpot, inline: left, top, the right seat's translate, max-width) */
 .board-lesson__spot {
     position: absolute;
@@ -1141,12 +1165,17 @@
    speaker's plate (CoachLayer's data-tail), in the 4 px the bubble keeps on that side, so the strip, measuring its
    bubbles, counts it: up and down at the edge's middle, left and right (4 × 6) by the name's line. The compact form (R51) spends no height on it: a speaker above or under it
    has it on the side toward the speaker, at that edge's top or bottom end ("left-top", …) */
-.board-lesson__bubble[data-tail="up"] { padding-top: 4px; }
-.board-lesson__bubble[data-tail="down"] { padding-bottom: 4px; }
+.board-lesson__bubble[data-tail^="up"] { padding-top: 4px; }
+.board-lesson__bubble[data-tail^="down"] { padding-bottom: 4px; }
 .board-lesson__bubble[data-tail^="left"] { padding-left: 4px; }
 .board-lesson__bubble[data-tail^="right"] { padding-right: 4px; }
 .board-lesson__tail[data-side="up"] { top: 0; left: calc(50% - 3px); }
 .board-lesson__tail[data-side="down"] { bottom: 0; left: calc(50% - 3px); }
+/* over or under it at the end nearest its speaker (editor 16), the bubble at that end of its place */
+.board-lesson__tail:is([data-side="up-left"], [data-side="up-right"]) { top: 0; }
+.board-lesson__tail:is([data-side="down-left"], [data-side="down-right"]) { bottom: 0; }
+.board-lesson__tail:is([data-side="up-left"], [data-side="down-left"]) { left: 10px; }
+.board-lesson__tail:is([data-side="up-right"], [data-side="down-right"]) { right: 10px; }
 .board-lesson__tail[data-side^="left"] {
     top: 8px;
     left: 0;
@@ -1189,10 +1218,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.board-lesson__strip .board-lesson__bubble[data-tail^="left"] {
+.board-lesson__strip .board-lesson__bubble:is([data-tail^="left"], [data-tail$="-left"]) {
     align-self: flex-start;
 }
-.board-lesson__strip .board-lesson__bubble[data-tail^="right"] {
+.board-lesson__strip .board-lesson__bubble:is([data-tail^="right"], [data-tail$="-right"]) {
     align-self: flex-end;
 }
 .board-lesson__strip[data-form="stacked"] .board-lesson__line {

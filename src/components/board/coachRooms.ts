@@ -311,24 +311,56 @@ function challengeBox(layout: Layout): Box | null {
  * seat shows declared cards (they come with play and go with its first trick: Seats), the side seats' columns under
  * their plates are a chip row, not coachSpot's reserve for their declared cards (Task 10d, M4b: the felt over my plate
  * is free until play). The rooms keep that reserve. The board's panels (`panels`, Task 10f) are no seat's: every bubble
- * keeps off them.
+ * keeps off them. While bidding my hand holds six cards (the talon comes with the call) and no trick is won yet: the piles
+ * are where the board draws them by a hand of six, empty (their box, no backs): a bubble by its plate grows over the
+ * felt beside them toward the table's middle (editor 6: 812×375's handover).
  */
 export function bubbleObstacles(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = []): Box[] {
-    const targets = tableTargets(layout);
+    const fan = fanOf(layout);
+    const bidding = at === 'bidding' || at === 'myBid';
+    const piles = pileBoxes(layout);
+    const hand = (n: number) => boxesHull(handPlaces(layout, n).map((card) => boundsOf(card)));
+    const [eight, six] = [hand(8), hand(BID_HAND)];
+    const all = lessonObstacles(layout, at, sheet, panels)
+        .filter((b) => !bidding || !piles.some((pile) => sameBox(pile, b)))
+        .map((b) => (fan(b) ? { ...b, of: undefined } : bidding && sameBox(b, eight) ? six : b));
+    return at === 'play' ? all : chipRows(layout, bidding ? [...all, ...emptyPiles(layout)] : all);
+}
+/** The piles as the board draws them while bidding: by my hand of six, empty (Piles.tsx: their box, no backs). */
+function emptyPiles(layout: Layout): Box[] {
+    const places = pilePlaces(layout, BID_HAND, 'A');
+    return (['A', 'B'] as const).map((team) => {
+        const { left, top, width, height, scale } = places[team];
+        const x0 = left + (width - width * scale) / 2;
+        const y0 = top + (height - height * scale) / 2;
+        return { x0, x1: x0 + width * scale, y0, y1: y0 + height * scale };
+    });
+}
+/** My hand while bidding: six cards (Bela deals two more with the call). */
+const BID_HAND = 6;
+const boxesHull = (boxes: Box[]): Box => ({ x0: Math.min(...boxes.map((b) => b.x0)), x1: Math.max(...boxes.map((b) => b.x1)), y0: Math.min(...boxes.map((b) => b.y0)), y1: Math.max(...boxes.map((b) => b.y1)) });
+
+/** Whether a box is a seat's fan (coachSpot's hull of its eight backs). */
+function fanOf(layout: Layout): (b: Box) => boolean {
     const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
     const fans = (['partner', 'left', 'right'] as const).map((position) => {
         const backs = fanPlaces(layout, position, 8).map((back) => boundsOf(back));
         return { position, x0: Math.min(...backs.map((b) => b.x0)), y0: Math.min(...backs.map((b) => b.y0)) };
     });
+    return (b) => fans.some((fan) => fan.position === b.of && near(fan.x0, b.x0) && near(fan.y0, b.y0));
+}
+
+/**
+ * `boxes` with the side seats' columns under their plates as their chip row (Task 10d, M4b): while bidding and at the
+ * result no seat shows declared cards (they come with play and go with its first trick: Seats).
+ */
+function chipRows(layout: Layout, boxes: Box[]): Box[] {
+    const targets = tableTargets(layout);
     const rows = (['left', 'right'] as const).map((position) => {
         const { top, under } = seatSpot(TABLE_SEATS[position], targets, layout);
         return { position, y0: top + (under ?? 0) };
     });
-    return lessonObstacles(layout, at, sheet, panels).map((b) => {
-        if (fans.some((fan) => fan.position === b.of && near(fan.x0, b.x0) && near(fan.y0, b.y0))) return { ...b, of: undefined };
-        const row = at === 'play' ? undefined : rows.find((one) => one.position === b.of && near(b.y0, one.y0));
-        return row ? { ...b, y1: Math.min(b.y1, b.y0 + COLUMN.chip) } : b;
-    });
+    return boxes.map((b) => (rows.some((one) => one.position === b.of && Math.abs(b.y0 - one.y0) < 0.01) ? { ...b, y1: Math.min(b.y1, b.y0 + COLUMN.chip) } : b));
 }
 
 /**
@@ -449,14 +481,48 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  * - **`offFans`** (fix round 1, R68): where the goal takes a seat's place, it keeps off that seat's fan where a room as
  *   tall (its density) and as wide (up to SUB_W) is left there. Off (false), the rooms over the fan: R71's second choice,
  *   which CoachLayer takes where a bubble the fan-free rooms would cut reads whole there (fix round 2).
+ * - **The goal beside the deck** (Task 11.7c): the deck's room decided so (R76, the arrangements above), the goal and its
+ *   strip then take their room beside it by their own rules (goalBeside): never over a plate or chip (R75), by the
+ *   HUD's controls as drawn (editor 1), above the sheet upright (editor 9).
  */
-export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [] }: RoomOptions = {}): LessonRooms {
+export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [], plates, bubbles }: RoomOptions = {}): LessonRooms {
+    const shown: Panels = panels.length || deckPanels.length ? { all: panels, deck: deckPanels } : NO_PANELS;
+    const [rooms, made] = deckRooms(layout, at, sheet, shown, offFans);
+    return bubbles ? rooms : goalBeside(layout, at, sheet, rooms, made, shown, offFans, plates);
+}
+
+/**
+ * The goal and its strip beside the deck's room (Task 11.7c), by the goal's rules (GoalRules). Where they leave no room,
+ * its room as the deck's rooms had it where that meets no plate or chip drawn (a window too small for the table,
+ * 667×323's result: none), else none (R75: never on a bar over a plate or chip).
+ */
+function goalBeside(layout: Layout, at: LessonAt, sheet: Rect | undefined, rooms: LessonRooms, made: Only, panels: Panels, offFans: boolean, plates?: readonly Rect[]): LessonRooms {
+    // (a deck the rooms moved and made smaller than whole stood beside the goal at its least, as there: `least`)
+    const only = made === false && !whole(rooms.deck, deckRoom(layout)) ? 'least' : 'kept';
+    const kept = arrange(layout, at, sheet, rooms.deck, only, panels, offFans, { plates });
+    // (sideways while bidding, where it has no room of 110, the felt of the HUD's Challenge column too: none is drawn then)
+    const bare = kept.goal.w < GOAL.least && layout.kind === 'landscape' && (at === 'bidding' || at === 'myBid')
+        ? arrange(layout, at, sheet, rooms.deck, only, panels, offFans, { plates, bare: true }) : kept;
+    const beside = bare.goal.w > kept.goal.w ? bare : kept;
+    // (the seat the deck takes as the deck's rooms have it: at the result the side seats' declared cards are gone, but the
+    // deck on that seat's place still takes it, R40)
+    const seat = seatOf(layout);
+    const deckOn = lessonObstacles(layout, at, sheet, panels.all).some((b) => b.of === seat && meets(boxOf(rooms.deck), b)) ? seat : null;
+    if (sameRect(beside.deck, rooms.deck) && beside.goal.w > 0) return { ...beside, covers: beside.covers ?? deckOn };
+    const drawn = (plates ?? []).map((b) => ({ x0: b.x - PLATE_CLEAR, x1: b.x + b.w + PLATE_CLEAR, y0: b.y - PLATE_CLEAR, y1: b.y + b.h + PLATE_CLEAR }));
+    const block = [rooms.goal, rooms.strip].filter((one): one is Rect => one !== null && one.w > 0).map(boxOf);
+    if (!block.some((one) => drawn.some((b) => meets(one, b)))) return rooms;
+    return { ...rooms, goal: { x: rooms.deck.x, y: rooms.deck.y, w: 0, h: 0 }, strip: null };
+}
+
+/** The rooms as the deck's room is decided (R76, Task 11.7b): see coachRooms; and how (`Only`: false where moved). */
+function deckRooms(layout: Layout, at: LessonAt, sheet: Rect | undefined, panels: Panels, offFans: boolean): [LessonRooms, Only] {
     const plan = deckPlan(layout);
     const prefer = at === 'result' ? plan.play : plan[at];
-    const without = at === 'result' ? atResult(layout, sheet, prefer, offFans) : arrange(layout, at, sheet, prefer, true, NO_PANELS, offFans);
-    if (!panels.length && !deckPanels.length) return without;
-    const stays = arrange(layout, at, sheet, without.deck, 'kept', { all: panels, deck: deckPanels }, offFans);
-    const moved = arrange(layout, at, sheet, prefer, false, { all: panels, deck: deckPanels }, offFans);
+    const [without, made] = at === 'result' ? atResult(layout, sheet, prefer, offFans) : [arrange(layout, at, sheet, prefer, true, NO_PANELS, offFans), true];
+    if (panels === NO_PANELS) return [without, made];
+    const stays = arrange(layout, at, sheet, without.deck, 'kept', panels, offFans);
+    const moved = arrange(layout, at, sheet, prefer, false, panels, offFans);
     // (a panel never squeezes the goal into the R14 tier where moving the deck aside keeps it whole: 667×323's declaration
     // moment, R76: the coach's line keeps its band, the deck steps aside while the moment shows)
     const least = moved.goal.w >= GOAL.w ? GOAL.w : GOAL.least;
@@ -464,7 +530,7 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: r
     // column leaves the grid where it is)
     const taken = at === 'result' && stays.covers !== null && arrange(layout, 'play', undefined, plan.play, true).covers === stays.covers;
     const keeps = sameRect(stays.deck, without.deck) && stays.goal.w >= least && (stays.covers === null || moved.covers !== null || taken);
-    return keeps ? stays : moved;
+    return keeps ? [stays, 'kept'] : [moved, false];
 }
 
 /**
@@ -474,13 +540,13 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: r
  * the rooms as R15 has them, the deck where the most of it shows (its grid first: never the bare counter where a room
  * holds the grid).
  */
-function atResult(layout: Layout, sheet: Rect | undefined, play: Rect, offFans: boolean): LessonRooms {
+function atResult(layout: Layout, sheet: Rect | undefined, play: Rect, offFans: boolean): [LessonRooms, Only] {
     const moved = arrange(layout, 'result', sheet, play, false, NO_PANELS, offFans);
-    if (!deckForm(play, deckKit(layout)).grid) return moved;
+    if (!deckForm(play, deckKit(layout)).grid) return [moved, false];
     const stays = arrange(layout, 'result', sheet, play, true, NO_PANELS, offFans);
     // (the seat play's rooms take may stay taken: R40, where R34 lets the lesson take the right seat's place)
     const taken = arrange(layout, 'play', undefined, play, true).covers;
-    return sameRect(stays.deck, play) && costsLittle(stays, { ...moved, covers: moved.covers ?? taken }, lessonScale(layout)) ? stays : moved;
+    return sameRect(stays.deck, play) && costsLittle(stays, { ...moved, covers: moved.covers ?? taken }, lessonScale(layout)) ? [stays, true] : [moved, false];
 }
 
 /** The moments from the deal through the last trick, play's first. */
@@ -623,6 +689,44 @@ function deckBlocks(layout: Layout, at: LessonAt, sheet?: Rect, panels: Panels =
     return { free, over, near: mayCoverAt(layout, at) ? over : free };
 }
 
+/**
+ * What the goal and its strip keep off beside the deck (Task 11.7c), lessonObstacles' boxes (`shown`) as the board draws
+ * them for the goal:
+ * - every seat's plate and chips as the board draws them (`plates`, CoachLayer measures them), 8 px (R75: the goal never
+ *   lies on a plate or a chip, the seat the lesson takes too; it may still lie over that seat's fan), no seat's (`of`
+ *   none); where nothing is laid out (jsdom) there are none;
+ * - the HUD's Challenge column as the HUD draws it (Hud.tsx: Challenge while playing, and at the hand's end until the
+ *   sheet holds it): in play upright its two controls, Challenge on its line and its info button under it, the goal's
+ *   room starting 8 px right of that (editor 1: not right of Challenge's width), sideways the column; while bidding too
+ *   (where the HUD draws none, as the rooms had it), but sideways not where the goal has no room of 110 without its felt
+ *   (`bare`: 740×300 on my mus, the felt under the HUD's score);
+ * - at the result, the sheet docked, of the column only what lies beside the sheet, from its top down: the felt over
+ *   the sheet is the goal's (editor 1, 9: 844×340's band left of Mara, upright the felt over the sheet), not the column
+ *   beside it, no wider than the column (851×329, 800×300, 740×300: there the lesson keeps the right seat's place, R40);
+ *   and no seat shows declared cards then (Seats), so of the seats' columns only what is drawn: their plates and chips
+ *   as measured, else the side seats' columns under their plates as their chip row (chipRows, as for the bubbles).
+ */
+function goalObstacles(layout: Layout, at: LessonAt, shown: Box[], sheet?: Rect, plates?: readonly Rect[], bare = false): Box[] {
+    const fan = fanOf(layout);
+    const all = at !== 'result' ? shown : plates ? shown.filter((b) => b.of === undefined || fan(b)) : chipRows(layout, shown);
+    const column = challengeBox(layout);
+    const more = PLATE_CLEAR - CLEAR;
+    const pad = (b: Box): Box => ({ x0: b.x0 - more, x1: b.x1 + more, y0: b.y0 - more, y1: b.y1 + more });
+    const hud: Box[] = column === null ? []
+        : at === 'result' && sheet ? (sheet.y < column.y1 ? [{ ...column, y0: Math.max(column.y0, sheet.y) }] : [])
+            : layout.kind === 'portrait' ? [
+                { ...column, y1: column.y0 + HUD_LINE },
+                { x0: column.x0, x1: column.x0 + HUD_LINE + more, y0: column.y1 - HUD_LINE, y1: column.y1 },
+            ] : bare ? [] : [column];
+    return [
+        ...(column ? all.filter((b) => !sameBox(b, column)) : all),
+        ...hud,
+        ...(plates ?? []).map((plate) => pad(boxOf(plate))),
+    ];
+}
+/** A line of the HUD (cardTargets' HUD.line): upright, Challenge's, and its info button's 44 × 44 under it. */
+const HUD_LINE = 44;
+
 /** The goal's densities, least first (R53 compares them). */
 const DENSITIES: readonly GoalDensity[] = ['tight', 'short', 'compact', 'roomy'];
 
@@ -632,29 +736,45 @@ const DENSITIES: readonly GoalDensity[] = ['tight', 'short', 'compact', 'roomy']
  * density (1440×900: the 48.5 px over the trick don't hold it at all, so it keeps the room without them, right of the
  * trick and compact since R76's 212-wide tray took the top left's felt; 1280×720: over the trick, compact both ways).
  */
-function arrange(layout: Layout, at: LessonAt, sheet?: Rect, prefer?: Rect, only: Only = false, panels: Panels = NO_PANELS, offFans = true): LessonRooms {
-    const near = arrangeIn(layout, at, sheet, prefer, only, true, panels, offFans);
+function arrange(layout: Layout, at: LessonAt, sheet?: Rect, prefer?: Rect, only: Only = false, panels: Panels = NO_PANELS, offFans = true, rules: GoalRules = 'deck'): LessonRooms {
+    const near = arrangeIn(layout, at, sheet, prefer, only, true, panels, offFans, rules);
     if (lessonScale(layout) !== 'desktop' || at !== 'play') return near;
-    const today = arrangeIn(layout, at, sheet, prefer, only, false, panels, offFans);
+    const today = arrangeIn(layout, at, sheet, prefer, only, false, panels, offFans, rules);
     const rank = (rooms: LessonRooms) => DENSITIES.indexOf(goalDensity(rooms.goal.h, 'desktop'));
     return rank(near) >= rank(today) ? near : today;
 }
 
 /**
  * Where the deck may go: anywhere, `prefer` first (false); in `prefer` and nowhere else (true); or there whatever its
- * size, the room it has without the board's panels (`kept`, Task 10f).
+ * size, the room it has without the board's panels (`kept`, Task 10f); or there beside the goal at its least only
+ * (`least`, Task 11.7c: as a deck moved there and made smaller had it).
  */
-type Only = boolean | 'kept';
+type Only = boolean | 'kept' | 'least';
 /** The board's panels the rooms keep off (`all`), and those only the deck room keeps off (`deck`). */
 interface Panels {
     all: readonly Rect[];
     deck: readonly Rect[];
 }
 const NO_PANELS: Panels = { all: [], deck: [] };
-/** coachRooms' options: `offFans` (R68, R71) and the panels only the deck room keeps off (`deckPanels`, fix round 2). */
+/**
+ * Which rules the goal takes its room by: `deck`, as the deck's room is decided (R76: lessonObstacles, the goal over a seat's
+ * plate where the lesson takes it); else beside the deck once decided (Task 11.7c: goalObstacles off the seats' `plates`
+ * and chips as drawn, SHEET_GAP).
+ */
+type GoalRules = 'deck' | { plates?: readonly Rect[]; bare?: boolean };
+/** Upright at the result the goal's block sits this far above the docked sheet's top (editor 9, spec §7.3). */
+const SHEET_GAP = 12;
+/**
+ * coachRooms' options: `offFans` (R68, R71), the panels only the deck room keeps off (`deckPanels`, fix round 2), the
+ * seats' plates and chips as the board draws them (`plates`, board coordinates, CoachLayer measures them; R75): the goal
+ * keeps 8 px off them; and `bubbles`, the rooms by the deck's rules alone (R75 binds the goal only: a bubble that takes
+ * the goal's place keeps R71, Task 11.7c).
+ */
 export interface RoomOptions {
     offFans?: boolean;
     deckPanels?: readonly Rect[];
+    plates?: readonly Rect[];
+    bubbles?: boolean;
 }
 
 /**
@@ -664,7 +784,7 @@ export interface RoomOptions {
  * with `nearTrick`, on desktop in play the rooms over and under the trick first (S2); off the board's `panels` too; with
  * `offFans`, where the goal takes a seat's place, off its fan where a room as tall is left (R68).
  */
-function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer: Rect | undefined, only: Only, nearTrick: boolean, panels: Panels, offFans: boolean): LessonRooms {
+function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer: Rect | undefined, only: Only, nearTrick: boolean, panels: Panels, offFans: boolean, rules: GoalRules): LessonRooms {
     const { w: W, h: H } = layout.board;
     const bounds: Box = { x0: EDGE, x1: W - EDGE, y0: 0, y1: H - EDGE };
     const result = at === 'result';
@@ -672,8 +792,10 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const kit = deckKit(layout);
     const DECK = kit.forms[0];
     const goalTall = goalH(scale);
-    // coachSpot's obstacles (hand 2's panel keeps them as they are), my partner's busy cards aside, and the piles (R22)
-    const all = lessonObstacles(layout, at, sheet, panels.all);
+    // coachSpot's obstacles (hand 2's panel keeps them as they are), my partner's busy cards aside, and the piles (R22);
+    // beside the deck, the goal's own (R75, editor 1)
+    const shown = lessonObstacles(layout, at, sheet, panels.all);
+    const all = rules === 'deck' ? shown : goalObstacles(layout, at, shown, sheet, rules.plates, rules.bare);
     const seat = seatOf(layout);
     const rest = all.filter((b) => b.of !== seat);
     // what the deck room keeps off (R76): every plate and chip 8 px, its own seat's too; the board's panels for it alone
@@ -706,7 +828,12 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const underTrick: Box | null = s2
         ? { ...span, y0: Math.max(...slots.map((s) => s.y1)), y1: Math.min(yourTurnBox(layout).y, ...handPlaces(layout, 8).map((card) => boundsOf(card).y0)) }
         : null;
-    const tiers = [overTrick, underTrick, under, band, above, bounds].filter((tier): tier is Box => tier !== null && tier.y1 > tier.y0);
+    // upright at the result, beside the deck (editor 9, spec §7.3 "above the sheet"): first the band right over the docked
+    // sheet, the goal's block (the goal and its strip) at its bottom, SHEET_GAP over the sheet's top (cut)
+    const aboveSheet: Box | null = rules !== 'deck' && result && upright && sheet
+        ? { ...bounds, y0: Math.max(bounds.y0, sheet.y - SHEET_GAP - goalTall.most - stripHeight(ROWS)), y1: sheet.y - SHEET_GAP }
+        : null;
+    const tiers = [aboveSheet, overTrick, underTrick, under, band, above, bounds].filter((tier): tier is Box => tier !== null && tier.y1 > tier.y0);
 
     // the deck's whole rooms, best first: the planned one (deckPlan), then free in the corners' quarters (the top ones
     // first: at the result the sheet is at the bottom, sideways between the bottom corners), then over the seat
@@ -716,10 +843,10 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     const offered = prefer && (only || whole(prefer, DECK)) ? prefer : null;
     const steady = offered && inside(boxOf(offered), bounds) && free(boxOf(offered), allD) ? [offered] : [];
     const steadyOver = offered && mayCover && inside(boxOf(offered), area) && free(boxOf(offered), restD) ? [offered] : [];
-    const freeDecks = only ? steady : [...steady, ...deckSpots(layout, bounds, allD, corners, DECK)];
+    const freeDecks = only === 'least' ? [] : only ? steady : [...steady, ...deckSpots(layout, bounds, allD, corners, DECK)];
     const seen = new Set(freeDecks.map((d) => `${d.x},${d.y}`));
     // (a deck kept from the rooms without the board's panels, where the goal takes the seat: on its place or free)
-    const coverDecks = only ? (mayCover ? [...steadyOver, ...steady.filter((d) => !steadyOver.includes(d))] : [])
+    const coverDecks = only === 'least' ? [] : only ? (mayCover ? [...steadyOver, ...steady.filter((d) => !steadyOver.includes(d))] : [])
         : mayCover ? [...steadyOver, ...freeDecks.filter((d) => !steadyOver.includes(d)), ...deckSpots(layout, area, restD, corners, DECK).filter((d) => !seen.has(`${d.x},${d.y}`))] : [];
     // R15: by rows (upright: a stacked row, then one compact line, then none), then free before over the seat
     const groups: { rows: number[]; cover: boolean }[] = (upright ? [[ROWS, 1], [ONE_LINE], [0]] : [[0]])
@@ -773,7 +900,9 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
                     if (room) return placed({ ...fewerRows(room, rows), deck });
                 }
             }
-            if (only) continue;
+            // (beside a decided deck, Task 11.7c: the goal at its least too, the deck where it is, where this group may have it:
+            // free, or on the seat's place with `cover`)
+            if (only && (rules === 'deck' || !(cover ? steady.length || steadyOver.length : steady.length))) continue;
             let best: { rooms: LessonRooms; rows: number } | null = null;
             for (const rows of tried) {
                 for (const rooms of leastGoals(rows, cover, goalW)) {
@@ -806,7 +935,9 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
     /**
      * Of the seat's place's goal rooms, the one off its fan (`clear`) where it holds the goal block as tall as the one over
      * it (`over`: the same density and strip, cut's cap) and as wide, up to a short goal's sub-line (SUB_W, R56); else
-     * `over` (R68: the backing is the fallback).
+     * `over` (R68: the backing is the fallback). Beside the deck (R75) the fan-free band at title density on one line comes
+     * before a backed spot: `clear` as wide as hand 1's widest title needs at its density (GOAL_NEEDS), or as `over`, is
+     * enough.
      */
     function offFan(clear: Box | null, over: Box | null, rows: number): Box | null {
         if (!offFans) return over ?? clear;
@@ -814,7 +945,16 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
         const most = goalTall.most + (upright ? stripHeight(rows) : 0);
         const tall = (room: Box) => Math.min(room.y1 - room.y0, most);
         const wide = (room: Box) => Math.min(room.x1 - room.x0, SUB_W);
-        return tall(clear) >= tall(over) && wide(clear) >= wide(over) ? clear : over;
+        const line = rules !== 'deck' && clear.x1 - clear.x0 >= Math.min(over.x1 - over.x0, needs(tall(clear) - (upright ? stripHeight(rows) : 0)));
+        return (line || tall(clear) >= tall(over)) && wide(clear) >= wide(over) ? clear : over;
+    }
+
+    /**
+     * How wide a goal `h` tall needs to be for hand 1's widest title on one line at its density (GOAL_NEEDS, R74; a roomy
+     * one's title alone, as compact's, since it never wraps now).
+     */
+    function needs(h: number): number {
+        return GOAL_NEEDS[goalDensity(h, scale)] * (scale === 'desktop' ? 1.4 : 1) || GOAL_NEEDS.compact;
     }
 
     /**
@@ -830,21 +970,29 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
             const one = largest(within, boxes, goalW, tall);
             return one ? [one, largest(within, [...boxes, one], goalW, tall)] : [];
         };
-        const rooms = [...tiers.flatMap((within) => twoIn(within, all)), ...(cover ? [largest(area, [...rest, fan], goalW, tall), largest(area, rest, goalW, tall)] : [])]
+        // (beside a decided deck, off it)
+        const fixed = only && offered ? [boxOf(offered)] : [];
+        const rooms = [...tiers.flatMap((within) => twoIn(within, [...all, ...fixed])), ...(cover ? [largest(area, [...rest, fan, ...fixed], goalW, tall), largest(area, [...rest, ...fixed], goalW, tall)] : [])]
             .filter((room): room is Box => room !== null);
         const out: LessonRooms[] = [];
         const seenGoals = new Set<string>();
         for (const room of rooms) {
-            for (const w of [Math.min(room.x1 - room.x0, GOAL.maxW), goalW]) {
+            // (sideways beside a decided deck, as tall as the room lets it first, up to its most: a narrow goal's title on two
+            // rows at callout, R74, 667×323 in play; upright the strip under it keeps the rest)
+            const heights = new Set([rules === 'deck' || upright ? goalTall.least : clamp(room.y1 - room.y0, goalTall.least, goalTall.most), goalTall.least]);
+            for (const [w, h] of [Math.min(room.x1 - room.x0, GOAL.maxW), goalW].flatMap((w) => [...heights].map((h) => [w, h]))) {
+                const high = h + stripHeight(rows);
                 for (const x of [clamp(centre.x - w / 2, room.x0, room.x1 - w), room.x0, room.x1 - w]) {
-                    for (const y of [clamp(centre.y - tall / 2, room.y0, room.y1 - tall), room.y0, room.y1 - tall]) {
-                        if (seenGoals.has(`${x},${y},${w}`)) continue;
-                        seenGoals.add(`${x},${y},${w}`);
-                        const goal: Rect = { x, y, w, h: goalTall.least };
-                        const strip: Rect | null = rows > 0 ? { x, y: y + goalTall.least, w, h: stripHeight(rows) } : null;
+                    for (const y of [clamp(centre.y - high / 2, room.y0, room.y1 - high), room.y0, room.y1 - high]) {
+                        if (seenGoals.has(`${x},${y},${w},${h}`)) continue;
+                        seenGoals.add(`${x},${y},${w},${h}`);
+                        const goal: Rect = { x, y, w, h };
+                        const strip: Rect | null = rows > 0 ? { x, y: y + h, w, h: stripHeight(rows) } : null;
                         const taken = [boxOf(goal), ...(strip ? [boxOf(strip)] : [])];
-                        // the deck in the form that shows the most of it (deckKit, R76), free before on the seat's place
-                        const deck = [{ within: bounds, boxes: allD }, ...(cover ? [{ within: area, boxes: restD }] : [])]
+                        // the deck in the form that shows the most of it (deckKit, R76), free before on the seat's place; beside a
+                        // decided deck, that one where the goal and its strip leave it
+                        const kept = only && offered && !taken.some((one) => meets(one, boxOf(offered))) ? offered : null;
+                        const deck = only ? kept : [{ within: bounds, boxes: allD }, ...(cover ? [{ within: area, boxes: restD }] : [])]
                             .flatMap(({ within, boxes }) => kit.forms.map((form, i) => {
                                 const one = largest(within, [...boxes, ...taken], form.w, form.h);
                                 return one && { i, deck: { x: one.x0, y: one.y0, w: form.w, h: form.h } };
@@ -861,14 +1009,15 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
 
     /**
      * The goal and, upright, its strip of `rows` bubble rows right under it, cut from `room`: as tall as a goal line needs
-     * at most, centred over the trick where the room lets them, else as near it as it lets them.
+     * at most, centred over the trick where the room lets them, else as near it as it lets them; in the band over the
+     * sheet (aboveSheet), at its bottom.
      */
     function cut(room: Box, rows: number): { goal: Rect; strip: Rect | null } {
         const stripH = upright ? stripHeight(rows) : 0;
         const w = Math.min(room.x1 - room.x0, GOAL.maxW);
         const h = Math.min(room.y1 - room.y0, goalTall.most + stripH);
         const x = clamp(centre.x - w / 2, room.x0, room.x1 - w);
-        const y = clamp(centre.y - h / 2, room.y0, room.y1 - h);
+        const y = aboveSheet && Math.abs(room.y1 - aboveSheet.y1) < 0.01 ? room.y1 - h : clamp(centre.y - h / 2, room.y0, room.y1 - h);
         return { goal: { x, y, w, h: h - stripH }, strip: stripH > 0 ? { x, y: y + (h - stripH), w, h: stripH } : null };
     }
 
