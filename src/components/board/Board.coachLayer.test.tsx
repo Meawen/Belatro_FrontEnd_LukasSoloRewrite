@@ -9,10 +9,10 @@ import { advance, advanceUntil, click } from '../../guide/testing'
 import { find, indexOf, playTable } from '../../test/fixtures/views/table'
 import { BUBBLE_TYPE, STRIP_ROW, UNDER_GOAL, bubbleObstacles, coachRooms, lessonObstacles, lessonScale, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
 import { obstacles, type Box } from './coachSpot'
-import { bubbleSpot, seatSpot } from './seatSpot'
+import { bubbleSpot, seatBoxes, seatSpot } from './seatSpot'
 import { layoutFor } from './model/fit'
 import { DECK_RANKS, DECK_SUITS, SLOT } from '../guide/deck'
-import { boundsOf, cardTargets, trickCentre, trickSlots, type Layout, type Rect } from './model/cardTargets'
+import { boundsOf, cardTargets, tableTargets, trickCentre, trickSlots, type Layout, type Rect } from './model/cardTargets'
 import { boardModel, EMPTY_LOCAL, type SeatPosition } from './model/boardModel'
 import { DESKTOP_GOAL_HEIGHT, GOAL_HEIGHT, goalDensity, goalHeights, type CoachBubble, type Coach } from './coach'
 import type { BoardState } from './model/accept'
@@ -3193,4 +3193,103 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
             undo()
         }
     }))
+})
+
+describe('final review I3 (ledger C1): where no room beside the deck holds the goal, it shows marked rather than vanishing', () => {
+    // hand 1's table as recorded: me ('ti', team A), Ivo on my right, Mara across (my partner), Ana on my left
+    const CAST = ['ivo', 'mara', 'ana', 'ti'].map((id) => ({ id, cardsLeft: 8 }))
+    const POSITION: Record<string, SeatPosition> = { ti: 'me', ivo: 'right', mara: 'partner', ana: 'left' }
+    const skola = (more: Partial<PublicGameView> = {}, mine = false, hand?: GameCard[]) =>
+        stateOf(privateFor(view({ seatingOrder: CAST, teamA: [CAST[3], CAST[1]], teamB: [CAST[0], CAST[2]], ...more }), mine, hand))
+    const passes = (...ids: string[]) => ids.map((playerId) => ({ playerId, action: 'PASS' as const, selectedTrump: null }))
+    const myMus = () => skola({ bids: passes('ivo', 'mara', 'ana'), currentPlayerId: 'ti' }, true)
+    const inPlay = () => skola({ gameState: 'PLAYING', currentTrick: { leadPlayerId: 'ti', trump: 'HERC', plays: {} }, currentPlayerId: 'ti' }, true, HAND)
+    const goalLine = (
+        <div className="board-goal">
+            <p className="board-goal__title">Mus! Moraš zvati adut.</p>
+            <p className="board-goal__more"><button type="button" className="board-goal__why">Zašto?</button></p>
+        </div>
+    )
+    /**
+     * Each seat's plate stood in as its whole column as seatBoxes models it (the plate's row and its chips' row at their
+     * widest, as one box): wider than hand 1's plates as drawn, as the final review's sweep had them. Returns the undo.
+     */
+    function standInColumns(layout: Layout): () => void {
+        const targets = tableTargets(layout)
+        const boxes = [
+            ...seatBoxes(layout, targets, 'theirs').filter(({ id }) => id === 'me' || id === 'partner'),
+            ...seatBoxes(layout, targets, 'mine').filter(({ id }) => id === 'left' || id === 'right'),
+        ]
+        const column = (position: SeatPosition): Rect | null => {
+            const own = boxes.filter(({ id }) => id === position).map(({ box }) => boxOf(box))
+            if (!own.length) return null
+            const x0 = Math.min(...own.map((b) => b.x0)), y0 = Math.min(...own.map((b) => b.y0))
+            return { x: x0, y: y0, w: Math.max(...own.map((b) => b.x1)) - x0, h: Math.max(...own.map((b) => b.y1)) - y0 }
+        }
+        const plateOf = (element: Element) => {
+            const seat = element.classList.contains('board-seat__name') ? element.closest<HTMLElement>('.board-seat') : null
+            const id = seat?.dataset.testid?.replace(/^seat-/, '')
+            return id && POSITION[id] ? column(POSITION[id]) : null
+        }
+        const spies = [
+            vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return plateOf(this)?.w ?? 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return plateOf(this)?.h ?? 0 }),
+            vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+                const box = plateOf(this)
+                return box ? new DOMRect(box.x, box.y, box.w, box.h) : new DOMRect(0, 0, 0, 0)
+            }),
+        ]
+        return () => spies.forEach((spy) => spy.mockRestore())
+    }
+
+    test.each([
+        ['740x280 on my mus', { width: 740, height: 280 }, 3, myMus],
+        ['320x540 in play', { width: 320, height: 540 }, 2, inPlay],
+    ] as const)('%s, the seats\' columns as the plates: the goal and its "Zašto?" show in the room the deck\'s rules give, marked data-truncated, and the layer marks no missing goal', (_, size, dpr, state) => atDpr(dpr, () => {
+        const undo = standInColumns(layoutFor({ ...size, dpr }))
+        onTestFinished(undo)
+        renderBoard({ state: state(), me: 'ti', viewport: size, coach: lesson({ goal: goalLine }) })
+        expect(goal()).toHaveAttribute('data-truncated')
+        expect(within(goal()).getByRole('button', { name: 'Zašto?' })).toBeInTheDocument()
+        expect(document.querySelector('.board-lesson')).not.toHaveAttribute('data-goal')
+    }))
+
+    test('where no room is left at all (R37: 667x323 at the hand result), no goal shows and the layer says so: data-goal="none", for f0\'s fit-check', () => atDpr(2, () => {
+        const undo = standInPlatesAndSheet({ x: 53.5, y: 69.4, w: 560, h: 253.6 })
+        onTestFinished(undo)
+        renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: { width: 667, height: 323 }, coach: lesson({ goal: goalLine }) })
+        expect(screen.queryByTestId('coach-goal')).toBeNull()
+        expect(document.querySelector('.board-lesson')).toHaveAttribute('data-goal', 'none')
+    }))
+
+    test('a goal that shows marks nothing on the layer; nor does one that steps aside for nothing (no goal at the moment)', () => atDpr(2, () => {
+        renderBoard({ state: inPlay(), me: 'ti', viewport: { width: 375, height: 812 }, coach: lesson({ goal: goalLine }) })
+        expect(goal()).not.toHaveAttribute('data-truncated')
+        expect(document.querySelector('.board-lesson')).not.toHaveAttribute('data-goal')
+        cleanup()
+        renderBoard({ state: inPlay(), me: 'ti', viewport: { width: 375, height: 812 }, coach: lesson({ exit: { label: 'Exit', line: 'To the start page', onExit: () => {} } }) })
+        expect(document.querySelector('.board-lesson')).not.toHaveAttribute('data-goal')
+    }))
+
+    /** The plates stood in as Chromium draws hand 1's cast (60 × 26 at each seat's corner), and the docked sheet. */
+    function standInPlatesAndSheet(sheet: Rect): () => void {
+        const plateOf = (element: Element) => {
+            const seat = element.classList.contains('board-seat__name') ? element.closest<HTMLElement>('.board-seat') : null
+            if (!seat) return null
+            const left = Number.parseFloat(seat.style.left)
+            return { x: seat.style.transform.includes('translateX(-100%)') ? left - 60 : left, y: Number.parseFloat(seat.style.top), w: 60, h: 26 }
+        }
+        const docked = (element: Element) => element.classList.contains('board-dock')
+        const spies = [
+            vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.w : plateOf(this)?.w ?? 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.h : plateOf(this)?.h ?? 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.y : 0 }),
+            vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return docked(this) ? sheet.x : 0 }),
+            vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+                const box = plateOf(this)
+                return box ? new DOMRect(box.x, box.y, box.w, box.h) : new DOMRect(0, 0, 0, 0)
+            }),
+        ]
+        return () => spies.forEach((spy) => spy.mockRestore())
+    }
 })

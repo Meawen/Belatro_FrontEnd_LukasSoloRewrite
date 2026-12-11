@@ -65,6 +65,12 @@ export interface LessonRooms {
     deck: Rect;
     /** The seat the lesson takes where no room fits (Rulings 87/89/92 fallback), else null. */
     covers: 'partner' | 'right' | null;
+    /**
+     * The goal's room meets a plate or a chip as the board draws them (final review I3, ledger C1): no room beside the deck
+     * holds the goal off them (R75), so it takes the room the deck's rules give it, a marked cut (the goal says so,
+     * `data-truncated`, for fit-check), rather than none. Absent where the goal's room keeps off them.
+     */
+    goalCut?: true;
 }
 
 /**
@@ -493,8 +499,9 @@ export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: r
 
 /**
  * The goal and its strip beside the deck's room (Task 11.7c), by the goal's rules (GoalRules). Where they leave no room,
- * its room as the deck's rooms had it where that meets no plate or chip drawn (a window too small for the table,
- * 667×323's result: none), else none (R75: never on a bar over a plate or chip).
+ * its room as the deck's rooms had it (667×323's result: none, R37). Where that meets a plate or chip drawn, the goal
+ * takes it all the same, marked (`goalCut`: final review I3, ledger C1): R75 keeps it off them where any room allows,
+ * but a goal that vanishes takes the move's instruction and its "Zašto?" with it, and fit-check could not see it.
  */
 function goalBeside(layout: Layout, at: LessonAt, sheet: Rect | undefined, rooms: LessonRooms, made: Only, panels: Panels, offFans: boolean, plates?: readonly Rect[], seats?: readonly Rect[]): LessonRooms {
     // (a deck the rooms moved and made smaller than whole stood beside the goal at its least, as there: `least`)
@@ -517,7 +524,7 @@ function goalBeside(layout: Layout, at: LessonAt, sheet: Rect | undefined, rooms
     const drawn = (plates ?? []).map((b) => ({ x0: b.x - PLATE_CLEAR, x1: b.x + b.w + PLATE_CLEAR, y0: b.y - PLATE_CLEAR, y1: b.y + b.h + PLATE_CLEAR }));
     const block = [rooms.goal, rooms.strip].filter((one): one is Rect => one !== null && one.w > 0).map(boxOf);
     if (!block.some((one) => drawn.some((b) => meets(one, b)))) return rooms;
-    return { ...rooms, goal: { x: rooms.deck.x, y: rooms.deck.y, w: 0, h: 0 }, strip: null };
+    return { ...rooms, goalCut: true };
 }
 
 /** The rooms as the deck's room is decided (R76, Task 11.7b): see coachRooms; and how (`Only`: false where moved). */

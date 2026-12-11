@@ -331,16 +331,19 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // goal is keyed by where it is, so it fades out there and in where it goes (tokens.ts' fade; fix round 1)
     const sinks = at === 'result' && layout.kind === 'portrait' && rooms.strip !== null && sheet !== undefined && Math.abs(rooms.strip.y + rooms.strip.h + SHEET_GAP - sheet.y) < 0.5;
     const drop = sinks && !away ? rooms.strip!.y + rooms.strip!.h - rooms.goal.y - goalShown : 0;
+    // a goal the coach has now that no room holds (R37's 667×323 at the result): none is drawn, and the layer says so for
+    // fit-check (final review I3, ledger C1). The goal stepping aside for the declaration moment is not missing
+    const missing = coach.goal != null && !moment && rooms.goal.w <= 0;
 
     return (
-        <div ref={root} className="board-region board-coach board-lesson" data-scale={scale}>
+        <div ref={root} className="board-region board-coach board-lesson" data-scale={scale} data-goal={missing ? 'none' : undefined}>
             <AnimatePresence>
                 {goal && (
                     // a goal that gives way to a bubble under it cross-fades into its smaller self and back (R55)
                     // under its short density's height (R74, R94) still the short density, its title at callout
                     // (under reduced motion its lift off the sheet is a cross-fade too: keyed by where it is)
                     <Goal key={`${shrunk ? 'goal:shrunk' : 'goal'}${reduced && drop ? ':sunk' : ''}`} room={{ ...rooms.goal, y: rooms.goal.y + drop, h: goalShown }} density={!shrunk ? roomDensity : calloutShort ? 'short' : goalDensity(goalShown, scale)}
-                        least={calloutShort ? 'callout' : undefined} onStrip={rooms.strip !== null} moves={sinks} replaced={replaced} reduced={reduced} cards={cards}>
+                        least={calloutShort ? 'callout' : undefined} onStrip={rooms.strip !== null} moves={sinks} replaced={replaced} reduced={reduced} cards={cards} overPlate={rooms.goalCut === true}>
                         {coach.goal}
                     </Goal>
                 )}
@@ -411,9 +414,10 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
  * fades out and is out of reach, and fades back when the bubble goes; so while it leaves (the declaration moment, Task
  * 4c), no longer `coach-goal`. Its title steps down a type size till its first line reads whole (R74, `data-step`); where
  * its title or sub-line is cut even so (an ellipsis, the last resort), `tight` leaves the sub-line out, or it outgrows its
- * box (spills), it says so: `data-truncated`, for fit-check.
+ * box (spills), it says so: `data-truncated`, for fit-check; and where its room meets a plate or chip (`overPlate`, final
+ * review I3), `data-truncated="plate"`.
  */
-function Goal({ room, density, least = 'display', onStrip, moves = false, replaced, reduced, cards, children }: {
+function Goal({ room, density, least = 'display', onStrip, moves = false, replaced, reduced, cards, overPlate = false, children }: {
     room: Rect;
     density: ReturnType<typeof goalDensity>;
     /**
@@ -431,6 +435,8 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
     reduced: boolean;
     /** The fans' backs' boxes (board coordinates): a line of the goal over one gets a backing (Task 10f, useBackings). */
     cards: readonly Box[];
+    /** Its room meets a plate or chip as drawn (coachRooms' `goalCut`): a marked cut whatever its lines measure. */
+    overPlate?: boolean;
     children: ReactNode;
 }) {
     const present = useIsPresent();
@@ -510,7 +516,7 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
             data-testid={present ? 'coach-goal' : undefined}
             data-density={density}
             data-step={TITLE_STEPS[step]}
-            data-truncated={truncated || undefined}
+            data-truncated={overPlate ? 'plate' : truncated || undefined}
             data-strip={onStrip || undefined}
             data-replaced={replaced || undefined}
             aria-hidden={replaced || !present || undefined}

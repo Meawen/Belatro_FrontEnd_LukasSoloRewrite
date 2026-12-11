@@ -1013,3 +1013,43 @@ describe('Task 11.7c (R74, R75, editor 1, 5, 7, 9): the goal beside the deck, by
         }
     })
 })
+
+describe('final review I3 (ledger C1): the goal never vanishes unmarked', () => {
+    const layoutAt = (size: string) => {
+        const [width, height, dpr] = size.split(/[x@]/).map(Number)
+        return layoutFor({ width, height, dpr })
+    }
+    /**
+     * The seats as seatBoxes models them (plateBoxes' boxes: each plate's row and its chips' row at their widest), stood in
+     * for the plates as drawn: wider than hand 1's plates, as the final review's sweep had them.
+     */
+    const columnsOf = (layout: Layout): Rect[] => {
+        const targets = tableTargets(layout)
+        return [
+            ...seatBoxes(layout, targets, 'theirs').filter(({ id }) => id === 'me' || id === 'partner'),
+            ...seatBoxes(layout, targets, 'mine').filter(({ id }) => id === 'left' || id === 'right'),
+        ].map(({ box }) => box)
+    }
+
+    test.each([['740x280@3', 'myBid'], ['320x540@2', 'play']] as const)('where no room beside the deck holds the goal off the plates as drawn (R75), it takes the room the deck\'s rules give it, marked as a cut, rather than none (%s, %s)', (size, at) => {
+        const layout = layoutAt(size)
+        const rooms = coachRooms(layout, at, undefined, [], { plates: columnsOf(layout), seats: [] })
+        const deckRules = coachRooms(layout, at, undefined, [], { bubbles: true })
+        expect(rooms.goal.w, show(boxOf(rooms.goal))).toBeGreaterThan(0)
+        expect(rooms.goalCut).toBe(true)
+        expect(rooms.goal).toEqual(deckRules.goal)
+        expect(rooms.strip).toEqual(deckRules.strip)
+        expect(rooms.deck).toEqual(deckRules.deck)
+    })
+
+    test('a goal room beside the deck is no cut, and where no room is left at all (R37: 667x323 at the result) there is none to fall back to', () => {
+        const drawn = [[12, 419.8, 179.8, 26], [320.1, 183.5, 46.9, 26], [251, 72.3, 60, 26], [8, 183.5, 52.7, 26], [240, 425.8, 84, 20]].map(([x, y, w, h]) => ({ x, y, w, h }))
+        const whole = coachRooms(layoutAt('375x553@2'), 'play', undefined, [], { plates: drawn, seats: [] })
+        expect(whole.goal.w).toBeGreaterThan(0)
+        expect(whole.goalCut).toBeUndefined()
+        const layout = layoutAt('667x323@2')
+        const none = coachRooms(layout, 'result', DOCKED['667x323@2'].result, [], { plates: columnsOf(layout) })
+        expect(none.goal.w).toBe(0)
+        expect(none.goalCut).toBeUndefined()
+    })
+})
