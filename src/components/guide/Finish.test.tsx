@@ -1,10 +1,10 @@
 import { describe, test, expect, vi, afterEach } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { MotionProvider } from '../../motion/MotionProvider'
 import { en } from '../../i18n/catalog/en'
-import { windowOf } from '../../guide/testing'
+import { resizableWindow, windowOf } from '../../guide/testing'
 import { ApiError } from '../../services/api'
 import { authService } from '../../services/authService'
 import { userService } from '../../services/userService'
@@ -384,5 +384,35 @@ describe('the finish when hand 2 is refused (R63)', () => {
             screen.getByRole('button', { name: 'Exit' }).parentElement,
         ])
         expect(back).toHaveClass('ui-btn--primary')
+    })
+})
+
+describe('final review A1: a phone turned at the finish keeps the heading\'s focus (§6)', () => {
+    const heading = () => within(finish()).getByRole('heading', { level: 1, name: en.guide.finish.title })
+
+    test.each([[360, 640, 'narrowShort'], [375, 553, 'narrowLow']] as const)(
+        '%i×%i (Stipe beside the heading) turned sideways (two columns, the heading under no row) and back: the heading has focus each time',
+        async (width, height, upright) => {
+            const turn = resizableWindow(width, height)
+            renderFinish()
+            expect(finish()).toHaveAttribute('data-layout', upright)
+            await waitFor(() => expect(heading()).toHaveFocus())
+            act(() => turn(height, width))
+            expect(finish()).toHaveAttribute('data-layout', 'split')
+            expect(heading()).toHaveFocus()
+            act(() => turn(width, height))
+            expect(finish()).toHaveAttribute('data-layout', upright)
+            expect(heading()).toHaveFocus()
+        },
+    )
+
+    test('focus elsewhere stays where it is: a card picked with the keyboard keeps it through the turn', async () => {
+        const turn = resizableWindow(360, 640)
+        renderFinish()
+        await waitFor(() => expect(heading()).toHaveFocus())
+        const slot = within(deckGroup()).getByRole('button', { name: '10 Tref' })
+        act(() => slot.focus())
+        act(() => turn(640, 360))
+        expect(slot).toHaveFocus()
     })
 })

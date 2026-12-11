@@ -111,6 +111,35 @@ function holds(feature: string, width: number, height: number): boolean {
 }
 
 /**
+ * As windowOf, and the window may then turn or resize: the returned function sets its new size and tells every media
+ * query's listeners (final review A1: a phone rotated at the finish). Call it inside act(). vi.unstubAllGlobals() undoes it.
+ */
+export function resizableWindow(width: number, height: number): (width: number, height: number) => void {
+    let size = { width, height };
+    const listeners = new Set<() => void>();
+    const sizeIt = () => {
+        vi.stubGlobal('innerWidth', size.width);
+        vi.stubGlobal('innerHeight', size.height);
+    };
+    sizeIt();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+        get matches() {
+            return query.split(/\s+and\s+/).every((feature) => holds(feature, size.width, size.height));
+        },
+        media: query,
+        addEventListener: (_: string, on: () => void) => listeners.add(on),
+        removeEventListener: (_: string, on: () => void) => listeners.delete(on),
+        addListener: (on: () => void) => listeners.add(on),
+        removeListener: (on: () => void) => listeners.delete(on),
+    }));
+    return (w, h) => {
+        size = { width: w, height: h };
+        sizeIt();
+        listeners.forEach((on) => on());
+    };
+}
+
+/**
  * The window is `width` × `height` (Task 10b: the start card's and the finish's layouts): innerWidth, innerHeight and
  * matchMedia, whose features joined by "and" each hold or not. vi.unstubAllGlobals() undoes it.
  */

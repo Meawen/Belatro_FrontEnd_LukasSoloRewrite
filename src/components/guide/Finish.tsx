@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { m } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ErrorAlert } from '../common/ErrorAlert';
@@ -150,6 +150,14 @@ export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }
     useEffect(() => {
         heading.current?.focus();
     }, []);
+    // a phone turned between Stipe beside the heading and the column without him (final review A1) draws the heading anew
+    // elsewhere: where focus was on it, it fell to <body> with the old one, and it comes back to the heading (§6)
+    const besideWas = useRef(beside);
+    useLayoutEffect(() => {
+        if (besideWas.current === beside) return;
+        besideWas.current = beside;
+        if (document.activeElement === null || document.activeElement === document.body) heading.current?.focus();
+    }, [beside]);
     // Stipe's seat, his bubble over his plate, at the start of its place: over the heading at the panel's padding, beside
     // it on a short phone (half the row at most, so the heading keeps the other half), at the right column's top like
     // the lines under it. His line keeps one row where the column holds it: 280 off a phone and in a phone's two
