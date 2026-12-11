@@ -416,3 +416,23 @@ describe('final review A1: a phone turned at the finish keeps the heading\'s foc
         expect(slot).toHaveFocus()
     })
 })
+
+describe('final review M4: the finish\'s deck is one tab stop on the way to its actions', () => {
+    test('Tab from the grid reaches "Play hand 2" in one step, and the arrows move between the slots', async () => {
+        const user = userEvent.setup()
+        windowOf(375, 812)
+        renderFinish()
+        // into the grid: the picked trump Decko is its tab stop
+        within(finish()).getByRole('heading', { level: 1 }).focus()
+        await user.tab()
+        expect(within(deckGroup()).getByRole('button', { name: 'Decko Herc' })).toHaveFocus()
+        await user.keyboard('{ArrowRight}')
+        expect(within(deckGroup()).getByRole('button', { name: 'Baba Herc' })).toHaveFocus()
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Play hand 2' })).toHaveFocus()
+        // and back: one Shift+Tab, to the slot last left
+        await user.tab({ shift: true })
+        expect(within(deckGroup()).getByRole('button', { name: 'Baba Herc' })).toHaveFocus()
+    })
+})
+

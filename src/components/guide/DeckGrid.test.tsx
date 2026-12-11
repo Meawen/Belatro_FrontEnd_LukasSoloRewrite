@@ -1,5 +1,6 @@
 import { describe, test, expect, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MotionProvider } from '../../motion/MotionProvider'
 import { DeckGrid } from './DeckGrid'
 
@@ -156,5 +157,57 @@ describe('DeckGrid (Škola bele redesign §5.8)', () => {
         render(<MotionProvider><DeckGrid cards={[]} trump="HERC" size="compact" /></MotionProvider>)
         expect(document.querySelectorAll('[data-label], [data-trump-tag], img')).toHaveLength(0)
         document.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => expect(row.firstElementChild).toHaveAttribute('data-slot'))
+    })
+
+    describe('final review M4: the finish\'s grid is one tab stop, the arrows move in it', () => {
+        const ALL = SUITS.flatMap((suit) => RANKS.map((rank) => `${suit}-${rank}`))
+        const stops = () => screen.getAllByRole('button').filter((one) => one.tabIndex === 0)
+        const slot = (name: string) => screen.getByRole('button', { name })
+
+        test('one slot takes Tab: the picked one, else the first; the others are reached by the arrows, not by Tab', () => {
+            const { rerender } = render(<MotionProvider><DeckGrid cards={ALL} trump="HERC" size="finish" onPick={vi.fn()} label="Deck 32 / 32" /></MotionProvider>)
+            expect(stops()).toEqual([slot('7 Herc')])
+            screen.getAllByRole('button').filter((one) => one !== slot('7 Herc')).forEach((one) => expect(one).toHaveAttribute('tabindex', '-1'))
+            rerender(<MotionProvider><DeckGrid cards={ALL} trump="HERC" size="finish" onPick={vi.fn()} picked="HERC-DECKO" label="Deck 32 / 32" /></MotionProvider>)
+            expect(stops()).toEqual([slot('Decko Herc')])
+        })
+
+        test('the arrows move focus along a row and between the suits\' rows, Home and End to a row\'s ends; the tab stop follows; Enter and Space pick as before', async () => {
+            const user = userEvent.setup()
+            const onPick = vi.fn()
+            render(<MotionProvider><DeckGrid cards={ALL} trump="HERC" size="finish" onPick={onPick} picked="HERC-DECKO" label="Deck 32 / 32" /></MotionProvider>)
+            slot('Decko Herc').focus()
+            await user.keyboard('{ArrowRight}')
+            expect(slot('Baba Herc')).toHaveFocus()
+            await user.keyboard('{ArrowDown}')
+            expect(slot('Baba Karo')).toHaveFocus()
+            await user.keyboard('{ArrowLeft}{ArrowLeft}')
+            expect(slot('10 Karo')).toHaveFocus()
+            await user.keyboard('{ArrowUp}')
+            expect(slot('10 Herc')).toHaveFocus()
+            expect(stops()).toEqual([slot('10 Herc')])
+            await user.keyboard('{End}')
+            expect(slot('As Herc')).toHaveFocus()
+            // a row's end goes on into the next row, and the grid's ends stop there
+            await user.keyboard('{ArrowRight}')
+            expect(slot('7 Karo')).toHaveFocus()
+            await user.keyboard('{Home}{ArrowLeft}')
+            expect(slot('As Herc')).toHaveFocus()
+            await user.keyboard('{ArrowUp}')
+            expect(slot('As Herc')).toHaveFocus()
+            expect(onPick).not.toHaveBeenCalled()
+            await user.keyboard('{Enter}')
+            expect(onPick).toHaveBeenLastCalledWith('HERC-AS')
+            await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown} ')
+            expect(slot('As Tref')).toHaveFocus()
+            expect(onPick).toHaveBeenLastCalledWith('TREF-AS')
+            await user.keyboard('{ArrowDown}{ArrowRight}')
+            expect(slot('As Tref')).toHaveFocus()
+        })
+
+        test.each(['compact', 'large'] as const)('the board\'s deck (%s, no onPick) has no tab stop at all, as before', (size) => {
+            const { container } = render(<MotionProvider><DeckGrid cards={ALL} trump="HERC" size={size} /></MotionProvider>)
+            expect(container.querySelectorAll('button, [tabindex]')).toHaveLength(0)
+        })
     })
 })

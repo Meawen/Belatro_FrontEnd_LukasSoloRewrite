@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type KeyboardEvent } from 'react';
 import { m } from 'motion/react';
 import { fade } from '../../motion/tokens';
 import { useReducedMotion } from '../../motion/useReducedMotion';
@@ -59,12 +59,34 @@ export interface DeckGridProps {
     rowLabels?: { trump: string };
 }
 
+/** The slots in reading order: a row per suit, its ranks in order. */
+const ORDER: readonly CardId[] = DECK_SUITS.flatMap((boja) => DECK_RANKS.map((rank) => `${boja}-${rank}` as CardId));
+const ACROSS = DECK_RANKS.length;
+/**
+ * Where an arrow key goes from slot `i` (final review M4): left and right through the slots in reading order (a row's
+ * end on into the next row), up and down a suit's row in the same rank, Home and End to the row's ends; at the grid's
+ * own ends it stays where it is. Null for any other key.
+ */
+function stepFrom(i: number, key: string): number | null {
+    const row = Math.floor(i / ACROSS);
+    const to = key === 'ArrowRight' ? i + 1
+        : key === 'ArrowLeft' ? i - 1
+            : key === 'ArrowDown' ? i + ACROSS
+                : key === 'ArrowUp' ? i - ACROSS
+                    : key === 'Home' ? row * ACROSS
+                        : key === 'End' ? row * ACROSS + ACROSS - 1
+                            : null;
+    return to === null ? null : to >= 0 && to < ORDER.length ? to : i;
+}
+
 /**
  * The 32-slot deck (Škola bele redesign §5.8): rows Herc, Karo, Pik, Tref; columns 7, 8, 9, 10, Dečko, Baba, Kralj, As,
  * so its shape teaches the deck. Each slot has `data-slot` (its card id) and `data-got` once the card is in. Compact
  * (the board's, display-only and hidden from screen readers: the board says the count), large, or finishSmall, finish
  * and finishLarge (the finish's, §5.9: each card's face, its rows labelled with `rowLabels`); large and finish slots are
- * buttons only with `onPick`, in a group named `label`.
+ * buttons only with `onPick`, in a group named `label`: one tab stop for the group, the slot last focused (else the
+ * picked one, else the first), and the arrow keys move between the slots (final review M4: the finish's 32 slots no longer
+ * stand between the keyboard and its actions); Enter and Space press a slot as any button.
  * With motion, the board's minis bring each card to its slot; under reduced motion a slot that fills after mount fades
  * in.
  */
@@ -76,6 +98,16 @@ export function DeckGrid({ cards, trump, size, onPick, picked = null, label, row
     const buttons = size !== 'compact' && onPick !== undefined;
     const face = size === 'finishSmall' || size === 'finish' || size === 'finishLarge';
     const gap = GAP[size];
+    // the group's one tab stop: the slot last focused, else the picked one, else the first
+    const [focused, setFocused] = useState<CardId | null>(null);
+    const stop = focused ?? picked ?? ORDER[0];
+    const arrow = (event: KeyboardEvent<HTMLButtonElement>, id: CardId) => {
+        const to = stepFrom(ORDER.indexOf(id), event.key);
+        if (to === null) return;
+        event.preventDefault();
+        const next = event.currentTarget.closest('[role="group"]')?.querySelector<HTMLElement>(`[data-slot="${ORDER[to]}"]`);
+        next?.focus();
+    };
     return (
         <div data-size={size} className={cx('flex flex-col', gap)} role={buttons ? 'group' : undefined} aria-label={buttons ? label : undefined}
             aria-hidden={buttons ? undefined : true}>
@@ -119,8 +151,11 @@ export function DeckGrid({ cards, trump, size, onPick, picked = null, label, row
                                     data-got={has || undefined}
                                     aria-label={cardLabel({ boja, rank })}
                                     aria-pressed={picked === id}
+                                    tabIndex={stop === id ? 0 : -1}
                                     className={cx(slot, 'press focus-visible:outline-2 focus-visible:outline-accent', 'aria-pressed:shadow-[0_0_0_2px_var(--accent)]')}
                                     onClick={() => onPick!(id)}
+                                    onFocus={() => setFocused(id)}
+                                    onKeyDown={(event) => arrow(event, id)}
                                 >
                                     {fill}
                                 </button>
