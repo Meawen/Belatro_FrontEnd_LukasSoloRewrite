@@ -219,6 +219,18 @@ function GuideHand({ member, exit, said, onDone }: {
     useEffect(() => {
         boardIn(root.current)?.focus();
     }, []);
+    // and back on the board region whenever it falls to <body> during the hand (final review M1, §6, US-22): my bid panel
+    // or the card I played goes with focus on it, and a key on <body> skips nothing. Read as the board's nodes come and
+    // go; the lesson's page only, so a real game's board keeps its own focus as it was (G6)
+    useEffect(() => {
+        const board = boardIn(root.current);
+        if (!board || typeof MutationObserver === 'undefined') return;
+        const observer = new MutationObserver(() => {
+            if (document.activeElement === null || document.activeElement === document.body) board.focus();
+        });
+        observer.observe(board, { childList: true, subtree: true });
+        return () => observer.disconnect();
+    }, []);
     const moveIndex = at?.index ?? null;
     useEffect(() => {
         if (moveIndex === null) return;

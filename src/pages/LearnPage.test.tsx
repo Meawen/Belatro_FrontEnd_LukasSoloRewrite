@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { LearnPage } from './LearnPage'
@@ -395,6 +395,28 @@ describe('Škola bele, hand 1 (redesign §5.2–§5.9)', () => {
         click(within(screen.getByRole('dialog', { name: 'Game menu' })).getByRole('button', { name: 'Close' }))
         await reach('followAfterCut')
         expect(tableCards()).toBe(3)
+    })
+
+    test.each([['Enter', 'Enter'], ['Space', ' ']])('final review M1 (§6, US-22): after mus the bid panel goes with focus on its suit, focus comes back to the board region, and %s there ends zvanja\'s hold', async (_, key) => {
+        /** From zvanja's lines to the next move (followSuit), with `key` pressed where focus is as they show, or none. */
+        const toFollowSuit = async (pressed: string | null) => {
+            fake()
+            renderLearn()
+            await playHand1({ until: 'zvanja' })
+            // not <body>: the board region, whose Enter or Space ends a hold
+            expect(table()).toHaveFocus()
+            const from = Date.now()
+            if (pressed) fireEvent.keyDown(document.activeElement!, { key: pressed })
+            await reach('followSuit')
+            const ms = Date.now() - from
+            cleanup()
+            vi.useRealTimers()
+            return ms
+        }
+        const held = await toFollowSuit(null)
+        // the hold ends at once; the table then waits only for play to open (the declarations' window), so the first card
+        // comes sooner, though not by the whole hold
+        expect(await toFollowSuit(key)).toBeLessThan(held)
     })
 
     test('Zašto? opens the rule sheet and pauses the table', async () => {
