@@ -1163,8 +1163,9 @@
 .board-lesson__tail[data-side="bottom-right"] { bottom: -4px; right: 10px; }
 /* away from its seat (Task 10c, S3), and beside its plate at its seat (Task 10d), the tail is on the edge facing the
    speaker's plate (CoachLayer's data-tail), in the 4 px the bubble keeps on that side, so the strip, measuring its
-   bubbles, counts it: up and down at the edge's middle, left and right (4 × 6) by the name's line. The compact form (R51) spends no height on it: a speaker above or under it
-   has it on the side toward the speaker, at that edge's top or bottom end ("left-top", …) */
+   bubbles, counts it: up and down at the edge's middle, left and right (4 × 6) by the name's line. The compact form (R51)
+   too, where those 4 px cost it no bubble and no row; where they would, a speaker above or under it has it on the side
+   toward the speaker, at that edge's top or bottom end ("left-top", …) */
 .board-lesson__bubble[data-tail^="up"] { padding-top: 4px; }
 .board-lesson__bubble[data-tail^="down"] { padding-bottom: 4px; }
 .board-lesson__bubble[data-tail^="left"] { padding-left: 4px; }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { fade, spring, stagger } from '../../motion/tokens';
 import { cardPoints } from '../info/rulesData';
@@ -205,9 +205,9 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
         // moment's (no growing there: the moment's bubbles aren't in `blocked`)
         const atSeatBoxes = atSeats.map((bubble) => anchorOf(bubble)!.box);
         const isFree = (box: Box, others: Box[]) => box.y1 <= layout.board.h - EDGE && !others.some((one) => meets(box, { x0: one.x0 - CLEAR, x1: one.x1 + CLEAR, y0: one.y0 - CLEAR, y1: one.y1 + CLEAR }));
-        const tailOf = (bubble: CoachBubble, room: Rect, form: Form) => {
+        const tailOf = (bubble: CoachBubble, room: Rect, side: boolean) => {
             const seat = seatOf(bubble);
-            return seat ? tailToward(seat, targets, layout, room, form === 'compact') : 'up';
+            return seat ? tailToward(seat, targets, layout, room, side) : 'up';
         };
         const near: Away[] = [];
         let rest = stripped;
@@ -311,9 +311,24 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     const teamOf = (bubble: CoachBubble) => seatOf(bubble)?.team ?? null;
     const tray = deckForm(rooms.deck, kit);
     const calloutShort = shrunk && goalShown < goalHeights(scale).short - 0.01;
+    // R73: the strip keyed by its place and the time it came there (fix round 1): a strip that moves, or comes again where
+    // one is still leaving, is a new one; a bubble that comes to a strip in place enters it, its older bubbles kept
+    const placeNow = away ? placeKey(away) : null;
+    const strips = useRef({ place: null as string | null, gen: 0 });
+    if (strips.current.place !== placeNow) strips.current = { place: placeNow, gen: strips.current.gen + (placeNow === null ? 0 : 1) };
+    // and a bubble a strip shows is drawn once (fix round 1): where a strip that moves (a new place or form: R51's compact
+    // where a second bubble comes, the goal yielding) still holds it as it leaves, that copy goes at once and the new
+    // strip shows it at once, in its new row; only the bubbles that leave fade, where they were (R73)
+    const liveKeys = [...near.flatMap((one) => one.bubbles), ...awayBubbles.slice(0, n)].map((bubble) => bubble.key).join('\n');
+    const live = useMemo<ReadonlySet<string>>(() => new Set(liveKeys ? liveKeys.split('\n') : []), [liveKeys]);
+    const shownBefore = useRef<ReadonlySet<string>>(NONE_LIVE);
+    useLayoutEffect(() => {
+        shownBefore.current = live;
+    }, [live]);
     // upright at the result, the goal's block in the band over the docked sheet (editor 9): while no bubble shows in its
     // strip the goal sits at the block's bottom, 12 px over the sheet, by Challenge; a bubble there lifts it back to its
-    // room's top, spring.ui (the strip under the goal as ever: R73, R78)
+    // room's top, spring.ui (the strip under the goal as ever: R73, R78). Under reduced motion it moves by no transform: the
+    // goal is keyed by where it is, so it fades out there and in where it goes (tokens.ts' fade; fix round 1)
     const sinks = at === 'result' && layout.kind === 'portrait' && rooms.strip !== null && sheet !== undefined && Math.abs(rooms.strip.y + rooms.strip.h + SHEET_GAP - sheet.y) < 0.5;
     const drop = sinks && !away ? rooms.strip!.y + rooms.strip!.h - rooms.goal.y - goalShown : 0;
 
@@ -323,33 +338,35 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
                 {goal && (
                     // a goal that gives way to a bubble under it cross-fades into its smaller self and back (R55)
                     // under its short density's height (R74, R94) still the short density, its title at callout
-                    <Goal key={shrunk ? 'goal:shrunk' : 'goal'} room={{ ...rooms.goal, y: rooms.goal.y + drop, h: goalShown }} density={!shrunk ? roomDensity : calloutShort ? 'short' : goalDensity(goalShown, scale)}
+                    // (under reduced motion its lift off the sheet is a cross-fade too: keyed by where it is)
+                    <Goal key={`${shrunk ? 'goal:shrunk' : 'goal'}${reduced && drop ? ':sunk' : ''}`} room={{ ...rooms.goal, y: rooms.goal.y + drop, h: goalShown }} density={!shrunk ? roomDensity : calloutShort ? 'short' : goalDensity(goalShown, scale)}
                         least={calloutShort ? 'callout' : undefined} onStrip={rooms.strip !== null} moves={sinks} replaced={replaced} reduced={reduced} cards={cards}>
                         {coach.goal}
                     </Goal>
                 )}
             </AnimatePresence>
             <div aria-hidden="true">
-                <AnimatePresence>
-                    {atSeats.map((bubble) => {
-                        const seat = seatOf(bubble)!;
-                        return <SeatBubble key={bubble.key} bubble={bubble} seat={seat} anchor={anchorOf(bubble)!} scale={scale} reduced={reduced} />;
-                    })}
-                </AnimatePresence>
-                <AnimatePresence>
-                    {/* R73: a strip leaves with the room it had (keyed by it and its newest bubble): a leaving bubble is never
-                        laid out again */}
-                    {near.map((one) => (
-                        <Strip key={`near:${one.bubbles[0].key}:${placeKey(one)}`} room={one.room} form={one.form} fallback near bubbles={one.bubbles} n={1} sig="" onFit={noFit}
-                            teamOf={teamOf} tailOf={(bubble) => one.tails.get(bubble.key) ?? 'up'} scale={scale} reduced={reduced} />
-                    ))}
-                </AnimatePresence>
-                <AnimatePresence>
-                    {away && (
-                        <Strip key={`strip:${awayBubbles[0]?.key}:${placeKey(away)}`} room={away.room} form={away.form} fallback={rooms.strip === null} bubbles={awayBubbles} n={n} sig={sig} onFit={setFit}
-                            teamOf={teamOf} tailOf={(bubble) => away.tails.get(bubble.key) ?? 'up'} scale={scale} reduced={reduced} />
-                    )}
-                </AnimatePresence>
+                <LiveBubbles.Provider value={live}>
+                    <AnimatePresence>
+                        {atSeats.map((bubble) => {
+                            const seat = seatOf(bubble)!;
+                            return <SeatBubble key={bubble.key} bubble={bubble} seat={seat} anchor={anchorOf(bubble)!} scale={scale} reduced={reduced} />;
+                        })}
+                    </AnimatePresence>
+                    <AnimatePresence>
+                        {/* R73: a strip leaves with the room it had (keyed by it): a leaving bubble is never laid out again */}
+                        {near.map((one) => (
+                            <Strip key={`near:${one.bubbles[0].key}:${placeKey(one)}`} room={one.room} form={one.form} fallback near bubbles={one.bubbles} n={1} sig="" onFit={noFit}
+                                teamOf={teamOf} tailOf={(bubble) => one.tails.get(bubble.key) ?? 'up'} scale={scale} reduced={reduced} shown={shownBefore.current} />
+                        ))}
+                    </AnimatePresence>
+                    <AnimatePresence>
+                        {away && (
+                            <Strip key={`strip:${placeNow}:${strips.current.gen}`} room={away.room} form={away.form} fallback={rooms.strip === null} bubbles={awayBubbles} n={n} sig={sig} onFit={setFit}
+                                teamOf={teamOf} tailOf={(bubble) => away.tails.get(bubble.key) ?? 'up'} scale={scale} reduced={reduced} shown={shownBefore.current} />
+                        )}
+                    </AnimatePresence>
+                </LiveBubbles.Provider>
             </div>
             {(coach.deck || coach.exit) && (
                 // the deck is one object (R76): its grid, its counter and Exit on one opaque tray, wherever its room shows
@@ -367,11 +384,18 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
 /** A strip by its speaker holds one bubble, as the model placed it: nothing to re-measure. */
 const noFit = () => {};
 /**
- * A strip's place (R73): where it is, how wide and in which form. A new place, or a newer bubble, is a new strip; the
- * one before leaves with its bubbles where they were, as they were laid out (a strip at a place one that left had is
- * never the one leaving: the learn-beat shot at 375×812, where Mara's line came where her last one had gone).
+ * A strip's place (R73): where it is, how wide and in which form. A new place is a new strip; the one before leaves with
+ * its bubbles where they were, as they were laid out. The away strip is keyed by it and the time it came there, so a
+ * strip that comes again where one is still leaving is never that one (the learn-beat shot at 375×812, where Mara's line
+ * came where her last one had gone), and a newer bubble enters a strip in place (fix round 1: no remount, no ghost).
  */
 const placeKey = ({ room, form }: { room: Rect; form: Form }) => `${room.x},${room.y},${room.w},${form}`;
+/**
+ * The keys of the bubbles the strips show now (fix round 1): a copy of one still in a strip on its way out, or leaving
+ * its strip, is drawn no more (Bubble), so no line shows twice, one copy fading over the other.
+ */
+const LiveBubbles = createContext<ReadonlySet<string>>(new Set());
+const NONE_LIVE: ReadonlySet<string> = new Set();
 
 /** Appears and leaves by opacity: spring.quick, or under reduced motion a fade. */
 const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'animate' | 'exit' | 'transition'> => ({
@@ -398,7 +422,10 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
      */
     least?: TitleStep;
     onStrip: boolean;
-    /** Its place may move as bubbles come and go (editor 9): it goes there by spring.ui, never by a jump. */
+    /**
+     * Its place may move as bubbles come and go (editor 9): it goes there by spring.ui, never by a jump; under reduced
+     * motion by no transform at all (CoachLayer keys it by its place: it cross-fades).
+     */
     moves?: boolean;
     replaced: boolean;
     reduced: boolean;
@@ -491,8 +518,8 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
             className="board-lesson__goal"
             style={{ left: room.x, top: room.y, width: room.w, height: room.h }}
             {...appear(reduced)}
-            // (a move of its place, as an upright goal's over its strip, the same: spring.ui, reduced the fade's 75 ms)
-            layout={moves ? 'position' : undefined}
+            // (a move of its place, as an upright goal's over its strip: spring.ui; under reduced motion none, it cross-fades)
+            layout={moves && !reduced ? 'position' : undefined}
             // upright, where it gives way to a bubble under it and back, a cross-fade of spring.ui (R55; reduced, the fade)
             transition={reduced ? fade : onStrip ? spring.ui : spring.quick}
             animate={{ opacity: replaced ? 0 : 1 }}
@@ -754,8 +781,8 @@ const fitSig = (bubbles: CoachBubble[], room: Rect) => `${bubbles.map((bubble) =
 /**
  * The edge of a bubble away from its seat that its tail is on (Task 10c, S3): the one facing its speaker's plate, at the
  * end nearest it (editor 16): over or under it at that edge's left or right end ('up-left', …) or its middle. The
- * compact form (R51) spends no height on it: a speaker above or under it has the tail on the side toward the speaker, at
- * that edge's top or bottom end ('left-top', …).
+ * compact form (R51) the same where the tail's 4 px cost it no bubble and no row (fix round 1); where they would, a
+ * speaker above or under it has the tail on the side toward the speaker, at that edge's top or bottom end ('left-top', …).
  */
 type Tail = 'up' | 'down' | 'up-left' | 'up-right' | 'down-left' | 'down-right' | 'left' | 'right' | 'left-top' | 'right-top' | 'left-bottom' | 'right-bottom';
 /** A tail over or under its bubble, which takes its 4 px of the bubble's height. */
@@ -875,14 +902,33 @@ interface Away {
  */
 function placeAway(bubbles: CoachBubble[], places: Place[], { scale, tailOf, free }: {
     scale: LessonScale;
-    tailOf: (bubble: CoachBubble, room: Rect, form: Form) => Tail;
+    tailOf: (bubble: CoachBubble, room: Rect, side: boolean) => Tail;
     free: (box: Box, replaces: boolean) => boolean;
 }, lastResort = true): Away | null {
     if (!bubbles.length || !places.length) return null;
-    const tailsIn = (room: Rect, form: Form) => new Map(bubbles.map((bubble) => [bubble.key, tailOf(bubble, room, form)]));
+    // each bubble's tail toward its speaker from where it sits in the place, top down, newest first (R78), not from the
+    // whole place's box (fix round 1, editor 16: 800×300's handover at the place's top, my plate under it, not beside it);
+    // `side`, the compact form's tail at its side's end (R51)
+    const tailsIn = (room: Rect, form: Form, side: boolean) => {
+        const tails = new Map<string, Tail>();
+        let top = room.y;
+        for (const bubble of bubbles) {
+            const tail = tailOf(bubble, { ...room, y: top, h: heightOf(bubble, room.w, form, 'down', scale) }, side);
+            tails.set(bubble.key, tail);
+            top += heightOf(bubble, room.w, form, tail, scale) + BUBBLE.gap;
+        }
+        return tails;
+    };
+    // the compact form with its tail over or under it where its 4 px cost it no bubble and no row, else at its side's end
     const tryForm = (place: Place, form: Form): Away | null => {
+        const across = fitIn(place, form, false);
+        if (form === 'stacked') return across;
+        const aside = fitIn(place, form, true);
+        return across && across.used <= across.room.h + 1e-6 && (!aside || across.bubbles.length >= aside.bubbles.length) ? across : aside;
+    };
+    const fitIn = (place: Place, form: Form, side: boolean): Away | null => {
         const { room, replaces, grows } = place;
-        const tails = tailsIn(room, form);
+        const tails = tailsIn(room, form, side);
         const height = (bubble: CoachBubble) => heightOf(bubble, room.w, form, tails.get(bubble.key)!, scale);
         const need = height(bubbles[0]);
         const h = need <= room.h + 0.5 ? room.h
@@ -917,7 +963,7 @@ function placeAway(bubbles: CoachBubble[], places: Place[], { scale, tailOf, fre
     }
     if (!lastResort) return null;
     const last = places[places.length - 1];
-    return { room: last.room, replaces: last.replaces, form: 'compact', bubbles: [bubbles[0]], tails: tailsIn(last.room, 'compact'), used: heightOf(bubbles[0], last.room.w, 'compact', 'left', scale), yields: last.yields };
+    return { room: last.room, replaces: last.replaces, form: 'compact', bubbles: [bubbles[0]], tails: tailsIn(last.room, 'compact', true), used: heightOf(bubbles[0], last.room.w, 'compact', 'left', scale), yields: last.yields };
 }
 
 /**
@@ -954,15 +1000,18 @@ function plateCentre(seat: SeatModel, targets: Targets, layout: Layout): { x: nu
 }
 
 /**
- * Which edge of a bubble in `room` (the strip, or the goal room) faces its speaker's plate (Task 10c, S3), and its end
- * nearest it (editor 16): from the plate's centre (seatSpot's corner, and a cast name's plate) past the room's box, a
- * side edge where the speaker is beside it (twice as far along as over or under it: SIDE), else the top or bottom edge,
- * at its left or right end where the speaker is past a third of its width (the bubble at that end of its place,
- * board.css), else at its middle. A plate the room covers (the seat the lesson takes, R34) by its centre against the
- * room's, the axis it is further along on deciding. In the compact form (R51) an up or down tail goes to that edge's end
- * on the side the speaker is on. From the layout alone, so a tail doesn't flip as lines come.
+ * Which edge of a bubble in `room` (its band of the strip or the goal room: placeAway) faces its speaker's plate (Task
+ * 10c, S3), and its end nearest it (editor 16): from the plate's centre (seatSpot's corner, and a cast name's plate) past
+ * the room's box, a side edge where the speaker is beside it (twice as far along as over or under it: SIDE), else the top
+ * or bottom edge, at its left or right end where the speaker is past a third of its width (the bubble at that end of its
+ * place, board.css), else at its middle. A plate the room covers (the seat the lesson takes, R34) by its centre against
+ * the room's, the axis it is further along on deciding. The compact form (R51) the same, its 4 px counted as the stacked
+ * form's are (fix round 1, editor 16: Stipe's handover at 667×323 and 800×300 on its bottom edge toward my plate, not on
+ * its side, level with Ana's); `side`, where those 4 px would cost it a bubble or a row (placeAway), that edge's end on
+ * the side the speaker is on, as R51 had it. From the layout and the bubble's own line, so a tail doesn't flip as lines
+ * come.
  */
-function tailToward(seat: SeatModel, targets: Targets, layout: Layout, room: Rect, compact = false): Tail {
+function tailToward(seat: SeatModel, targets: Targets, layout: Layout, room: Rect, side = false): Tail {
     const { x: cx, y: cy } = plateCentre(seat, targets, layout);
     const past = (c: number, lo: number, hi: number) => (c < lo ? c - lo : c > hi ? c - hi : 0);
     let dx = past(cx, room.x, room.x + room.w);
@@ -974,7 +1023,7 @@ function tailToward(seat: SeatModel, targets: Targets, layout: Layout, room: Rec
     }
     if (Math.abs(dx) > (inside ? 1 : SIDE) * Math.abs(dy)) return dx < 0 ? 'left' : 'right';
     const edge = dy < 0 ? 'up' : 'down';
-    if (compact) return `${cx < room.x + room.w / 2 ? 'left' : 'right'}-${dy < 0 ? 'top' : 'bottom'}`;
+    if (side) return `${cx < room.x + room.w / 2 ? 'left' : 'right'}-${dy < 0 ? 'top' : 'bottom'}`;
     return cx < room.x + room.w / 3 ? `${edge}-left` : cx > room.x + (2 * room.w) / 3 ? `${edge}-right` : edge;
 }
 /** A speaker past a corner of a bubble's place takes a side edge only where it is this much further beside than over it. */
@@ -987,9 +1036,11 @@ const SIDE = 3;
  * and so knows who speaks there). Each in the place's form (`form`, R51: stacked or compact), its tail toward its speaker
  * (`tailOf`, Task 10c), inside its box, so the measure counts it. A bubble grows to its text (on desktop 280 at most,
  * R49), its line clamped only past what the place holds (a guard); one that doesn't fit under a newer one leaves (it
- * fades out of the flow) rather than being cut. It fades out with its last bubble; while it leaves, so do they.
+ * fades out of the flow) rather than being cut. It fades out with its last bubble; while it leaves, so do they, but one
+ * a strip shows now (LiveBubbles), which goes at once; and a bubble that was on show (`shown`) shows at once, no fade in
+ * again (fix round 1: no line twice where a strip moves).
  */
-function Strip({ room, form, fallback, near = false, bubbles, n, sig, onFit, teamOf, tailOf, scale, reduced }: {
+function Strip({ room, form, fallback, near = false, bubbles, n, sig, onFit, teamOf, tailOf, scale, reduced, shown }: {
     room: Rect;
     form: Form;
     fallback: boolean;
@@ -1006,6 +1057,8 @@ function Strip({ room, form, fallback, near = false, bubbles, n, sig, onFit, tea
     tailOf: (bubble: CoachBubble) => Tail;
     scale: LessonScale;
     reduced: boolean;
+    /** The bubbles the strips showed before this render (CoachLayer): one of them mounting here doesn't fade in. */
+    shown: ReadonlySet<string>;
 }) {
     const present = useIsPresent();
     const stack = useRef<HTMLDivElement>(null);
@@ -1037,7 +1090,7 @@ function Strip({ room, form, fallback, near = false, bubbles, n, sig, onFit, tea
             <AnimatePresence mode="popLayout">
                 {bubbles.slice(0, n).map((bubble) => (
                     <Bubble key={bubble.key} bubble={bubble} team={teamOf(bubble)} place="strip" tail={tailOf(bubble)} lines={linesIn(room.h, form, tailOf(bubble), scale)}
-                        scale={scale} leaving={!present} reduced={reduced} />
+                        scale={scale} leaving={!present} enters={!shown.has(bubble.key)} reduced={reduced} />
                 ))}
             </AnimatePresence>
         </m.div>
@@ -1084,9 +1137,11 @@ function SeatBubble({ bubble, seat, anchor, scale, reduced }: { bubble: CoachBub
  * goal's place, R19, or by its speaker) it is as wide as its text up to the room's width, as the bar it replaces was (so
  * a line keeps to one row where it did), stacked or compact as its place holds (R51: the name inline where the stacked
  * form doesn't fit), its tail on the edge facing its speaker's plate (`tail`, `data-tail`), and it cross-fades (opacity
- * only). Under reduced motion it only fades.
+ * only). Under reduced motion it only fades. A strip's bubble is drawn once (fix round 1): a copy on its way out whose
+ * line a strip shows now (LiveBubbles) is hidden at once, keeping its slot so the others leaving keep theirs (R73), and
+ * one that was on show where its strip moved (`enters` off) shows at once, in its new row.
  */
-function Bubble({ bubble, team, place, side, tail, lines, scale, leaving = false, reduced, ref }: {
+function Bubble({ bubble, team, place, side, tail, lines, scale, leaving = false, enters = true, reduced, ref }: {
     bubble: CoachBubble;
     team: SeatModel['team'];
     place: 'seat' | 'strip';
@@ -1097,11 +1152,16 @@ function Bubble({ bubble, team, place, side, tail, lines, scale, leaving = false
     scale: LessonScale;
     /** Its strip is leaving: so is it. */
     leaving?: boolean;
+    /** Its entrance plays (a strip's bubble that was on show elsewhere a moment ago comes without it). */
+    enters?: boolean;
     reduced: boolean;
     /** AnimatePresence's popLayout measures a leaving bubble by it. */
     ref?: Ref<HTMLDivElement>;
 }) {
     const present = useIsPresent() && !leaving;
+    // a copy of a line a strip shows now: drawn no more
+    const live = useContext(LiveBubbles);
+    const copy = !present && place === 'strip' && live.has(bubble.key);
     // at a seat it grows from there; in the strip (and in the goal's place, R19) it cross-fades
     const motion = reduced || place === 'strip'
         ? appear(reduced)
@@ -1117,8 +1177,9 @@ function Bubble({ bubble, team, place, side, tail, lines, scale, leaving = false
             data-place={place}
             data-tail={tail}
             className="board-lesson__bubble"
-            style={{ transformOrigin: origin, ...(lines ? { '--lines': lines } : {}) } as CSSProperties}
+            style={{ transformOrigin: origin, ...(lines ? { '--lines': lines } : {}), ...(copy ? { visibility: 'hidden' } : {}) } as CSSProperties}
             {...motion}
+            initial={enters ? motion.initial : false}
         >
             {toward && <span className="board-lesson__tail" data-side={toward} />}
             <span className="board-lesson__body">

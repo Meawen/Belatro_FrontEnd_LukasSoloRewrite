@@ -1,4 +1,4 @@
-import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest'
+import { describe, test, expect, vi, afterEach, beforeEach, onTestFinished } from 'vitest'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
@@ -2799,13 +2799,33 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
     test.each([
         // the beat at 812x375 in play: Mara (her plate up and left of the goal's room) speaks there; the tail on its top edge, at its left end
         ['812x375 in play, Mara\'s line in the goal\'s room', { width: 812, height: 375 }, 2, inPlay, 'mara', 'Kralj Tref? Pa imao je Tref kad je rezao!', ['up-left']],
-        // en 667x323 while Ivo bids: Stipe's handover (my plate down and left of it), compact: the left edge at its bottom end, not pointing at Ana
-        ['667x323 while Mara bids, Stipe\'s handover', { width: 667, height: 323 }, 2, ivoPassed, 'ti', 'Off for a coffee. You play.', ['left-bottom', 'down-left']],
     ] as const)('editor 16: a bubble away from its seat has its tail on the edge facing its speaker, at the end nearest it (%s)', (_, size, dpr, state, seat, line, tails) => atDpr(dpr, () => {
         renderBoard({ state: state(), me: 'ti', viewport: size, coach: lesson({ bubbles: [voice('1', seat, line)] }) })
         const [one] = bubbleOf(seat)
         expect(one.dataset.place).toBe('strip')
         expect(tails).toContain(one.dataset.tail)
+    }))
+
+    test.each([
+        ['en 667x323', { width: 667, height: 323 }, 2, 'Off for a coffee. You play.'],
+        ['hr 800x300', { width: 800, height: 300 }, 3, 'Idem po kavu. Igraj ti.'],
+    ] as const)('editor 16 (fix round 1): at dalje (%s), Stipe\'s compact handover in the strip has its tail on its bottom edge at the left end, toward my plate under it, not on its side, level with Ana\'s', (_, size, dpr, line) => atDpr(dpr, () => {
+        // as at dalje: Ivo's "Dalje." and Stipe's handover in the strip, the plates drawn (R75)
+        const undo = standInPlates()
+        onTestFinished(undo)
+        renderBoard({ state: ivoPassed(), me: 'ti', viewport: size, coach: lesson({ bubbles: [voice('bid:0', 'ivo', 'Dalje.'), voice('1', 'ti', line)] }) })
+        const [one] = bubbleOf('ti')
+        const place = one.closest<HTMLElement>('.board-lesson__strip')!
+        expect(one.dataset.place).toBe('strip')
+        expect(place).toHaveAttribute('data-form', 'compact')
+        expect(one.dataset.tail).toBe('down-left')
+        // my plate is under the strip and in its left third: the bottom edge, at its left end, faces it
+        const plate = screen.getByTestId('seat-ti').style
+        const [x, y, w, h] = rect(place).map(Number.parseFloat)
+        const cx = Number.parseFloat(plate.left) + (plate.transform.includes('translateX(-100%)') ? -30 : 30)
+        const cy = Number.parseFloat(plate.top) + 13
+        expect(cy, `plate ${cx},${cy}; strip ${x},${y} ${w}x${h}`).toBeGreaterThan(y + h)
+        expect(cx).toBeLessThan(x + w / 3)
     }))
 
     test('editor 16: board.css draws a tail over or under a bubble at that edge\'s end, the bubble at that end of its place', () => {
@@ -2828,6 +2848,157 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
         expect(rect(leaving!.closest('.board-lesson__strip')!)).toEqual(before)
         // the new bubble in the new room
         expect(rect(bubbleOf('mara')[0].closest('.board-lesson__strip')!)).not.toEqual(before)
+    })
+
+    test('R73 (fix round 1): a bubble that comes to a strip in place enters it, newest on top (R78): the strip and its older bubble stay the same nodes, the older one never shown twice and never fading in again, its strip keeping its box (375x812 at the hand result, the strip over the sheet holding two rows)', async () => {
+        vi.useFakeTimers()
+        const undo = standInPlatesAndSheet({ x: 0, y: 580.4, w: 375, h: 231.6 })
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const said = [voice('a', 'ivo', 'Dalje.')]
+            const { rerenderWith } = renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: UPRIGHT, coach: lesson({ goal: goalLine, bubbles: said }) })
+            // (settled: the plates measured, any strip laid out before that gone)
+            await advance(500)
+            const [older] = bubbleOf('ivo')
+            const strip = older.closest<HTMLElement>('.board-lesson__strip')!
+            const box = rect(strip)
+            const opacity = (one: HTMLElement) => Number(one.style.opacity === '' ? 1 : one.style.opacity)
+            // every copy of Ivo's line on the board, shown or leaving: one, at full opacity, in that strip
+            const ivos = () => [...document.querySelectorAll<HTMLElement>('.board-lesson__bubble')].filter((one) => one.dataset.seat === 'ivo')
+            const once = () => {
+                expect(ivos()).toEqual([older])
+                expect(opacity(older)).toBe(1)
+                expect(older.closest('.board-lesson__strip')).toBe(strip)
+                expect(document.querySelectorAll('.board-lesson__strip')).toHaveLength(1)
+            }
+            once()
+
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [...said, voice('b', 'mara', 'Dalje.')] }) })
+            const [newer] = bubbleOf('mara')
+            expect(newer.closest('.board-lesson__strip')).toBe(strip)
+            // newest on top (R78), fading in from 0 where it comes, over no copy of the older one
+            expect([...strip.children].filter((one) => one.classList.contains('board-lesson__bubble'))).toEqual([newer, older])
+            expect(opacity(newer)).toBe(0)
+            once()
+            for (let t = 0; t < 320; t += 16) {
+                await advance(16, 16)
+                once()
+            }
+            await advance(500)
+            once()
+            expect(opacity(newer)).toBe(1)
+            expect(rect(strip)).toEqual(box)
+        } finally {
+            undo()
+        }
+    })
+
+    test.each([
+        // (the hand result as Chromium lays it out at 375x553)
+        ['375x553 at the hand result', { width: 375, height: 553 }, { x: 0, y: 321, w: 375, h: 232 }],
+        ['375x812 in play: R51 takes the compact form for the two, so the strip is a new one in place', UPRIGHT, null],
+    ] as const)('R73 (fix round 1): where a second line moves its strip, the line already on show is drawn once: its copy in the leaving strip goes at once, the new strip shows it at once in its new row, never fading in or out over itself (padanje: Ivo\'s "Pad!", then Mara\'s line; %s)', (_, size, sheet) => atDpr(2, async () => {
+        vi.useFakeTimers()
+        const undo = sheet ? standInPlatesAndSheet(sheet) : standInPlates()
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const state = sheet ? tableState(find(playTable(), 'window-open')) : inPlay()
+            const [padLine, maraLine] = hr.guide.beat.padanje
+            const pad = voice('beat:13:0', 'ivo', padLine)
+            const { rerenderWith } = renderBoard({ state, me: 'ti', viewport: size, coach: lesson({ goal: goalLine, bubbles: [pad] }) })
+            await advance(500)
+            const was = bubbleOf('ivo')[0].closest<HTMLElement>('.board-lesson__strip')!
+            const before = [rect(was), was.dataset.form]
+            const opacity = (one: HTMLElement) => Number(one.style.opacity === '' ? 1 : one.style.opacity)
+            // every copy of Ivo's line the board draws
+            const drawn = () => [...document.querySelectorAll<HTMLElement>('.board-lesson__bubble')].filter((one) => one.dataset.seat === 'ivo' && one.style.visibility !== 'hidden')
+
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [pad, voice('beat:13:1', 'mara', maraLine)] }) })
+            const [mara] = bubbleOf('mara')
+            const now = mara.closest<HTMLElement>('.board-lesson__strip')!
+            // the strip moved (a new place or form): a new strip, the old one leaving with what it had (R73)
+            expect(now).not.toBe(was)
+            expect([rect(now), now.dataset.form]).not.toEqual(before)
+            expect(was.isConnected).toBe(true)
+            const [ivo] = bubbleOf('ivo')
+            expect([...now.children].filter((one) => one.classList.contains('board-lesson__bubble'))).toEqual([mara, ivo])
+            // Mara's line comes in from 0; Ivo's is drawn once, at full opacity, throughout
+            expect(opacity(mara)).toBe(0)
+            for (let t = 0; t < 320; t += 16) {
+                expect(drawn()).toEqual([ivo])
+                expect(opacity(ivo)).toBe(1)
+                await advance(16, 16)
+            }
+            await advance(500)
+            expect(was.isConnected).toBe(false)
+            expect(drawn()).toEqual([ivo])
+            expect(opacity(mara)).toBe(1)
+        } finally {
+            undo()
+        }
+    }))
+
+    test('R73 (fix round 1, guard): a line that leaves as its strip moves still fades where it was: only a line the strips show now is dropped from a leaving strip (360x640 in play: Mara\'s line takes the stacked form alone, Ivo\'s "Pad!" leaves)', () => atDpr(3, async () => {
+        vi.useFakeTimers()
+        const undo = standInPlates()
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const [padLine, maraLine] = hr.guide.beat.padanje
+            const pad = voice('beat:13:0', 'ivo', padLine)
+            const { rerenderWith } = renderBoard({ state: inPlay(), me: 'ti', viewport: { width: 360, height: 640 }, coach: lesson({ goal: goalLine, bubbles: [pad] }) })
+            await advance(500)
+            const [ivo] = bubbleOf('ivo')
+            const was = ivo.closest<HTMLElement>('.board-lesson__strip')!
+            const box = rect(was)
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [pad, voice('beat:13:1', 'mara', maraLine)] }) })
+            expect(bubbleOf('mara')[0].closest('.board-lesson__strip')).not.toBe(was)
+            expect(bubbleOf('ivo')).toEqual([])
+            expect(was.contains(ivo) && ivo.hasAttribute('data-leaving')).toBe(true)
+            expect(ivo.style.visibility).not.toBe('hidden')
+            // as drawn: its own opacity and its strip's
+            const opacity = (one: HTMLElement) => Number(one.style.opacity === '' ? 1 : one.style.opacity)
+            const out: number[] = []
+            for (let t = 0; t < 320; t += 16) {
+                await advance(16, 16)
+                if (!ivo.isConnected) break
+                expect(rect(was)).toEqual(box)
+                out.push(opacity(ivo) * opacity(was))
+            }
+            expect(out.some((one) => one > 0.05 && one < 0.95), `${out}`).toBe(true)
+            await advance(500)
+            expect(ivo.isConnected).toBe(false)
+        } finally {
+            undo()
+        }
+    }))
+
+    test('R73 (fix round 1, guard): a strip that comes again where one is still leaving is a new strip: the leaving one keeps its bubble where it was, the new one shows its own (375x812 at the hand result, the learn-beat case)', async () => {
+        vi.useFakeTimers()
+        const undo = standInPlatesAndSheet({ x: 0, y: 580.4, w: 375, h: 231.6 })
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const { rerenderWith } = renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: UPRIGHT, coach: lesson({ goal: goalLine, bubbles: [voice('a', 'mara', 'Dalje.')] }) })
+            await advance(500)
+            const [first] = bubbleOf('mara')
+            const was = first.closest<HTMLElement>('.board-lesson__strip')!
+            const box = rect(was)
+            // her line goes (its strip starts to fade) and her next comes before that fade ends
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [] }) })
+            await advance(16, 16)
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [voice('b', 'mara', 'Ivo je varao.')] }) })
+            const [next] = bubbleOf('mara')
+            const now = next.closest<HTMLElement>('.board-lesson__strip')!
+            expect(now).not.toBe(was)
+            expect(rect(now)).toEqual(box)
+            expect(was.contains(first) && first.hasAttribute('data-leaving')).toBe(true)
+            expect(rect(was)).toEqual(box)
+            await advance(500)
+            expect(was.isConnected).toBe(false)
+            expect(bubbleOf('mara')).toEqual([next])
+            expect(Number(next.style.opacity === '' ? 1 : next.style.opacity)).toBe(1)
+        } finally {
+            undo()
+        }
     })
 
     /**
@@ -2943,6 +3114,64 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
             const [, stripTop] = rect(one.closest('.board-lesson__strip')!).map(Number.parseFloat)
             expect(lifted).toBeLessThan(top)
             expect(stripTop).toBeGreaterThanOrEqual(lifted + liftedH)
+        } finally {
+            undo()
+        }
+    }))
+
+    test('item 5 (fix round 1, guard): with motion, the goal lifting off the sheet as a bubble comes is the same goal, moved there (layout, spring.ui), not a cross-fade', () => atDpr(2, async () => {
+        vi.useFakeTimers()
+        const undo = standInPlatesAndSheet({ x: 0, y: 580.4, w: 375, h: 231.6 })
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const { rerenderWith } = renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: UPRIGHT, coach: lesson({ goal: goalLine }) })
+            await advance(500)
+            const sunk = goal()
+            const [, top] = rect(sunk).map(Number.parseFloat)
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [voice('1', 'mara', en.guide.beat.foulFound[0])] }) })
+            expect(goal()).toBe(sunk)
+            expect(document.querySelectorAll('.board-lesson__goal')).toHaveLength(1)
+            expect(Number.parseFloat(rect(sunk)[1])).toBeLessThan(top)
+        } finally {
+            undo()
+        }
+    }))
+
+    test('item 5 under reduced motion (fix round 1): the goal lifting off the sheet as a bubble comes is opacity alone, never a transform (tokens.ts: fade out, jump, fade in): the sunk goal fades out where it was, the lifted one fades in where it goes', () => atDpr(2, async () => {
+        vi.useFakeTimers()
+        const undo = standInPlatesAndSheet({ x: 0, y: 580.4, w: 375, h: 231.6 })
+        try {
+            const goalLine = goalOf('Prijavi prekršaj.', 'Ivo je rezao, a imao je Tref.')
+            const { rerenderWith } = renderBoard({ state: tableState(find(playTable(), 'window-open')), viewport: UPRIGHT, coach: lesson({ goal: goalLine }) }, { reducedMotion: 'always' })
+            await advance(500)
+            const sunk = goal()
+            const at = rect(sunk)
+            const opacity = (one: HTMLElement) => Number(one.style.opacity === '' ? 1 : one.style.opacity)
+            const goals = () => [...document.querySelectorAll<HTMLElement>('.board-lesson__goal')]
+            rerenderWith({ coach: lesson({ goal: goalLine, bubbles: [voice('1', 'mara', en.guide.beat.foulFound[0])] }) })
+            // a new goal where it goes, coming in from 0; the sunk one still there, where it was, going
+            const lifted = goal()
+            expect(lifted).not.toBe(sunk)
+            expect(Number.parseFloat(rect(lifted)[1])).toBeLessThan(Number.parseFloat(at[1]))
+            expect(goals()).toHaveLength(2)
+            expect(opacity(lifted)).toBe(0)
+            const out: number[] = []
+            const into: number[] = []
+            for (let t = 0; t < 160; t += 16) {
+                await advance(16, 16)
+                goals().forEach((one) => expect(one.style.transform ?? '').not.toMatch(/translate|scale/))
+                if (sunk.isConnected) {
+                    expect(rect(sunk)).toEqual(at)
+                    out.push(opacity(sunk))
+                }
+                into.push(opacity(lifted))
+            }
+            // both by the 75-ms fade: part way at some frame, and done after it
+            expect(out.some((one) => one > 0.05 && one < 0.95), `${out}`).toBe(true)
+            expect(into.some((one) => one > 0.05 && one < 0.95), `${into}`).toBe(true)
+            into.slice(1).forEach((one, i) => expect(one).toBeGreaterThanOrEqual(into[i]))
+            expect(into.at(-1)).toBe(1)
+            expect(sunk.isConnected).toBe(false)
         } finally {
             undo()
         }
