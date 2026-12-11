@@ -39,8 +39,9 @@ const sides = (text: string | undefined): [number, number, number, number] => {
     return [a, b, c, d]
 }
 
-// the whole board renders in every test: slower than a 5-s default on a busy machine
-vi.setConfig({ testTimeout: 20_000 })
+// the whole board renders in every test, and the lesson's rooms are worked out on it: slower than a 5-s default on a busy
+// machine, and on CI's slower runners with the files in parallel (final review I2) 30 s a test
+vi.setConfig({ testTimeout: 30_000 })
 
 beforeEach(async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)

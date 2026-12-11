@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
 import { LEAST_ROW, STRIP_ROW, SUB_W, UNDER_GOAL, coachRooms, deckForm, deckKit, deckRoom, lessonScale, pileBoxes, type LessonAt, type LessonRooms } from './coachRooms'
 import { CLEAR, EDGE, largest, obstacles, type Box } from './coachSpot'
 import { declaredStep, seatBoxes, seatSpot } from './seatSpot'
@@ -7,6 +7,10 @@ import { boundsOf, fanPlaces, hudBoxes, pilePlaces, tableTargets, trickCentre, t
 import { BID } from './coachSpot'
 import { DESKTOP_GOAL_HEIGHT, goalDensity } from './coach'
 import type { SeatModel } from './model/boardModel'
+
+// each test works out the lesson's rooms at many windows and moments, a deck plan each (tens of ms at the smallest): slower
+// than a 5-s default on a busy machine, and on CI's slower runners with the files in parallel (final review I2) 30 s a test
+vi.setConfig({ testTimeout: 30_000 })
 
 // the redesign's checked windows (spec §7.3, §8): desktop, upright and sideways phones at the visual scenes' sizes,
 // board-fit's tightest upright, sideways and short-desktop windows, its mid-size upright phones and 812×375 at @2
@@ -484,9 +488,13 @@ describe('coachRooms: the lesson\'s goal line, bubble strip and deck on board-fi
         }
     })
 
-    test('it is pure: the same layout and moment give the same rooms', () => {
+    test('it is pure: the same layout and moment give the same rooms, worked out afresh or kept', () => {
+        // (final review I2) a warm call, its deck plan and its rooms kept, against a cold one on a new layout of the same
+        // window: one new layout a window, not one a moment, so a window's deck plan is worked out once more, not four times
         for (const layout of layouts) {
-            for (const at of AT) expect(roomsAt(layout, at), `${name(layout)} ${at}`).toEqual(roomsAt(layoutFor(layout.viewport), at))
+            const cold = layoutFor(layout.viewport)
+            roomsAt(layout, 'play')
+            for (const at of AT) expect(roomsAt(layout, at), `${name(layout)} ${at}`).toEqual(roomsAt(cold, at))
         }
     })
 })
