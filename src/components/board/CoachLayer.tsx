@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type Ref, type RefObject } from 'react';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { fade, spring, stagger } from '../../motion/tokens';
 import { cardPoints } from '../info/rulesData';
@@ -126,11 +126,14 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // only, R71's second choice where the line reads whole only there (800×300)
     // (Task 11.7c) the goal keeps 8 px off the seats' plates and chips as drawn (R75)
     const offFans = useMemo(() => coachRooms(layout, at, sheet, panels.deck.length ? [...panels.all, ...panels.deck] : panels.all, { plates: panels.plates, seats: panels.seats }), [layout, at, sheet, panels]);
-    const overFans = useMemo(() => (offFans.covers ? coachRooms(layout, at, sheet, panels.all, { offFans: false, deckPanels: panels.deck, plates: panels.plates, seats: panels.seats }) : offFans), [offFans, layout, at, sheet, panels]);
+    // (final review I1) the rooms over the fan and the bubbles' own are worked out only where the goal's rooms leave a line
+    // cut, each about as dear as the goal's (on a slow phone held sideways, a long task as the declaration moment's bubbles
+    // come): once per layout, moment, sheet and panels, when first asked for. Null where they are the goal's
+    const overFans = useLazy(() => (offFans.covers ? coachRooms(layout, at, sheet, panels.all, { offFans: false, deckPanels: panels.deck, plates: panels.plates, seats: panels.seats }) : null), [offFans, layout, at, sheet, panels]);
     // R75 binds the goal alone, the bubbles keep R71: a line the goal's rooms cut may take the goal's place (R19) in the
     // rooms as the deck's rules have them, over the seat the lesson takes (R34), as before (667×323 in play, 851×329 at the
     // result). Where nothing is laid out (jsdom) they are the goal's
-    const theirs = useMemo(() => (panels.plates ? coachRooms(layout, at, sheet, panels.deck.length ? [...panels.all, ...panels.deck] : panels.all, { bubbles: true }) : offFans), [offFans, layout, at, sheet, panels]);
+    const theirs = useLazy(() => (panels.plates ? coachRooms(layout, at, sheet, panels.deck.length ? [...panels.all, ...panels.deck] : panels.all, { bubbles: true }) : null), [layout, at, sheet, panels]);
     const blocked = useMemo(() => lessonObstacles(layout, at, sheet, panels.all), [layout, at, sheet, panels]);
     const shown = useShownBubbles(coach.bubbles);
     // the seats whose bubble stays at the seat, and where by its plate (Task 10d, S3): off a phone, not a seat the lesson
@@ -277,11 +280,13 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
     // R71: the fan-free rooms where every bubble shown reads whole there, else the rooms over the ruled fan where it reads
     // whole there, else the fan-free ones
     const off = layOut(offFans, anchorsOff);
-    const over = off.whole || overFans === offFans ? null : layOut(overFans, anchorSeats(model, targets, layout, overFans, bubbleBlocked));
+    const overRooms = off.whole ? null : overFans();
+    const over = overRooms && layOut(overRooms, anchorSeats(model, targets, layout, overRooms, bubbleBlocked));
     const fans = over?.whole ? over : off;
     // (then the bubbles' own rooms, where they read whole there and no goal shows in them: it steps aside for them, R19, or
     // there is none at the moment; and where they meet no plate drawn but those of the seat they take, R34: editor 15)
-    const own = fans.whole || theirs === offFans ? null : layOut(theirs, anchorSeats(model, targets, layout, theirs, bubbleBlocked));
+    const ownRooms = fans.whole ? null : theirs();
+    const own = ownRooms && layOut(ownRooms, anchorSeats(model, targets, layout, ownRooms, bubbleBlocked));
     const taken = blocked.filter((b) => b.of !== undefined && b.of === own?.rooms.covers);
     const clear = own && [...own.near, ...(own.away ? [own.away] : [])].every(({ room }) => !(panels.plates ?? []).some((plate) => meets(boxOf(room), boxOf(plate)) && !taken.some((b) => meets(boxOf(plate), b))));
     const { rooms, goal, roomDensity, anchorOf, atSeats, near, away, awayBubbles, replaced, goalShown, shrunk } = own?.whole && (own.replaced || !own.goal) && clear ? own : fans;
@@ -386,6 +391,22 @@ export function CoachLayer({ coach, model, targets, layout, where, docked, momen
 
 /** A strip by its speaker holds one bubble, as the model placed it: nothing to re-measure. */
 const noFit = () => {};
+/**
+ * A value worked out at most once for the same `deps`, as useMemo's, and only when a render first asks for it (final
+ * review I1: rooms a render may not need). For pure work only: the same deps give the same value.
+ */
+function useLazy<T>(make: () => T, deps: DependencyList): () => T {
+    // (a cell per deps; `make` reads nothing but them)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const cell = useMemo(() => ({ made: false, value: undefined as T }), deps);
+    return () => {
+        if (!cell.made) {
+            cell.value = make();
+            cell.made = true;
+        }
+        return cell.value;
+    };
+}
 /**
  * A strip's place (R73): where it is, how wide and in which form. A new place is a new strip; the one before leaves with
  * its bubbles where they were, as they were laid out. The away strip is keyed by it and the time it came there, so a

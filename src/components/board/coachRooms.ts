@@ -493,9 +493,31 @@ function deckSpots(layout: Layout, within: Box, boxes: Box[], corners: Corner[],
  */
 export function coachRooms(layout: Layout, at: LessonAt, sheet?: Rect, panels: readonly Rect[] = [], { offFans = true, deckPanels = [], plates, seats, bubbles }: RoomOptions = {}): LessonRooms {
     const shown: Panels = panels.length || deckPanels.length ? { all: panels, deck: deckPanels } : NO_PANELS;
-    const [rooms, made] = deckRooms(layout, at, sheet, shown, offFans);
+    const [rooms, made] = deckRoomsOnce(layout, at, sheet, shown, offFans);
     return bubbles ? rooms : goalBeside(layout, at, sheet, rooms, made, shown, offFans, plates, seats);
 }
+
+/**
+ * deckRooms, worked out once for the same layout, moment, sheet, panels and fan preference (final review I1): the
+ * bubbles' rooms (`bubbles`) are the very rooms the goal's are decided from, and a change of the plates alone leaves
+ * them as they were. Pure, so the same inputs give the same rooms: the last few of each layout are kept, by their exact
+ * values.
+ */
+function deckRoomsOnce(layout: Layout, at: LessonAt, sheet: Rect | undefined, panels: Panels, offFans: boolean): [LessonRooms, Only] {
+    const key = `${at}|${sheet ? rectKey(sheet) : ''}|${panels.all.map(rectKey).join(';')}|${panels.deck.map(rectKey).join(';')}|${offFans}`;
+    let known = decided.get(layout);
+    if (!known) decided.set(layout, (known = new Map()));
+    const kept = known.get(key);
+    if (kept) return kept;
+    const made = deckRooms(layout, at, sheet, panels, offFans);
+    known.set(key, made);
+    if (known.size > DECIDED_KEPT) known.delete(known.keys().next().value!);
+    return made;
+}
+const decided = new WeakMap<Layout, Map<string, [LessonRooms, Only]>>();
+/** How many deck rooms a layout keeps (a hand's panels: the declaration moment's four bubbles, the prompt, the banner). */
+const DECIDED_KEPT = 16;
+const rectKey = (r: Rect) => `${r.x},${r.y},${r.w},${r.h}`;
 
 /**
  * The goal and its strip beside the deck's room (Task 11.7c), by the goal's rules (GoalRules). Where they leave no room,
@@ -1013,19 +1035,34 @@ function arrangeIn(layout: Layout, at: LessonAt, sheet: Rect | undefined, prefer
                         // the deck in the form that shows the most of it (deckKit, R76), free before on the seat's place; beside a
                         // decided deck, that one where the goal and its strip leave it
                         const kept = only && offered && !taken.some((one) => meets(one, boxOf(offered))) ? offered : null;
-                        const deck = only ? kept : [{ within: bounds, boxes: allD }, ...(cover ? [{ within: area, boxes: restD }] : [])]
-                            .flatMap(({ within, boxes }) => kit.forms.map((form, i) => {
-                                const one = largest(within, [...boxes, ...taken], form.w, form.h);
-                                return one && { i, deck: { x: one.x0, y: one.y0, w: form.w, h: form.h } };
-                            }))
-                            .filter((one): one is { i: number; deck: Rect } => one !== null)
-                            .reduce<{ i: number; deck: Rect } | null>((most, one) => (most === null || one.i < most.i ? one : most), null)?.deck;
+                        const deck = only ? kept : mostShown([{ within: bounds, boxes: allD }, ...(cover ? [{ within: area, boxes: restD }] : [])], taken);
                         if (deck) out.push(placed({ goal, strip, deck }));
                     }
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * The deck's room in the form that shows the most of it (deckKit's order), off `taken`: the first form any of `places`
+     * holds, the earlier place where two hold the same form. Each place tries only the forms before the best one found so
+     * far (final review I1: the same room as trying them all, without the rest of `largest`'s searches, about six of seven
+     * on a phone held sideways as the declaration moment's bubbles come).
+     */
+    function mostShown(places: { within: Box; boxes: Box[] }[], taken: Box[]): Rect | undefined {
+        let best: { i: number; deck: Rect } | null = null;
+        for (const { within, boxes } of places) {
+            for (let i = 0; i < (best?.i ?? kit.forms.length); i++) {
+                const form = kit.forms[i];
+                const one = largest(within, [...boxes, ...taken], form.w, form.h);
+                if (one) {
+                    best = { i, deck: { x: one.x0, y: one.y0, w: form.w, h: form.h } };
+                    break;
+                }
+            }
+        }
+        return best?.deck;
     }
 
     /**
