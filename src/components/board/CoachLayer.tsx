@@ -1,3 +1,14 @@
+/*
+ * Where this file's comments cite a reason (final review I4): the IDs resolve in Škola bele redesign's record, in the
+ * owner's notes (the stiglja-notes repository, sdd/2026-11-13-skola-bele-redesign/):
+ * - "R1"–"R99" (also written "Ruling R22") are the redesign's rulings, one line each in rulings.md;
+ * - "§" numbers, and "spec", are the design spec there (2026-11-13-skola-bele-redesign-design.md);
+ * - "editor N" are the editor reviews' findings, and task IDs ("Task 11.7c", "fix round 1", "item 8", "C1", "M4a", "S3")
+ *   the plan's tasks (plan.md) and their reviews' findings; the rulings name them where they decided something.
+ * That R-namespace is the redesign's own. It is not the board-fit spec's ("Ruling R…", "R-31" in board-fit's comments),
+ * nor the open beta's: its rulings are written here without the R ("Ruling 69", "Rulings 87/89/92"), as the design spec
+ * cites the ones it keeps.
+ */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type Ref, type RefObject } from 'react';
 import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from 'motion/react';
 import { fade, spring, stagger } from '../../motion/tokens';
