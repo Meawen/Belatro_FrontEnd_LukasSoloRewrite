@@ -981,6 +981,11 @@
     background: var(--material-ink);
     pointer-events: none;
 }
+/* a goal whose lines outgrow its box after every step (CoachLayer's data-clip, marked data-truncated: final review item 8)
+   is clipped at its box, so no line draws outside it */
+.board-lesson__goal[data-clip] {
+    overflow: clip;
+}
 /* upright it sits right on the lesson strip under it */
 .board-lesson__goal[data-strip] {
     justify-content: flex-end;

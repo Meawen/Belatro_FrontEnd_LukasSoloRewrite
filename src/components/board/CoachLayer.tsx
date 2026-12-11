@@ -447,7 +447,9 @@ const appear = (reduced: boolean): Pick<HTMLMotionProps<'div'>, 'initial' | 'ani
  * 4c), no longer `coach-goal`. Its title steps down a type size till its first line reads whole (R74, `data-step`); where
  * its title or sub-line is cut even so (an ellipsis, the last resort), `tight` leaves the sub-line out, or it outgrows its
  * box (spills), it says so: `data-truncated`, for fit-check; and where its room meets a plate or chip (`overPlate`, final
- * review I3), `data-truncated="plate"`.
+ * review I3), `data-truncated="plate"`. Its text never draws outside its box (final review item 8): a short goal whose
+ * lines run out of it steps down to tight (its sub-line left out, marked), and one that still outgrows it is clipped
+ * there (`data-clip`, marked too).
  */
 function Goal({ room, density, least = 'display', onStrip, moves = false, replaced, reduced, cards, overPlate = false, children }: {
     room: Rect;
@@ -474,15 +476,19 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
     const present = useIsPresent();
     const box = useRef<HTMLDivElement>(null);
     const [truncated, setTruncated] = useState(false);
-    const tight = density === 'tight';
-    const tightNow = useRef(tight);
-    tightNow.current = tight;
+    // (item 8) its lines outgrow its box after every step: clipped at its box
+    const [clipped, setClipped] = useState(false);
     // R74: the title's first step, display where the density is roomy, else title, or the least it may take
     const start = Math.max(density === 'roomy' ? 0 : 1, TITLE_STEPS.indexOf(least));
-    const [fit, setFit] = useState({ key: '', step: start });
+    // the title's step, and (item 8) whether a short goal left its sub-line out: it shows tight
+    const [fit, setFit] = useState({ key: '', step: start, drop: false });
     const step = Math.max(fit.step, start);
-    const now = useRef({ fit, start });
-    now.current = { fit, start };
+    const shown = density === 'short' && fit.drop ? 'tight' : density;
+    const tight = shown === 'tight';
+    const tightNow = useRef(tight);
+    tightNow.current = tight;
+    const now = useRef({ fit, start, density });
+    now.current = { fit, start, density };
     const fonts = useRef(0);
     const [backings, back] = useBackings(cards);
     // the mark and the backings follow the layout as it is now (each bails out when nothing changed, so it never loops).
@@ -491,21 +497,29 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
     const measure = useCallback(() => {
         const frame = box.current;
         if (!frame) return;
-        const { fit: was, start: from } = now.current;
+        const { fit: was, start: from, density: given } = now.current;
         const key = `${from}|${frame.clientWidth}|${fonts.current}|${frame.textContent ?? ''}`;
         if (was.key !== key) {
-            setFit({ key, step: from });
+            setFit({ key, step: from, drop: false });
             return;
         }
         const parts = [...frame.querySelectorAll<HTMLElement>('.board-goal__title, .board-goal__sub')];
         const cut = (part: HTMLElement) => part.scrollWidth > part.clientWidth + 0.5 || part.scrollHeight > part.clientHeight + 0.5;
         const title = parts.find((part) => part.classList.contains('board-goal__title'));
         if (title && cut(title) && Math.max(was.step, from) < TITLE_STEPS.length - 1) {
-            setFit({ key, step: Math.max(was.step, from) + 1 });
+            setFit({ key, step: Math.max(was.step, from) + 1, drop: was.drop });
+            return;
+        }
+        // (item 8) a short goal whose lines run out of its box (its title on two rows at callout: 851×329's challenge, hr
+        // 667×323's followSuit) leaves its sub-line out, tight's marked cut, before anything is clipped
+        const over = spills(frame);
+        if (over && given === 'short' && !was.drop) {
+            setFit({ ...was, drop: true });
             return;
         }
         const dropped = tightNow.current && parts.some((part) => part.classList.contains('board-goal__sub'));
-        setTruncated(dropped || parts.some(cut) || spills(frame));
+        setTruncated(dropped || parts.some(cut) || over);
+        setClipped(over);
         back(frame, GOAL_TEXT);
     }, [back]);
     // after every render (the goal, its density, its room), the goal's own content observed for what comes after
@@ -546,9 +560,10 @@ function Goal({ room, density, least = 'display', onStrip, moves = false, replac
         <m.div
             ref={box}
             data-testid={present ? 'coach-goal' : undefined}
-            data-density={density}
+            data-density={shown}
             data-step={TITLE_STEPS[step]}
             data-truncated={overPlate ? 'plate' : truncated || undefined}
+            data-clip={clipped || undefined}
             data-strip={onStrip || undefined}
             data-replaced={replaced || undefined}
             aria-hidden={replaced || !present || undefined}

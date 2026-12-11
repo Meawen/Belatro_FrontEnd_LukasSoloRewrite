@@ -553,11 +553,32 @@ function goalBeside(layout: Layout, at: LessonAt, sheet: Rect | undefined, rooms
     // deck on that seat's place still takes it, R40)
     const seat = seatOf(layout);
     const deckOn = lessonObstacles(layout, at, sheet, panels.all).some((b) => b.of === seat && meets(boxOf(rooms.deck), b)) ? seat : null;
-    if (sameRect(beside.deck, rooms.deck) && beside.goal.w > 0) return { ...beside, covers: beside.covers ?? deckOn };
     const drawn = (plates ?? []).map((b) => ({ x0: b.x - PLATE_CLEAR, x1: b.x + b.w + PLATE_CLEAR, y0: b.y - PLATE_CLEAR, y1: b.y + b.h + PLATE_CLEAR }));
+    // (final review item 8a) sideways at the result, where beside the deck the goal has only the R14 tier's room (under
+    // 200 wide), the room the deck's rules give it, ended 8 px over the first plate or chip under it (R75), where that is
+    // wider and holds the goal at the compact density at least, on no other seat: 915×332's challenge, the felt over Ana's
+    // plate, 164 wide as at dc473be, where beside the deck and the sheet it had 115 and was cut
+    const ended = at === 'result' && layout.kind === 'landscape' && plates && beside.goal.w > 0 && beside.goal.w < GOAL.w && sameRect(beside.deck, rooms.deck)
+        ? endedOver(rooms.goal, drawn) : null;
+    if (ended && ended.w > beside.goal.w && ended.h >= goalHeights(lessonScale(layout)).compact && (rooms.covers === null || rooms.covers === beside.covers)) {
+        return { ...rooms, goal: ended, strip: null, covers: rooms.covers ?? deckOn };
+    }
+    if (sameRect(beside.deck, rooms.deck) && beside.goal.w > 0) return { ...beside, covers: beside.covers ?? deckOn };
     const block = [rooms.goal, rooms.strip].filter((one): one is Rect => one !== null && one.w > 0).map(boxOf);
     if (!block.some((one) => drawn.some((b) => meets(one, b)))) return rooms;
     return { ...rooms, goalCut: true };
+}
+
+/** `room` ended over the first of `boxes` it meets (at that box's top), or null where one meets it at its own top. */
+function endedOver(room: Rect, boxes: Box[]): Rect | null {
+    const box = boxOf(room);
+    let bottom = box.y1;
+    for (const b of boxes) {
+        if (!meets(box, b)) continue;
+        if (b.y0 <= box.y0) return null;
+        bottom = Math.min(bottom, b.y0);
+    }
+    return { ...room, h: bottom - room.y };
 }
 
 /** The rooms as the deck's room is decided (R76, Task 11.7b): see coachRooms; and how (`Only`: false where moved). */

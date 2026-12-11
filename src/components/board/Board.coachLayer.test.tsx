@@ -3294,3 +3294,58 @@ describe('final review I3 (ledger C1): where no room beside the deck holds the g
         return () => spies.forEach((spy) => spy.mockRestore())
     }
 })
+
+describe('final review item 8: a goal\'s text never draws outside its box', () => {
+    // a goal as LearnPage builds it (coach.ts): its title, its sub-line and "Zašto?"
+    const goalLine = (
+        <div className="board-goal">
+            <p className="board-goal__title">Prijavi prekršaj.</p>
+            <p className="board-goal__more">
+                <span className="board-goal__sub">Ivo je rezao, a imao je Tref.</span>
+                <button type="button" className="board-goal__why">Zašto?</button>
+            </p>
+        </div>
+    )
+    /**
+     * The goal's box from 100 to 144 and each part's line where the test puts it (jsdom lays nothing out), as the outgrow
+     * test stands them in; board.css's tight density hides the sub-line (display: none: a 0 × 0 box, as a browser gives
+     * it), so with the goal at tight the sub-line has none.
+     */
+    function standInLines(bottoms: Record<string, number>) {
+        const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+            if (this.classList.contains('board-lesson__goal')) return at(100, 144)
+            const part = ['board-goal__title', 'board-goal__sub', 'board-goal__why'].find((one) => this.classList.contains(one))
+            if (part === 'board-goal__sub' && this.closest<HTMLElement>('.board-lesson__goal')?.dataset.density === 'tight') return new DOMRect(0, 0, 0, 0)
+            return part && bottoms[part] !== undefined ? at(bottoms[part] - 18, bottoms[part]) : at(0, 0)
+        })
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('board-lesson__goal') ? 44 : 0 })
+    }
+
+    test('a short goal whose sub-line runs out of its box (its title on two rows at callout: 851x329, hr 667x323) steps down to tight, the sub-line left out and marked, nothing drawn outside it', () => atDpr(2, () => {
+        // 375x553 in play: a short goal (R76, editor 1)
+        standInLines({ 'board-goal__title': 131.5, 'board-goal__sub': 151.7, 'board-goal__why': 125 })
+        renderBoard({ state: playing(), viewport: { width: 375, height: 553 }, coach: lesson({ goal: goalLine }) })
+        expect(goal()).toHaveAttribute('data-density', 'tight')
+        expect(goal()).toHaveAttribute('data-truncated', 'true')
+        // its lines are all in its box now: nothing to clip
+        expect(goal()).not.toHaveAttribute('data-clip')
+    }))
+
+    test('a goal that outgrows its box with no density step left is marked and clipped at its box (board.css: overflow clip), so no line draws outside it', () => {
+        standInLines({ 'board-goal__title': 121, 'board-goal__sub': 161.4, 'board-goal__why': 141.2 })
+        renderBoard({ state: playing(), viewport: UPRIGHT, coach: lesson({ goal: goalLine }) })
+        expect(goal().dataset.density).not.toBe('short')
+        expect(goal()).toHaveAttribute('data-truncated', 'true')
+        expect(goal()).toHaveAttribute('data-clip')
+        expect(value(rule('.board-lesson__goal[data-clip]'), 'overflow')).toBe('clip')
+    })
+
+    test('a goal whose lines are all in its box is neither marked nor clipped, and a short one stays short', () => atDpr(2, () => {
+        standInLines({ 'board-goal__title': 121, 'board-goal__sub': 141.2, 'board-goal__why': 121 })
+        renderBoard({ state: playing(), viewport: { width: 375, height: 553 }, coach: lesson({ goal: goalLine }) })
+        expect(goal()).toHaveAttribute('data-density', 'short')
+        expect(goal()).not.toHaveAttribute('data-truncated')
+        expect(goal()).not.toHaveAttribute('data-clip')
+    }))
+})

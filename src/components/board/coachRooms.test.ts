@@ -1061,3 +1061,24 @@ describe('final review I3 (ledger C1): the goal never vanishes unmarked', () => 
         expect(none.goalCut).toBeUndefined()
     })
 })
+
+describe('final review item 8a: at 915x332 the challenge\'s goal keeps a whole room off every plate', () => {
+    const rect = ([x, y, w, h]: number[]): Rect => ({ x, y, w, h })
+    // hand 1's plates and chips at the challenge as Chromium lays them out on /learn (board coordinates, probed), and its
+    // docked hand result
+    const plates = [[11.97, 291, 118, 26], [11.92, 267, 71, 20], [811.44, 126.61, 47, 26], [509.88, 58, 60, 26], [56.44, 126.61, 53, 26]].map(rect)
+    const sheet = rect([178, 100, 560, 232])
+    const layout = layoutFor({ width: 915, height: 332, dpr: 2.625 })
+    const clear8 = (r: Rect): Box => ({ x0: r.x - 8, x1: r.x + r.w + 8, y0: r.y - 8, y1: r.y + r.h + 8 })
+
+    test('where beside the deck the goal had 115 px by the sheet, it takes the felt over Ana\'s plate (164 wide, as at dc473be), cut 8 px over her plate (R75), at the compact density at least; the deck stays', () => {
+        const rooms = coachRooms(layout, 'result', sheet, [], { plates, seats: [] })
+        expect([rooms.goal.x, rooms.goal.y, rooms.goal.w]).toEqual([8, 58, 164])
+        expect(rooms.goal.h).toBeGreaterThanOrEqual(60)
+        expect(goalDensity(rooms.goal.h)).not.toBe('short')
+        for (const plate of plates) expect(overlap(boxOf(rooms.goal), clear8(plate)), show(boxOf(plate))).toBe(false)
+        expect(overlap(boxOf(rooms.goal), boxOf(sheet))).toBe(false)
+        expect(rooms.goalCut).toBeUndefined()
+        expect(rooms.deck).toEqual(coachRooms(layout, 'result', sheet).deck)
+    })
+})
