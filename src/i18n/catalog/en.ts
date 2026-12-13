@@ -1646,6 +1646,9 @@ export const en = {
         // Try again; a guest's Play again, in the end sheet, with Sign up only
         guestsTitle: 'Lots of players right now',
         guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
+        // the same refusal with no Sign up to offer: signup is full (the button is the waitlist) or the page has no
+        // sign-up button (the waitlist pages). The owner's line (2026-12-13)
+        guestsBodyFull: "Players with an account go first while it's busy. Join the waitlist for a seat, or try again in a few minutes.",
         // anyone refused (NEW_GAMES_PAUSED): the banner on Doma's Play now and a host's Start at a table, with Try again;
         // on Play again, in the end sheet, with no button (Play again is the retry)
         pausedTitle: 'New games are paused for a moment',

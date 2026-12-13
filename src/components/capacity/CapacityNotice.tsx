@@ -8,7 +8,7 @@ export interface CapacityNoticeProps {
     refusal: CapacityRefusal;
     /** Who the page serves: a guest refused while guests wait is offered an account. */
     guest: boolean;
-    /** Signup is full: the account button names the waitlist (Ruling 6). */
+    /** Signup is full: the account button names the waitlist (Ruling 6), and so does the guest line. */
     signupFull?: boolean;
     /** Try again; without it there's no Try again button (a page whose own button is the retry: the end sheet's Play again). */
     onRetry?: () => void;
@@ -55,6 +55,8 @@ export function CapacityNotice({ refusal, guest, signupFull = false, onRetry, on
     const guests = refusal === 'guestsPaused';
     const title = guests ? c.guestsTitle : c.pausedTitle;
     const signUp = guest && guests && onSignUp;
+    // the guest line promises Sign up only where Sign up is the button; otherwise it names the waitlist
+    const body = !guests ? c.pausedBody : signUp && !signupFull ? c.guestsBody : c.guestsBodyFull;
     const box = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const notice = box.current;
@@ -69,7 +71,7 @@ export function CapacityNotice({ refusal, guest, signupFull = false, onRetry, on
             {/* its icon at the title */}
             <Banner tone="info" label={title} className="items-start">
                 <p className="font-semibold">{title}</p>
-                <p className="mt-1 text-text-2">{guests ? c.guestsBody : c.pausedBody}</p>
+                <p className="mt-1 text-text-2">{body}</p>
                 {(signUp || onRetry) && (
                     <div className="mt-3 flex flex-wrap gap-2">
                         {signUp && (

@@ -296,6 +296,7 @@ describe('the catalogs (spec §1.2)', () => {
         expect(hr.capacity).toEqual({
             guestsTitle: 'Puno je igrača',
             guestsBody: 'Dok je gužva, prednost imaju igrači s računom. Registriraj se i igraj odmah, ili pokušaj za par minuta.',
+            guestsBodyFull: 'Dok je gužva, prednost imaju igrači s računom. Upiši se u red za stol ili pokušaj za par minuta.',
             pausedTitle: 'Nove partije su na kratkoj pauzi',
             pausedBody: 'Server je zauzet. Partije koje traju igraju se do kraja. Pokušaj za par minuta.',
             queuePaused: 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.',
@@ -305,6 +306,7 @@ describe('the catalogs (spec §1.2)', () => {
         expect(en.capacity).toEqual({
             guestsTitle: 'Lots of players right now',
             guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
+            guestsBodyFull: "Players with an account go first while it's busy. Join the waitlist for a seat, or try again in a few minutes.",
             pausedTitle: 'New games are paused for a moment',
             pausedBody: 'The server is busy. Games already running carry on. Try again in a few minutes.',
             queuePaused: 'New games are paused for a moment. Your place in the queue is kept for up to 10 minutes.',
@@ -313,6 +315,9 @@ describe('the catalogs (spec §1.2)', () => {
         })
         // the site's own verb (§1.4), as the guest notice's button says it
         expect(hr.capacity.guestsBody).toContain(hr.guest.needsAccount.signUp)
+        // and the waitlist's own name where the button is the waitlist (the owner's line, 2026-12-13)
+        expect(hr.capacity.guestsBodyFull.toLowerCase()).toContain(hr.auth.waitlist.title.toLowerCase())
+        expect(en.capacity.guestsBodyFull).toContain(en.auth.waitlist.submit)
         const codes = (c: typeof en) => [c.errors.codes.GUESTS_PAUSED, c.errors.codes.NEW_GAMES_PAUSED, c.errors.codes.CAPACITY_LIMITS_INVALID]
         expect(codes(hr)).toEqual([
             'Puno je igrača. Pokušaj za par minuta.',

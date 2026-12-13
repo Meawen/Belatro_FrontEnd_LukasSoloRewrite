@@ -33,12 +33,14 @@ describe('CapacityNotice (capacity spec §8)', () => {
         expect(onRetry).toHaveBeenCalledTimes(1)
     })
 
-    test('while signup is full the main button is Red za stol (the waitlist)', () => {
+    test('while signup is full the main button is Red za stol (the waitlist), and the line names it, not Registriraj se', () => {
         setLang('hr')
         render(<CapacityNotice refusal="guestsPaused" guest signupFull onRetry={vi.fn()} onSignUp={vi.fn()} />)
         const notice = screen.getByRole('region', { name: 'Puno je igrača' })
         expect(buttons(notice)).toEqual(['Red za stol', 'Pokušaj ponovno'])
         expect(within(notice).getByRole('button', { name: 'Red za stol' })).toHaveClass('ui-btn--primary')
+        expect(notice).toHaveTextContent('Dok je gužva, prednost imaju igrači s računom. Upiši se u red za stol ili pokušaj za par minuta.')
+        expect(notice).not.toHaveTextContent('Registriraj se i igraj odmah')
     })
 
     test('new games paused: Nove partije su na kratkoj pauzi for everyone, a guest too, with Pokušaj ponovno alone', () => {
@@ -61,12 +63,24 @@ describe('CapacityNotice (capacity spec §8)', () => {
         expect(buttons(notice)).toEqual(['Sign up', 'Try again'])
         unmount()
 
+        // with no sign-up button, the line doesn't promise one: it names the waitlist (the waitlist pages)
+        const waitlistLine = "Players with an account go first while it's busy. Join the waitlist for a seat, or try again in a few minutes."
         const account = render(<CapacityNotice refusal="guestsPaused" guest={false} onRetry={vi.fn()} onSignUp={vi.fn()} />)
-        expect(buttons(screen.getByRole('region', { name: 'Lots of players right now' }))).toEqual(['Try again'])
+        const accountNotice = screen.getByRole('region', { name: 'Lots of players right now' })
+        expect(buttons(accountNotice)).toEqual(['Try again'])
+        expect(accountNotice).toHaveTextContent(waitlistLine)
         account.unmount()
 
+        const page = render(<CapacityNotice refusal="guestsPaused" guest onRetry={vi.fn()} />)
+        const pageNotice = screen.getByRole('region', { name: 'Lots of players right now' })
+        expect(buttons(pageNotice)).toEqual(['Try again'])
+        expect(pageNotice).toHaveTextContent(waitlistLine)
+        page.unmount()
+
         render(<CapacityNotice refusal="guestsPaused" guest signupFull onRetry={vi.fn()} />)
-        expect(buttons(screen.getByRole('region', { name: 'Lots of players right now' }))).toEqual(['Try again'])
+        const fullNotice = screen.getByRole('region', { name: 'Lots of players right now' })
+        expect(buttons(fullNotice)).toEqual(['Try again'])
+        expect(fullNotice).toHaveTextContent(waitlistLine)
     })
 
     test('no Try again without onRetry (where the page has its own retry): the guest line keeps Sign up, the paused line its words', () => {

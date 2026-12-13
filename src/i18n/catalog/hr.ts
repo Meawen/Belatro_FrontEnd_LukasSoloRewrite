@@ -1254,6 +1254,7 @@ export const hr = {
     capacity: {
         guestsTitle: 'Puno je igrača',
         guestsBody: 'Dok je gužva, prednost imaju igrači s računom. Registriraj se i igraj odmah, ili pokušaj za par minuta.',
+        guestsBodyFull: 'Dok je gužva, prednost imaju igrači s računom. Upiši se u red za stol ili pokušaj za par minuta.',
         pausedTitle: 'Nove partije su na kratkoj pauzi',
         pausedBody: 'Server je zauzet. Partije koje traju igraju se do kraja. Pokušaj za par minuta.',
         queuePaused: 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.',
