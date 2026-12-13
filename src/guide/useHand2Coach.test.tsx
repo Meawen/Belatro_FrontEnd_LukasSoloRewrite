@@ -93,6 +93,15 @@ describe("hand 2's coach (open beta §7.3, D-24)", () => {
         expect(got.coach!.marked).toBeUndefined()
     })
 
+    test('S5: hand 2\'s bots keep their own names: its coach names no plate, nor the lesson\'s seat cues', () => {
+        const { rerenderWith } = renderCoach(myPlay())
+        for (const state of [myPlay(), myBid(), theirPlay()]) {
+            rerenderWith(state)
+            expect(got.coach!.names).toBeUndefined()
+            expect(got.coach!.bubbles).toBeUndefined()
+        }
+    })
+
     test('a legal card, a bid, a pass and a challenge go without a warning', async () => {
         const { rerenderWith } = renderCoach(myPlay())
         for (const move of [play(T7), play(T9), ...OTHER_MOVES]) {

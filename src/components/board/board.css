@@ -206,7 +206,8 @@
     font-size: 0.875rem;
 }
 
-/* Seat chips (§5.3.3): ink chips on the felt; the seat to act in the accent */
+/* Seat chips (§5.3.3): ink chips on the felt; the seat to act in the accent. The plate holds Škola bele's speaker cue
+   (its ring, below) */
 .board-seat {
     position: absolute;
     display: flex;
@@ -216,6 +217,7 @@
     white-space: nowrap;
 }
 .board-seat__name {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -228,6 +230,18 @@
 .board-seat__name {
     max-width: 100%;
 }
+/* Škola bele's speaker (Task 10c, M4a): while a seat's bubble shows away from it, a 2-px ring inside its plate in its
+   team's colour, drawn inside the notch (its clip would cut a ring outside). Not the turn's yellow fill, nor the focus
+   ring (a 2-px accent outline outside): a team colour, inside. Seats fades it in and out by opacity */
+.board-seat__speaking {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 2px var(--team-a);
+}
+.board-seat__speaking[data-team="B"] {
+    box-shadow: inset 0 0 0 2px var(--team-b);
+}
 .board-seat__name > * {
     flex-shrink: 0;
 }
@@ -236,6 +250,14 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+/* a plate the coach has named (Škola bele's "Stipe", Seats' PlateName): its old name fades out over the new one in one
+   cell, so neither moves; the plate takes the new width once the old name is gone */
+.board-seat__fade {
+    display: inline-grid;
+}
+.board-seat__fade > * {
+    grid-area: 1 / 1;
 }
 .board-seat__name[data-turn] {
     background: var(--accent);
@@ -898,6 +920,28 @@
     box-shadow: 0 0 0 3px var(--success);
     opacity: 1;
 }
+/* The same ring on my suit buttons (the coach's liftedBids, hand 1's mus) and on Challenge (liftChallenge, the HUD's
+   and the hand-result sheet's), drawn inside as every notched control's ring (§3.4): their notch would clip it
+   outside. On a suit button over its fill; on Challenge as the button's edge, on its notched ::before. A 1-px ink line
+   inside the green parts it from the fill, so it reads at ≥ 3:1 on every suit, Karo's yellow too (Ruling R12). */
+.board-bid__suit[data-marked] {
+    box-shadow: inset 0 0 0 3px var(--success), inset 0 0 0 4px var(--ink);
+}
+/* focus-inside's 2-px outline (3–5 px in, ink on Karo and Tref) would only thicken the ink line: on a ringed suit it
+   moves in to 5–7 px, 1 px of the fill between them, so keyboard focus shows on every suit */
+.board-bid__suit[data-marked]:focus-visible {
+    outline-offset: -7px;
+}
+.board-challenge .ui-btn[data-marked] {
+    --btn-edge: inset 0 0 0 3px var(--success), inset 0 0 0 4px var(--ink);
+}
+/* Škola bele's lift and dim (redesign §5.4): a lifted card is marked and rests −12 px up on its pend layer (Hand.tsx);
+   with a lifted set every other card's art dims, still pressable and named as ever. On the art, as the declarations'
+   dim, not the button, whose 3-D flip layers a filter would flatten. (Under reduced motion a refused card's art dips
+   in opacity instead of sliding: Motion, inline, Hand.tsx.) */
+.board-hand-card[data-dimmed] .ui-card {
+    filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.35)) brightness(.45) saturate(.6);
+}
 .board-coach {
     z-index: var(--z-chips);
 }
@@ -910,4 +954,484 @@
     clip-path: var(--notch-6);
     box-shadow: inset 0 -3px 0 var(--accent-ledge);
     pointer-events: auto;
+}
+/* Škola bele's lesson layer (redesign §5.6–§5.8, §7.3, CoachLayer.tsx): the goal line, the seat bubbles and the deck
+   with Exit, in coachRooms' rooms (inline), with the panel's layer. The region takes no taps: a tap on the goal, a
+   bubble or the deck is a tap on the felt (it skips a hold); only the goal's controls and Exit take taps. */
+.board-lesson__goal {
+    position: absolute;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2px;
+    color: var(--text);
+    text-align: center;
+    text-wrap: balance;
+    /* the goal line is on the felt: a 2-px ink shadow for contrast (§5.7, §6) */
+    text-shadow: 0 2px 0 var(--ink);
+}
+/* lesson text over a card (Task 10f: the seat's place Rulings 87 and 89 let the lesson take, its fan's backs under it)
+   reads on an ink backing behind that line, none over the felt (CoachLayer's useBackings): under its frame's text, over
+   the cards (the goal and the deck panel each isolate their own stacking context) */
+.board-lesson__backing {
+    position: absolute;
+    z-index: -1;
+    background: var(--material-ink);
+    pointer-events: none;
+}
+/* a goal whose lines outgrow its box after every step (CoachLayer's data-clip, marked data-truncated: final review item 8)
+   is clipped at its box, so no line draws outside it */
+.board-lesson__goal[data-clip] {
+    overflow: clip;
+}
+/* upright it sits right on the lesson strip under it */
+.board-lesson__goal[data-strip] {
+    justify-content: flex-end;
+}
+.board-lesson__goal :is(button, a[href]) {
+    pointer-events: auto;
+}
+/* The goal's parts, as the page builds them (coach.ts GoalDensity), laid out by the room's density (Rulings R18, R21):
+   roomy, the title at 1.75rem over the sub-line over "Zašto?"; compact (≤ 60), the title at 1.25rem on one line over
+   the sub-line wrapping to two lines, "Zašto?" after it on its last line; short (≤ 44), the title and "Zašto?" on one
+   row over the sub-line alone on one line, the full width; tight, the title and "Zašto?" alone. The sub-line keeps the
+   footnote size; an ellipsis is the last resort (CoachLayer marks it data-truncated) */
+.board-goal,
+.board-goal__more {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+}
+.board-goal__title {
+    max-width: 100%;
+    margin: 0;
+    color: var(--accent);
+    font-family: var(--font-pix);
+    font-size: 1.75rem;
+    line-height: 1.05;
+    letter-spacing: 0.01em;
+}
+.board-goal__sub {
+    min-width: 0;
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+}
+/* a quiet text button; its hit area reaches 44 px tall, over the goal's own text and the felt */
+.board-goal__why {
+    flex-shrink: 0;
+    margin: -13px -6px;
+    padding: 13px 6px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.board-lesson__goal:not([data-density="roomy"]) .board-goal__title {
+    overflow: hidden;
+    font-size: 1.25rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* compact: the sub-line wraps, two lines at most; "Zašto?" beside its last line */
+.board-lesson__goal[data-density="compact"] .board-goal__more {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 6px;
+}
+.board-lesson__goal[data-density="compact"] .board-goal__sub {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+}
+/* short and tight: the title and "Zašto?" on one row that never wraps, centred by the outer columns; the title gives way
+   (its column shrinks to 0, and its ellipsis is the marked last resort), "Zašto?" stays whole. Short's sub-line has a row
+   of its own, the full width: it spans every column and adds nothing to their widths (contain), so it neither widens
+   the title's column nor narrows itself to the title row's width */
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, max-content) max-content 1fr;
+    align-items: baseline;
+    width: 100%;
+    column-gap: 0;
+    row-gap: 2px;
+}
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__more {
+    display: contents;
+}
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__title {
+    grid-row: 1;
+    grid-column: 2;
+    min-width: 0;
+    margin-right: 6px;
+}
+/* "Zašto?" on the title row, at the goal's top: its 44-px hit area reaches down over the goal's own sub-line rather than
+   up past its top, where a deck room over the goal has Exit's (Task 4c: 844×340's result) */
+.board-lesson__goal:is([data-density="short"], [data-density="tight"]) .board-goal__why {
+    grid-row: 1;
+    grid-column: 3;
+    margin: 0 -6px -26px;
+    padding: 0 6px 26px;
+}
+.board-lesson__goal[data-density="short"] .board-goal__sub {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    overflow: hidden;
+    contain: inline-size;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-lesson__goal[data-density="tight"] .board-goal__sub {
+    display: none;
+}
+/* desktop (Task 10d, S1; the layer's data-scale): the title a type step up, roomy at t-display's size, compact and short
+   at t-title's, at the pixel face's 1.05 (at 1 its glyphs run a pixel past the line: Chromium measures it cut; coach.ts
+   DESKTOP_GOAL_HEIGHT); tight as on phones */
+.board-lesson[data-scale="desktop"] .board-lesson__goal[data-density="roomy"] .board-goal__title {
+    font-size: 2.625rem;
+}
+.board-lesson[data-scale="desktop"] .board-lesson__goal:is([data-density="compact"], [data-density="short"]) .board-goal__title {
+    font-size: 1.75rem;
+}
+/* R74: the title's first line never wraps at display size and never ends in "…" while a smaller size holds it: it steps
+   down (CoachLayer's data-step) display → title → callout (the pixel face at callout's size) on one line, then wraps to
+   two rows at callout; only then its ellipsis, the marked last resort (data-truncated) */
+.board-lesson .board-lesson__goal[data-density="roomy"] .board-goal__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-lesson .board-lesson__goal[data-density="roomy"][data-step="title"] .board-goal__title {
+    font-size: 1.25rem;
+}
+.board-lesson[data-scale="desktop"] .board-lesson__goal[data-density="roomy"][data-step="title"] .board-goal__title {
+    font-size: 1.75rem;
+}
+.board-lesson[data-scale] .board-lesson__goal:is([data-step="callout"], [data-step="wrap"]) .board-goal__title {
+    font-size: 0.9375rem;
+}
+.board-lesson[data-scale] .board-lesson__goal[data-step="wrap"] .board-goal__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+}
+/* a seat's bubble at its bubble spot (seatSpot's bubbleSpot, inline: left, top, the right seat's translate, max-width) */
+.board-lesson__spot {
+    position: absolute;
+    display: flex;
+}
+.board-lesson__bubble {
+    position: relative;
+    min-width: 0;
+}
+.board-lesson__body {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 8px 4px;
+    background: var(--material-ink);
+    color: var(--text);
+    clip-path: var(--notch);
+}
+/* its line breaks into even lines (Task 10c, C2), never one word alone on the last */
+.board-lesson__line {
+    text-wrap: balance;
+}
+/* the pixel tail toward the seat: a 6 × 4 block of the bubble's ink at the corner its seat is at */
+.board-lesson__tail {
+    position: absolute;
+    width: 6px;
+    height: 4px;
+    background: var(--material-ink);
+}
+.board-lesson__tail[data-side="top-left"] { top: -4px; left: 10px; }
+.board-lesson__tail[data-side="top-right"] { top: -4px; right: 10px; }
+.board-lesson__tail[data-side="bottom-left"] { bottom: -4px; left: 10px; }
+.board-lesson__tail[data-side="bottom-right"] { bottom: -4px; right: 10px; }
+/* away from its seat (Task 10c, S3), and beside its plate at its seat (Task 10d), the tail is on the edge facing the
+   speaker's plate (CoachLayer's data-tail), in the 4 px the bubble keeps on that side, so the strip, measuring its
+   bubbles, counts it: up and down at the edge's middle, left and right (4 × 6) by the name's line. The compact form (R51)
+   too, where those 4 px cost it no bubble and no row; where they would, a speaker above or under it has it on the side
+   toward the speaker, at that edge's top or bottom end ("left-top", …) */
+.board-lesson__bubble[data-tail^="up"] { padding-top: 4px; }
+.board-lesson__bubble[data-tail^="down"] { padding-bottom: 4px; }
+.board-lesson__bubble[data-tail^="left"] { padding-left: 4px; }
+.board-lesson__bubble[data-tail^="right"] { padding-right: 4px; }
+.board-lesson__tail[data-side="up"] { top: 0; left: calc(50% - 3px); }
+.board-lesson__tail[data-side="down"] { bottom: 0; left: calc(50% - 3px); }
+/* over or under it at the end nearest its speaker (editor 16), the bubble at that end of its place */
+.board-lesson__tail:is([data-side="up-left"], [data-side="up-right"]) { top: 0; }
+.board-lesson__tail:is([data-side="down-left"], [data-side="down-right"]) { bottom: 0; }
+.board-lesson__tail:is([data-side="up-left"], [data-side="down-left"]) { left: 10px; }
+.board-lesson__tail:is([data-side="up-right"], [data-side="down-right"]) { right: 10px; }
+.board-lesson__tail[data-side^="left"] {
+    top: 8px;
+    left: 0;
+    width: 4px;
+    height: 6px;
+}
+.board-lesson__tail[data-side^="right"] {
+    top: 8px;
+    right: 0;
+    width: 4px;
+    height: 6px;
+}
+.board-lesson__tail[data-side$="-top"] { top: 3px; }
+.board-lesson__tail[data-side$="-bottom"] { top: auto; bottom: 3px; }
+/* the lesson strip (upright, a seat the lesson takes or whose bubble would meet another piece, the declaration moment):
+   under the goal, the newest on top, two at most and as many as fit; where there is none, in the goal room under the goal line, or
+   in the goal's place while the goal fades out (Ruling R19). Its bubbles as wide as their text up to the strip's width,
+   in the middle of the strip, toward their speaker where that is to a side; in the form its place holds (CoachLayer's
+   data-form, R51): stacked, the name over the line, as at a seat; else compact, the name inline before the line, as the
+   bar before Task 10c had it */
+.board-lesson__strip {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+/* a strip bubble grows to its text, never shrunk by the strip: the strip shows as many as fit (CoachLayer). Stacked, one
+   line with a tail above or under it is 45.4 tall (3 + 16.2 + 18.2 + 4, and 4), two 63.6; compact, 25.2 and 43.4. Its
+   line runs to as many rows as its place holds (CoachLayer's --lines, set where the model says it fits whole; past them
+   the clamp's ellipsis is a guard only) */
+.board-lesson__strip .board-lesson__bubble {
+    flex-shrink: 0;
+    max-width: 100%;
+}
+/* a name never pushes its bubble past its place (fit-check's long dev names): it gives way, its ellipsis; the line never
+   does (R48). The cast's names are short */
+.board-lesson__strip[data-form="stacked"] .board-lesson__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-lesson__strip .board-lesson__bubble:is([data-tail^="left"], [data-tail$="-left"]) {
+    align-self: flex-start;
+}
+.board-lesson__strip .board-lesson__bubble:is([data-tail^="right"], [data-tail$="-right"]) {
+    align-self: flex-end;
+}
+.board-lesson__strip[data-form="stacked"] .board-lesson__line {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines, 2);
+    line-clamp: var(--lines, 2);
+}
+/* compact: one flow of footnote text (its own type, so each line box is 18.2: the inherited strut made two lines 50),
+   the name leading it; the same padding as stacked */
+.board-lesson__strip[data-form="compact"] .board-lesson__body {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines, 2);
+    line-clamp: var(--lines, 2);
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-wrap: balance;
+}
+.board-lesson__strip[data-form="compact"] .board-lesson__name {
+    display: inline-block;
+    max-width: 50%;
+    margin-right: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+/* compact at its seat too (Task 10d fix round 1, I3: Stipe's handover where only its own line, name inline, fits over
+   my plate): the strip's compact flow */
+.board-lesson__spot[data-form="compact"] .board-lesson__body {
+    display: -webkit-box;
+    font-family: var(--font-sys);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-wrap: balance;
+}
+.board-lesson__spot[data-form="compact"] .board-lesson__name {
+    margin-right: 6px;
+}
+.board-lesson[data-scale="desktop"] .board-lesson__spot[data-form="compact"] .board-lesson__body {
+    font-size: 0.9375rem;
+    line-height: 1.45;
+}
+/* desktop (Task 10d, S1, R44, R49): a strip bubble 280 wide at most; compact, its flow in the line's callout type */
+.board-lesson[data-scale="desktop"] .board-lesson__strip .board-lesson__bubble {
+    max-width: min(100%, 280px);
+}
+.board-lesson[data-scale="desktop"] .board-lesson__strip[data-form="compact"] .board-lesson__body {
+    font-size: 0.9375rem;
+    line-height: 1.45;
+}
+/* the deck room: the deck is one object (Ruling R76), its grid, its counter and Exit on one opaque ink tray with the
+   bubbles' pixel corners, 4 px in all round (coachRooms' TRAY): the compact grid (86 × 54) over the row of the counter
+   and Exit, in 116 × 80; on desktop the large grid (133 × 85) over the 20-px counter and Exit with where it goes. The
+   tray is drawn under the room (::before), so its corners never clip Exit's 44-px hit area. Exit alone has no tray */
+.board-lesson__deck {
+    position: absolute;
+}
+.board-lesson__deck-panel {
+    position: absolute;
+    isolation: isolate;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+/* the side-by-side deck (Ruling R69, coachRooms' SIDE, in its tray since R76): where no room holds the grid over the
+   counter's row, the grid at the left and the counter at the top of the column beside it, 4 px on (SIDE_GAP); Exit at
+   the tray's bottom right */
+.board-lesson__deck-panel[data-side] {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 4px;
+}
+.board-lesson__count {
+    font-family: var(--font-pix);
+    font-size: 1rem;
+    line-height: 16px;
+    color: var(--text);
+    text-shadow: 0 2px 0 var(--ink);
+    white-space: nowrap;
+}
+/* desktop (editor 14): the counter at 20 px beside 130-px cards (coachRooms' COUNTER) */
+.board-lesson[data-scale="desktop"] .board-lesson__count {
+    font-size: 1.25rem;
+    line-height: 20px;
+}
+/* a card's miniature on its way to its slot (9 × 12, on its slot's place; Motion moves it by transform) and its points */
+.board-lesson__mini {
+    position: absolute;
+    z-index: 1;
+    width: 9px;
+    height: 12px;
+    box-shadow: inset 0 0 0 1px var(--ink);
+}
+/* the large grid's (desktop, S1): 14 × 19 */
+.board-lesson__deck-panel[data-size="large"] .board-lesson__mini {
+    width: 14px;
+    height: 19px;
+}
+.board-lesson__deck-panel[data-size="large"] .board-lesson__points {
+    left: 16px;
+}
+.board-lesson__points {
+    position: absolute;
+    left: 11px;
+    top: -4px;
+    padding: 0 3px;
+    background: var(--material-ink);
+    color: var(--accent);
+    font-family: var(--font-pix);
+    font-size: 1rem;
+    line-height: 16px;
+    white-space: nowrap;
+}
+.board-lesson__exit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+}
+/* the tray (R76): drawn under the room's parts; the grid, the counter and Exit 4 px in */
+.board-lesson__deck[data-tray] {
+    isolation: isolate;
+}
+.board-lesson__deck[data-tray]::before {
+    content: "";
+    position: absolute;
+    inset: var(--tray-top, 0px) 0 0;
+    z-index: -1;
+    background: var(--ink);
+    clip-path: var(--notch);
+}
+/* (the counter and Exit's row alone: the tray at the room's bottom, Exit's hit area over it: CoachLayer's --tray-top) */
+.board-lesson__deck[data-tray] .board-lesson__deck-panel {
+    left: 4px;
+    top: calc(var(--tray-top, 0px) + 4px);
+}
+.board-lesson__deck[data-tray] .board-lesson__exit {
+    right: 4px;
+    bottom: 4px;
+}
+/* quiet: an ink chip in the counter's row, 18 tall (in the tray a well of --surface-2, so it reads as a tag on the ink).
+   Its button is the app's 44-px hit area (Ruling R20): padding round the chip and a negative margin as large, so the
+   chip stays put; it reaches over the display-only grid and counter above and left of it and down past the tray into
+   the room's clearance (coachRooms keeps 6 px round every room), never onto another control */
+.board-lesson__exit-button {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -20px 0 -6px -12px;
+    padding: 20px 0 6px 12px;
+    border: 0;
+    background: none;
+    color: var(--text-2);
+    cursor: pointer;
+    pointer-events: auto;
+}
+/* a deck room narrower than the chip and that reach (Task 4c: 667×323's and 844×340's result, beside the sheet): the hit
+   area is its 44 px from the room's right, reaching at most the room's 6-px clearance */
+.board-lesson__deck[data-narrow] .board-lesson__exit-button {
+    margin-left: 0;
+    padding-left: 0;
+}
+.board-lesson__exit-chip {
+    display: block;
+    height: 18px;
+    padding: 0 4px;
+    background: var(--material-ink);
+    white-space: nowrap;
+}
+.board-lesson__deck[data-tray] .board-lesson__exit-chip {
+    background: var(--surface-2);
+}
+@media (hover: hover) {
+    .board-lesson__exit-button:hover {
+        color: var(--text);
+    }
+}
+/* off a phone Exit says where it goes (Ruling 69) in its own tag, after its label (editor 14, R76: one tag row in the
+   tray, not two stacked tags), in one short row that never wraps (Task 10c, M5: "na početnu"; the whole sentence is
+   Exit's description) */
+.board-lesson__exit-line {
+    margin-left: 4px;
+    white-space: nowrap;
+}
+/* a coach without the short form: the whole line under the deck room, wrapping within its width (CoachLayer's max-width) */
+.board-lesson__exit-line[data-whole] {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    width: max-content;
+    margin: 0;
+    padding: 0 4px;
+    background: var(--material-ink);
+    color: var(--text-2);
+    text-align: right;
+    white-space: normal;
 }

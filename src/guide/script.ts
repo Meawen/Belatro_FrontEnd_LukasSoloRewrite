@@ -1,11 +1,17 @@
 import { cardId, type CardId } from '../components/board/model/rules';
 import type { CoachMove } from '../components/board/coach';
 import type { RuleSection } from '../components/info/rulesData';
-import type { Boja, GameCard, PrivateGameView, PublicGameView } from '../types/game';
+import type { Boja, GameCard, LastTrickView, PrivateGameView, PublicGameView } from '../types/game';
 import type { HandDTO } from '../types/match';
 
 // Škola bele's hand 1 (open beta §7.2): B8's recording of a real server game (backend TutorialRecorder) and the steps
 // the learner takes in it. Pure: the replay (useGuideReplay) feeds the frames, the coach asks these functions.
+
+/**
+ * The hand's trump (its trick's, else its trump call from the bids), or null while bidding: the board's own reading
+ * (gameView), so the deck scores a card in this hand's trump.
+ */
+export { trumpOf } from '../components/game/gameView';
 
 export const RECORDING_FORMAT = 'stiglja-recorded-views/1';
 /** Hand 1's lessons in order (D-19, Ruling 49: the zvanje right after the trump call): B8's script keys. */
@@ -109,15 +115,16 @@ export function matches(move: GuideMove, m: CoachMove): boolean {
     return m.kind === move.kind;
 }
 
-/** Why a move isn't the step's move: the panel's line for it (LessonPanel). */
-export type RefusalKind = 'illegal' | 'otherCard' | 'bela' | 'bid' | 'pass' | 'challengeEarly' | 'challengeFoul' | 'challengeNow' | 'readFirst';
+/** Why a move isn't the step's move: the line a seat says for it (SPEAKER, speakerOf). */
+export type RefusalKind = 'illegal' | 'otherCard' | 'bela' | 'bid' | 'pass' | 'challengeEarly' | 'challengeFoul' | 'challengeNow';
 
 /**
  * Why `m` was refused while the learner works toward step `index` (`ready`: they are at it). A Challenge outside the
  * challenge step states the real rule: before the foul it would be wrong; once the foul is on the table (its own stop
- * included, Ruling 69) it would be right, and would end the hand; at a stop before it, read first. A card the rules
- * forbid gets the rule it breaks, a card they allow the reason the lesson picks another; null while the table moves
- * (nothing to say about a card then). At the padanje stop the hand is over: a challenge there is on time (Ruling 70).
+ * included, Ruling 69) it would be right, and would end the hand. A card the rules forbid gets the rule it breaks, a
+ * card they allow the reason the lesson picks another. Null while the table moves (nothing to say about a card then),
+ * at a beat (it waits on no one: redesign §5.5), and for a move of another kind than the step's. At the padanje stop
+ * the hand is over: a challenge there is on time (Ruling 70).
  */
 export function refusalOf(steps: readonly GuideStep[], index: number, ready: boolean, m: CoachMove): RefusalKind | null {
     const step = steps[index] as GuideStep | undefined;
@@ -125,18 +132,73 @@ export function refusalOf(steps: readonly GuideStep[], index: number, ready: boo
         // the foul's frame comes with its stop: it is on the table once that stop is reached
         const foul = steps.findIndex((each) => each.lesson === 'foul');
         if (foul >= 0 && (index > foul || (index === foul && ready))) return ready && step?.lesson === 'padanje' ? 'challengeNow' : 'challengeFoul';
-        return ready && step && step.move === null ? 'readFirst' : 'challengeEarly';
+        return 'challengeEarly';
     }
     if (!ready || !step) return null;
     const move = step.move;
-    if (move === null) return 'readFirst';
+    if (move === null) return null;
     if (move.kind === 'bid' && m.kind === 'pass') return 'pass';
     if (move.kind === 'bid' && m.kind === 'bid') return 'bid';
     if (move.kind === 'play' && m.kind === 'play') {
         if (sameCard(m.card, move.card) && move.declareBela && !m.bela) return 'bela';
         return step.legal?.includes(cardId(m.card)) ? 'otherCard' : 'illegal';
     }
-    return 'readFirst';
+    return null;
+}
+
+/** The steps with a move (redesign §5.4): the learner's 10 moves, whose refusals a seat says. */
+export type MoveLesson = 'mus' | 'followSuit' | 'mustTrump' | 'lead' | 'bela' | 'followAfterCut' | 'followTrump' | 'followPik' | 'lastTrick' | 'challenge';
+/** The steps without a move (redesign §5.5): story beats, one hold per line. */
+export type BeatLesson = 'dalje' | 'zvanja' | 'foul' | 'foulSeen' | 'padanje' | 'foulFound';
+
+/**
+ * Who says each refusal at each move (player ids of the recording: 'mara' | 'ivo' | 'ana'), spec §5.4's speaker
+ * column: the partner Mara explains choices (a bid of another suit at mus is hers too), Ivo and Ana call out what breaks
+ * their trick. A kind no press at that move can get has no speaker (lead allows every card; followTrump, followPik and
+ * lastTrick allow one).
+ */
+export const SPEAKER: Record<MoveLesson, Partial<Record<RefusalKind, string>>> = {
+    // a pass can't be pressed at mus (Dalje is disabled for the dealer): Mara's, should it ever be
+    mus: { bid: 'mara', pass: 'mara' },
+    followSuit: { illegal: 'ana', otherCard: 'mara' },
+    mustTrump: { illegal: 'ivo', otherCard: 'mara' },
+    lead: { otherCard: 'mara' },
+    // `bela`: the Kralj played without calling bela
+    bela: { illegal: 'ana', otherCard: 'mara', bela: 'mara' },
+    followAfterCut: { illegal: 'ana', otherCard: 'mara' },
+    followTrump: { illegal: 'ana' },
+    followPik: { illegal: 'ana' },
+    lastTrick: {},
+    challenge: {},
+};
+
+const CHALLENGE_KINDS: readonly RefusalKind[] = ['challengeEarly', 'challengeFoul', 'challengeNow'];
+
+/**
+ * The speaker for a refusal at any step: the challenge kinds are always 'mara' (at a move or a beat); else SPEAKER.
+ * Mara too for a kind SPEAKER doesn't name, though no press in hand 1 gets one (script.test checks every press).
+ */
+export function speakerOf(lesson: LessonKey, refusal: RefusalKind): string {
+    if (CHALLENGE_KINDS.includes(refusal)) return 'mara';
+    return (SPEAKER as Partial<Record<LessonKey, Partial<Record<RefusalKind, string>>>>)[lesson]?.[refusal] ?? 'mara';
+}
+
+/**
+ * Who says each beat line, in t.guide.beat[lesson] order (spec §5.5). 'ti' is Stipe in my seat at dalje, his line
+ * only: Ivo's "Dalje." there is his bid's own bubble (ruling R1).
+ */
+export const BEAT_SEATS: Record<BeatLesson, readonly string[]> = {
+    dalje: ['ti'],
+    zvanja: ['mara', 'ivo'],
+    foul: ['mara'],
+    foulSeen: ['mara'],
+    padanje: ['ivo', 'mara'],
+    foulFound: ['mara', 'ivo'],
+};
+
+/** A bubble's hold (spec §5.5): 1200 ms plus 45 ms a character, at least 1500 ms and at most 3500 ms. */
+export function holdMs(line: string): number {
+    return Math.min(3500, Math.max(1500, 1200 + 45 * line.length));
 }
 
 /** This hand went to a right challenge (gameplay rules §1). */
@@ -152,6 +214,24 @@ function declared(view: PublicGameView, team: 'A' | 'B'): number {
 }
 
 /**
+ * The hand's completed tricks by the last of `views`, in order: each view's `lastTrick`, once (it stays on until the
+ * next trick completes). None from a view while bidding: it still carries the previous hand's last trick.
+ */
+function completedTricks(views: readonly PublicGameView[]): LastTrickView[] {
+    const tricks: LastTrickView[] = [];
+    let seen = '';
+    for (const each of views) {
+        const last = each.lastTrick;
+        if (!last || each.gameState === 'BIDDING') continue;
+        const key = `${last.leadPlayerId}:${last.order.map((id) => cardId(last.plays[id])).join(',')}`;
+        if (key === seen) continue;
+        seen = key;
+        tricks.push(last);
+    }
+    return tricks;
+}
+
+/**
  * The structured moves the server would have stored for hand 1 by the last of `views` (GET /matches/{id}/structured-
  * moves), so the peek, Bela Blok and the hand result have their hand: the trump calls, each completed trick with its
  * winner, the challenge, and the summary once the hand is over (after a right challenge, the corrected one the
@@ -163,26 +243,16 @@ export function storedHands(views: readonly PublicGameView[]): HandDTO[] {
     const hand: HandDTO = {
         handNo: 1,
         trumpCalls: view.bids.map((bid, i) => ({ order: i, player: bid.playerId, trump: bid.action === 'PASS' ? 'PASS' : bid.selectedTrump })),
-        tricks: [],
-        challenges: [],
-        handSummary: null,
-    };
-    let seen = '';
-    for (const each of views) {
-        const last = each.lastTrick;
-        if (!last || each.gameState === 'BIDDING') continue;
-        const key = `${last.leadPlayerId}:${last.order.map((id) => `${last.plays[id].boja}-${last.plays[id].rank}`).join(',')}`;
-        if (key === seen) continue;
-        seen = key;
-        const trickNo = hand.tricks!.length + 1;
-        hand.tricks!.push({
-            trickNo,
+        tricks: completedTricks(views).map((last, i) => ({
+            trickNo: i + 1,
             winnerId: last.winnerId,
             points: null,
             moves: last.order.map((id, k) => ({ order: k, player: id, card: `${last.plays[id].rank} of ${last.plays[id].boja}`, legal: null })),
-            lastTrickBonus: trickNo === 8,
-        });
-    }
+            lastTrickBonus: i + 1 === 8,
+        })),
+        challenges: [],
+        handSummary: null,
+    };
     const challenge = view.lastChallenge;
     if (challenge) hand.challenges = [{ order: 0, player: challenge.playerId, success: challenge.foulFound }];
     if (view.gameState === 'HAND_COMPLETE') {
@@ -205,4 +275,12 @@ export function storedHands(views: readonly PublicGameView[]): HandDTO[] {
         };
     }
     return [hand];
+}
+
+/**
+ * The cards of every completed trick by the last of `views`, trick by trick, each in play order from its lead: the
+ * deck's cards so far (redesign §5.8). It counts tricks only, so it holds 32 (8 × 4) once the last trick ends.
+ */
+export function deckOf(views: readonly PublicGameView[]): CardId[] {
+    return completedTricks(views).flatMap((trick) => trick.order.map((id) => cardId(trick.plays[id])));
 }

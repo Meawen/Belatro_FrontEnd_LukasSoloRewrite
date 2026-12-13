@@ -127,6 +127,9 @@ export const SAMPLES = {
     'guide.hand2.why.cut': [['Karo', 'Herc']],
     'guide.hand2.why.overCut': [['Karo']],
     'guide.hand2.why.any': [['Pik']],
+    'guide.deck.label': [[4], [32]],
+    'guide.bid.call': [['Herc'], ['Tref']],
+    'guide.finish.points': [['9 Herc', 14, 0], ['As Tref', 11, 11]],
     'tables.form.privateName': [['ana_k']],
     'table.sharePassword': [['kuna7']],
 };

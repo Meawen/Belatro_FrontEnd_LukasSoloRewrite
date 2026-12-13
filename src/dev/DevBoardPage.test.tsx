@@ -6,6 +6,9 @@ import { MotionGlobalConfig } from 'motion/react'
 import DevBoardPage from './DevBoardPage'
 import { RECORDINGS } from './recordings'
 import { playTable } from '../test/fixtures/views/table'
+import { en } from '../i18n/catalog/en'
+import { hr } from '../i18n/catalog/hr'
+import { setLang } from '../i18n/lang'
 
 // the whole board renders in every test: slower than a 5-s default on a busy machine
 vi.setConfig({ testTimeout: 20_000 })
@@ -115,5 +118,51 @@ describe('/dev/board (spec §4.17)', () => {
         expect(panel.lastElementChild).toBe(within(panel).getByRole('button', { name: 'Coach preview' }))
         expect(screen.getByRole('group', { name: 'Your bid' })).toBeInTheDocument()
         expect(document.querySelectorAll('[data-testid="hand-card"][data-marked]')).toHaveLength(3)
+    })
+
+    test.each([['en', en], ['hr', hr]] as const)('coach=lesson (%s): a stand-in lesson layer, for fit-check: lifted cards, the longest goal, two bubbles, a 12-card deck and Exit, no panel, in the page\'s language (Škola bele redesign §5.4–§5.8; Task 10d: fit-check\'s en runs measure the English goal)', (lang, copy) => {
+        setLang(lang)
+        try {
+            open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&coach=lesson')
+            expect(screen.queryByTestId('coach-panel')).not.toBeInTheDocument()
+            // every other card of my hand lifts; the rest dims
+            const cards = screen.getAllByTestId('hand-card')
+            expect(cards.filter((card) => card.hasAttribute('data-lifted'))).toHaveLength(4)
+            expect(cards.filter((card) => card.hasAttribute('data-dimmed'))).toHaveLength(cards.length - 4)
+            // the spec's §5.4 row 4 goal (its longest sub-line), from the catalog's guide keys hand 1 uses, as coach.ts says
+            // the page builds it
+            const goal = screen.getByTestId('coach-goal')
+            expect(within(goal).getByText(copy.guide.goal.lead.goal)).toHaveClass('board-goal__title')
+            expect(within(goal).getByText(copy.guide.goal.lead.sub!)).toHaveClass('board-goal__sub')
+            expect(within(goal).getByRole('button', { name: copy.guide.why.label })).toHaveClass('board-goal__why')
+            // carol's partner is alice and bob sits on her left (turn order alice, bob, carol, dave), each with a hand-1 line
+            const bubbles = screen.getAllByTestId('coach-bubble')
+            expect(bubbles.map((bubble) => bubble.dataset.seat).sort()).toEqual(['alice', 'bob'])
+            expect(bubbles.map((bubble) => bubble.querySelector('.board-lesson__line')?.textContent).sort()).toEqual([copy.guide.say.other.lead, copy.guide.say.illegal.followSuit].sort())
+            expect(screen.getByTestId('guide-deck')).toHaveAttribute('data-count', '12')
+            const exit = screen.getByTestId('coach-exit')
+            expect(within(exit).getByRole('button', { name: copy.guide.exit.label })).toHaveAccessibleDescription(copy.guide.exit.home)
+        } finally {
+            setLang('en')
+        }
+    })
+
+    test('coach=lesson: a press on a playable dimmed card is refused and slides back; a lifted one goes', async () => {
+        const user = userEvent.setup()
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&coach=lesson')
+        const playable = (mark: string) => screen.getAllByTestId('hand-card').find((card) => card.hasAttribute(mark) && !card.hasAttribute('disabled'))!
+        const dimmed = playable('data-dimmed')
+        await user.click(dimmed)
+        expect(dimmed).toHaveAttribute('data-slide', '1')
+        expect(document.querySelector('[data-pending]')).toBeNull()
+        const lifted = playable('data-lifted')
+        await user.click(lifted)
+        expect(lifted.querySelector('.board-card__pend')).toHaveAttribute('data-pending')
+    })
+
+    test('coach=lesson on my bid turn: the four suit buttons carry the ring, Pass doesn\'t', () => {
+        open('?seat=carol&at=bid:bob:PASS&controls=0&skip=1&coach=lesson')
+        const bid = screen.getByRole('group', { name: 'Your bid' })
+        expect([...bid.querySelectorAll('[data-marked]')].map((button) => button.getAttribute('data-suit')).sort()).toEqual(['HERC', 'KARA', 'PIK', 'TREF'])
     })
 })
