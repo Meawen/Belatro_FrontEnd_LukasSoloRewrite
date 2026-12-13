@@ -79,6 +79,10 @@ export interface HandCardModel {
     bela: boolean;
     /** The coach marks it (open beta §7.2, §7.3): a ring and ", highlighted" in its name; the board sets it. */
     marked: boolean;
+    /** In the coach's `lifted` set (Škola bele redesign §5.4): marked, and raised −12 px; the board sets it. */
+    lifted: boolean;
+    /** Outside a coach's `lifted` set: its art dims; still enabled and named as ever. The board sets it. */
+    dimmed: boolean;
 }
 
 export interface EndModel {
@@ -219,6 +223,8 @@ export function boardModel(state: BoardState, me: string, local: BoardLocal): Bo
             pending: pending?.kind === 'card' && pending.cardId === id && pending.lifted,
             bela: isBelaCard(card, held, trumpSuit),
             marked: false,
+            lifted: false,
+            dimmed: false,
         };
     });
 

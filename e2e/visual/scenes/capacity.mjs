@@ -6,11 +6,11 @@
 // The refusals are the backend's 503s with their codes (CapacityRefusedException: GUESTS_PAUSED, NEW_GAMES_PAUSED), the
 // queue's `paused` flag (QueueStatusDTO) and the dev board's endReason= and refusal=. The scene format is documented at
 // the top of e2e/visual.mjs.
-import { readFileSync } from 'node:fs';
-import { FROZEN_TIME, fakeToken } from '../lib.mjs';
+import { fakeToken } from '../lib.mjs';
 import admin from './admin.mjs';
 import bots from './bots.mjs';
 import home from './home.mjs';
+import { freeze, playTo, press } from './learn.mjs';
 import { IN_QUEUE, STATUS, fakeServer } from './ranked.mjs';
 
 const BOTH = ['1440x900', '375x812'];
@@ -71,53 +71,17 @@ export const madeGuest = { 'POST /api/auth/guest': { json: { token: fakeToken(GU
 /** The landing page's door headed `name` (an article named by its heading): Bots, Botovi. */
 export const door = (name) => (page) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
 
-/** B8's recording of hand 1, as Škola bele replays it: 16 steps, each a lesson and the move it asks for (or none). */
-const HAND1 = JSON.parse(readFileSync(new URL('../../../src/guide/hand1.recording.json', import.meta.url), 'utf8')).steps;
-
 /**
- * Škola bele's hand 1 on rails to its end, as e2e/gameplay.mjs's learn flow plays it: at each step its lesson shows and is
- * said, then Next, the step's bid, its card (with "Play + Bela" for bela) or the challenge; then hand 2 is refused
- * (capacity spec §8 row 3: the existing bots-away line; Play hand 2 stays, it is the Try again). `words` are the
- * catalog's, in the scene's language (`deal`, `next`, `call`, `playBela`, `challenge`, `done`, `play`, `botsAway`). The
- * guide reads Date for its pauses (the declarations, when play opens), and the harness holds Date still: while this
- * waits, the page's Date moves on with the waiting.
+ * Škola bele's hand 1 played to its finish as learn.mjs's scenes play it (playTo: from the start card, the recording's
+ * moves on the page's running clock), then hand 2 refused (capacity spec §8 row 3: the existing bots-away line; Play
+ * hand 2 stays, it is the Try again), pressed as a pointer does, and the clock stopped for the shot. `lang` is the
+ * scene's; `words` are the catalog's in it: `play` (guide.finish.play) and `botsAway` (the start of table.botsUnavailable).
  */
-export const hand2Refused = (words) => async (page) => {
-    let now = FROZEN_TIME;
-    const until = async (ready, what) => {
-        for (let waited = 0; waited < 60000; waited += 250) {
-            if (await ready()) return;
-            now += 250;
-            await page.clock.setFixedTime(now);
-            await page.waitForTimeout(250);
-        }
-        throw new Error(`Škola bele never got to ${what}`);
-    };
-    const said = () => page.evaluate(() => (document.querySelector('[data-testid="guide-said"]')?.textContent ?? '').trim() !== '');
-    await page.getByRole('button', { name: words.deal, exact: true }).click();
-    for (const { lesson, move } of HAND1) {
-        const panel = page.locator(`[data-testid="lesson-panel"][data-lesson="${lesson}"]`);
-        // the learner is at it: the lesson is said only then
-        await until(async () => (await panel.count()) > 0 && (await said()), `the step ${lesson}`);
-        if (!move) {
-            await panel.getByRole('button', { name: words.next, exact: true }).click();
-        } else if (move.kind === 'bid') {
-            await page.getByRole('button', { name: words.call, exact: true }).click();
-        } else if (move.kind === 'play') {
-            // the fan's cards overlap, so the click goes to the card itself
-            const card = page.locator(`[data-testid="hand-card"][data-card="${move.card.boja}-${move.card.rank}"]`);
-            await until(() => card.isEnabled(), `${lesson}'s card`);
-            await card.dispatchEvent('click');
-            if (move.declareBela) await page.getByRole('button', { name: words.playBela, exact: true }).click();
-            await until(async () => (await card.count()) === 0, `${lesson}'s card leaving the hand`);
-        } else {
-            await page.getByTestId('hand-result').getByRole('button', { name: words.challenge, exact: true }).click();
-        }
-    }
-    const done = page.getByRole('heading', { level: 1, name: words.done, exact: true });
-    await until(() => done.isVisible(), 'the end of hand 1');
-    await page.getByRole('button', { name: words.play, exact: true }).click();
+export const hand2Refused = (lang, words) => async (page) => {
+    await playTo(page, lang);
+    await press(page, page.getByTestId('guide-finish').getByRole('button', { name: words.play, exact: true }));
     await page.getByRole('alert').filter({ hasText: words.botsAway }).waitFor();
+    await freeze(page);
 };
 
 /** carol (team A) on the dev board, as board.mjs's board(), with the rest of the query. */
@@ -165,10 +129,7 @@ export default [
     {
         name: 'capacity-guide-hand2-refused', path: '/learn', viewports: BOTH, user: null, fullPage: true,
         api: [{ 'POST /api/public/guide-events': { status: 204 } }, madeGuest, { 'POST /lobbies/bot-game': NEW_GAMES_PAUSED }],
-        setup: hand2Refused({
-            deal: 'Deal the cards', next: 'Next', call: 'Call Herc', playBela: 'Play + Bela', challenge: 'Challenge',
-            done: 'Hand 1 done', play: 'Play hand 2', botsAway: "Bots aren't available right now.",
-        }),
+        setup: hand2Refused('en', { play: 'Play hand 2', botsAway: "Bots aren't available right now." }),
     },
     // Doma's Play now refused while new games are paused: the banner in the Against bots panel, with Try again
     {

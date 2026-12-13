@@ -1,9 +1,10 @@
 // The open beta's Croatian scenes (open beta §1.1; plan R2): the site as a first visit sees it, at 375×812 and
-// 1440×900. Every scene says `lang: 'hr'` (the harness seeds stiglja:lang with it; every other scene file is English).
-// Most reuse another area's scene, its fixtures and its path, under an `hr-` name; the open beta's own pages (the
-// landing page, Škola bele, the waitlist, a guest's locked page, a friend's table link) are new here, and so are the
-// capacity brakes' refusals there (capacity spec §8). The scene format is documented at the top of e2e/visual.mjs.
-// Selectors are the Croatian catalog's words (src/i18n/catalog/hr.ts).
+// 1440×900. Every scene says `lang: 'hr'` (the harness seeds stiglja:lang with it; the other scene files are English,
+// but for learn.mjs, Škola bele's, which is Croatian with an English set). Most reuse another area's scene, its fixtures
+// and its path, under an `hr-` name; the open beta's own pages (the landing page, the waitlist, a guest's locked page, a
+// friend's table link) are new here, and so are the capacity brakes' refusals there, Škola bele's hand 2 among them
+// (capacity spec §8). Škola bele's own scenes are learn.mjs's. The scene format is documented at the top of
+// e2e/visual.mjs. Selectors are the Croatian catalog's words (src/i18n/catalog/hr.ts).
 import board from './board.mjs';
 import bots from './bots.mjs';
 import capacity, {
@@ -31,13 +32,6 @@ const hrEnd = (from, name) => ['', END_3X.suffix].map((suffix) => {
     const scene = capacity.find((candidate) => candidate.name === `${from}${suffix}`);
     return hr(capacity, `${from}${suffix}`, `${name}${suffix}`, { viewports: scene?.viewports });
 });
-
-/** Škola bele: deals hand 1 and waits for its first lesson ("Licitacija") with Nastavi. */
-async function firstLesson(page) {
-    await page.getByRole('button', { name: 'Podijeli karte', exact: true }).click();
-    await page.locator('[data-testid="lesson-panel"][data-lesson="dalje"]').waitFor();
-    await page.getByRole('button', { name: 'Nastavi', exact: true }).waitFor();
-}
 
 const doma = home.find((scene) => scene.name === 'home');
 // bots.mjs's host with two bots (her own answers, GET /user/me …, and the room's), reseated below
@@ -73,12 +67,6 @@ export default [
     },
     // the end sheet: the deciding hand played out, Play again with the votes, Match details
     hr(board, 'board-end', 'hr-board-end'),
-    // Škola bele (spec §7), hand 1's first lesson in the board's coach slot, signed out
-    // (the deal reports its count; the page ignores every answer)
-    {
-        name: 'hr-guide-step', path: '/learn', viewports: BOTH, lang: 'hr', user: null,
-        api: [{ 'POST /api/public/guide-events': { status: 204 } }], setup: firstLesson,
-    },
     // the waitlist (spec §2.2): /signup while signup is full
     { name: 'hr-waitlist', path: '/signup', viewports: BOTH, lang: 'hr', user: null, api: [signup(false)], fullPage: true },
     // signup while open: no invite field
@@ -130,10 +118,7 @@ export default [
     {
         name: 'hr-guide-hand2-refused', path: '/learn', viewports: BOTH, lang: 'hr', user: null, fullPage: true,
         api: [{ 'POST /api/public/guide-events': { status: 204 } }, madeGuest, { 'POST /lobbies/bot-game': NEW_GAMES_PAUSED }],
-        setup: hand2Refused({
-            deal: 'Podijeli karte', next: 'Nastavi', call: 'Zovi Herc', playBela: 'Baci + bela', challenge: 'Prijavi prekršaj',
-            done: 'Prvo dijeljenje je gotovo', play: 'Igraj drugo dijeljenje', botsAway: 'Botovi trenutno nisu dostupni.',
-        }),
+        setup: hand2Refused('hr', { play: 'Igraj drugo dijeljenje', botsAway: 'Botovi trenutno nisu dostupni.' }),
     },
     // Doma's Igraj odmah refused while new games are paused: the banner in Protiv botova, with Pokušaj ponovno
     hr(capacity, 'capacity-doma-paused', 'hr-doma-paused', { setup: refusedOn('Igraj odmah', 'Nove partije su na kratkoj pauzi') }),

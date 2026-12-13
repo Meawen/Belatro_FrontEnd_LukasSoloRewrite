@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { MotionConfig, m } from 'motion/react';
+import { AnimatePresence, MotionConfig, m } from 'motion/react';
 import { fade, spring } from '../../motion/tokens';
 import { useReducedMotion } from '../../motion/useReducedMotion';
 import { Tag } from '../ui/Chip';
@@ -10,8 +10,9 @@ import { SuitIcon } from '../ui/SuitIcon';
 import { SUIT_LABEL } from '../game/gameView';
 import { summaryChips } from './model/declarationMoment';
 import { cardId } from './model/rules';
-import { secondsLeft, type BoardModel } from './model/boardModel';
+import { secondsLeft, type BoardModel, type SeatModel } from './model/boardModel';
 import type { Layout, Targets } from './model/cardTargets';
+import type { CoachVoices } from './coach';
 import { seatName } from './announce';
 import { declaredStep, seatSpot } from './seatSpot';
 import { useNow } from './useNow';
@@ -37,18 +38,59 @@ export function TurnText({ expiresAt, skew }: { expiresAt: number | null; skew: 
     return expiresAt !== null && secondsLeft(expiresAt, skew, now) <= AWAY_SECONDS ? t.board.away : t.board.yourTurn;
 }
 
-/** A chip that pops in at its seat (spring.quick); a snap shows it at once. */
-function Pop({ instant, delay = 0, children }: { instant: boolean; delay?: number; children: ReactNode }) {
+/**
+ * A chip that pops in at its seat (spring.quick); a snap shows it at once. `hushed` (Škola bele's bid chip under its own
+ * seat's bubble, Task 10c): it fades out where it is, opacity only, and back in when the bubble goes.
+ */
+function Pop({ instant, delay = 0, hushed, children }: { instant: boolean; delay?: number; hushed?: boolean; children: ReactNode }) {
     const reduced = useReducedMotion();
     return (
         <m.span
             className="inline-flex"
+            data-hushed={hushed || undefined}
             initial={instant ? false : reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
+            animate={{ opacity: hushed ? 0 : 1, scale: 1 }}
             transition={reduced ? fade : { ...spring.quick, delay }}
         >
             {children}
         </m.span>
+    );
+}
+
+/**
+ * The speaker's cue on its plate (Task 10c, M4a): while its bubble shows away from its seat, a 2-px ring inside the plate
+ * in its team's colour (board.css), fading in and out (spring.quick; a fade under reduced motion), once each way.
+ */
+function Speaking({ on, team }: { on: boolean; team: SeatModel['team'] }) {
+    const reduced = useReducedMotion();
+    return (
+        <AnimatePresence>
+            {on && (
+                <m.span key="speaking" aria-hidden="true" className="board-seat__speaking" data-team={team ?? undefined}
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={reduced ? fade : spring.quick} />
+            )}
+        </AnimatePresence>
+    );
+}
+
+/**
+ * A plate's name. Once the coach has named the plate (`named`: Škola bele's "Stipe" on mine), each change of it
+ * cross-fades, the old name over the new in one cell (board.css): opacity only, spring.quick, a fade under reduced
+ * motion (redesign §5.3, Ruling R13). A plate never named is the plain text, as ever (G6).
+ */
+function PlateName({ name, named }: { name: string; named: boolean }) {
+    const reduced = useReducedMotion();
+    const [fades, setFades] = useState(named);
+    if (named && !fades) setFades(true);
+    if (!fades) return name;
+    return (
+        <span className="board-seat__fade">
+            <AnimatePresence initial={false}>
+                <m.span key={name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={reduced ? fade : spring.quick}>
+                    {name}
+                </m.span>
+            </AnimatePresence>
+        </span>
     );
 }
 
@@ -77,6 +119,17 @@ export interface SeatsProps {
     instant: boolean;
     /** Play is open: no wait for the declarations, or it is over (gameplay rules §4, §6). */
     playOpen: boolean;
+    /**
+     * Škola bele's coach (`names`): plate names by player id, over the plate's own ("You", or the id). Only the plate's
+     * label: "Your turn" on my upright plate still says itself, and the announcements keep the board's names.
+     */
+    names?: Readonly<Record<string, string>>;
+    /**
+     * Škola bele's lesson layer, where it has one (Task 10c; CoachLayer works it out): a `speaking` seat's plate carries
+     * the cue (`data-speaking`, its ring), and a `hushed` seat's bid chip fades out under its bubble (`data-hushed`).
+     * Without it the seats are as ever (G6).
+     */
+    voices?: CoachVoices;
 }
 
 /**
@@ -102,7 +155,7 @@ export interface SeatsProps {
  * reaches the trick or my hand (board-fit spec §4). Everything stays inside `seat-{id}`. The declared cards are half a
  * trick card (Layout.declared), 45 % under the next, closer where their room is narrower than they need (declaredStep).
  */
-export function Seats({ model, targets, layout, instant, playOpen }: SeatsProps) {
+export function Seats({ model, targets, layout, instant, playOpen, names, voices }: SeatsProps) {
     const t = useT();
     const chips = playOpen ? summaryChips(model.zvanja) : {};
     const showCards = playOpen && model.playing && model.lastTrick === null;
@@ -117,11 +170,16 @@ export function Seats({ model, targets, layout, instant, playOpen }: SeatsProps)
                 const turn = seat.current && model.turn?.playerId === seat.id ? model.turn : null;
                 const declared = showCards ? model.zvanja?.seats.find((one) => one.playerId === seat.id && one.declarations.length > 0)?.cards ?? [] : [];
                 const { under, aside, above, beside, cardsFrom, lift, ...spot } = seatSpot(seat, targets, layout);
+                const named = names?.[seat.id];
+                const name = named ?? (seat.isMe ? t.common.you : seat.id);
                 const step = declaredStep(cardWidth, declared.length, aside?.room ?? above ?? spot.maxWidth);
+                // Škola bele's (Task 10c): its bubble away from its seat, or over its own bid chip
+                const speaking = voices?.speaking.includes(seat.id) ?? false;
+                const hushed = voices?.hushed.includes(seat.id);
                 const chipRow = (
                     <span className="board-seat__chips" style={beside === undefined ? undefined : ({ '--chips-from': `${beside.from}px`, maxWidth: beside.room } as CSSProperties)}>
                         {seat.bid && (
-                            <Pop instant={instant}>
+                            <Pop instant={instant} hushed={hushed}>
                                 {seat.bid === 'PASS' ? <Tag>{t.board.pass}</Tag> : <Tag tone="trump" suit={seat.bid}>{SUIT_LABEL[seat.bid]}</Tag>}
                             </Pop>
                         )}
@@ -139,12 +197,13 @@ export function Seats({ model, targets, layout, instant, playOpen }: SeatsProps)
                 );
                 return (
                     <div key={seat.id} data-testid={`seat-${seat.id}`} data-current={seat.current ? 'true' : undefined} data-position={seat.position} className="board-seat" style={spot}>
-                        <span className="board-seat__name notch t-footnote font-semibold" data-turn={seat.current || undefined}>
+                        <span className="board-seat__name notch t-footnote font-semibold" data-turn={seat.current || undefined} data-speaking={speaking || undefined}>
+                            {voices && <Speaking on={speaking} team={seat.team} />}
                             <span className={seat.team === 'B' ? 'board-seat__team bg-team-b' : 'board-seat__team bg-team-a'} aria-hidden="true" />
                             {/* a bot: the lobby's robot beside its name, and "(bot)" in its name (casual bots spec §7) */}
                             {seat.bot && <PixelIcon name="robot" className="board-seat__bot" />}
                             {/* on upright phones my plate's name reads "Your turn" on my turn, in place of the label over my hand (owner 2026-11-03) */}
-                            <span data-testid={seat.isMe && turnHere ? 'your-turn' : undefined} className="board-seat__label" title={seat.isMe ? undefined : seat.bot ? `${seat.id} ${t.board.seat.bot}` : seat.id}>{seat.isMe ? (turnHere ? <TurnText expiresAt={model.turn?.expiresAt ?? null} skew={model.skew} /> : t.common.you) : seat.id}</span>
+                            <span data-testid={seat.isMe && turnHere ? 'your-turn' : undefined} className="board-seat__label" title={seat.isMe ? undefined : seat.bot ? `${name} ${t.board.seat.bot}` : name}>{seat.isMe && turnHere ? <TurnText expiresAt={model.turn?.expiresAt ?? null} skew={model.skew} /> : <PlateName name={name} named={named !== undefined} />}</span>
                             {seat.bot && <span className="sr-only"> {t.board.seat.bot}</span>}
                             {seat.dealer && (
                                 <span data-testid="dealer-chip" className="board-seat__dealer font-pix">

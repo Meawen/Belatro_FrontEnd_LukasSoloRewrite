@@ -14,10 +14,12 @@
 //          gate refuses (capacity spec §8: the door's notice, "Lots of players right now" or "New
 //          games are paused for a moment") stops the run as REFUSED BY CAPACITY, not FAILED: the
 //          SPA did its part, and the rig's New games (/admin) are below the run's games at once.
-//   learn  a signed-out visitor's Škola bele (open-beta spec §7, §9): the landing page's Bela
-//          school door, "Deal the cards", hand 1 followed step by step from
-//          src/guide/hand1.recording.json (Next at a lesson-only stop, the step's bid, card, bela or
-//          Challenge otherwise; no refusal may show) to "Hand 1 done", with no request to the API
+//   learn  a signed-out visitor's Škola bele (open-beta spec §7, §9; redesign spec §5, §8): the
+//          landing page's Bela school door, the start card's "Take a seat", hand 1 followed step by
+//          step from src/guide/hand1.recording.json (at a move, once its goal line shows, the step's
+//          bid, card, bela or Challenge; at a story beat, once its lines are said, nothing: the hold
+//          moves on by itself; no refusal may show), the deck on the board reading 32 before the
+//          finish ("THE DECK IS YOURS."), with no request to the API
 //          until then but the guide's counts (no guest, no socket); then "Play hand 2" (a guest's
 //          bot game in guide mode), whose first hand is played with the marked cards only (no foul
 //          warning, one Why? opened) up to the guide's end ("Bela school is done"), where "Continue
@@ -86,7 +88,10 @@
 //   E2E_REMATCH=1         after the end all four press "Play again"; every tab must land on the
 //                         same new /game/{id}, in Bidding, at 0:0.
 //   E2E_VIEWPORT=375x812  every tab uses that viewport; /lobbies, the table and the end screen
-//                         must not scroll sideways, and every click must reach its target.
+//                         must not scroll sideways, and every click must reach its target. The
+//                         learn flow needs a size whose hand result has a goal room: not 667x323,
+//                         where it has none (R37), so the challenge's goal line never shows and
+//                         the flow fails at that step.
 //   E2E_LANDSCAPE_CHECK=1 with E2E_VIEWPORT (UI-redesign D-24): during hand 1 the tab on turn
 //                         turns to 812x375, its table must take the landscape layout and not
 //                         scroll sideways, it plays one card there, and it turns back.
@@ -1188,7 +1193,7 @@ async function learnFlow(browser, run) {
     watch(page, label, leaks);
     const report = { steps: [], hand1Ms: null, requestsBeforeHand2: [], hand2: null, events: [], answeredThenAborted: 0 };
     const failedEvents = [];
-    // from /learn to "Hand 1 done", every request to the API and every socket (spec §9: the guide alone makes no guest);
+    // from /learn to the finish, every request to the API and every socket (spec §9: the guide alone makes no guest);
     // one the page didn't send from /learn names where it was sent from
     let recording = false;
     page.on('request', (request) => {
@@ -1223,23 +1228,38 @@ async function learnFlow(browser, run) {
         await door.getByRole('button', { name: 'Teach me', exact: true }).click();
         await page.waitForURL('**/learn', { timeout: 15000 });
         recording = true;
-        await page.getByRole('button', { name: 'Deal the cards', exact: true }).click();
+        // the start card (redesign §5.2): "Sjedni za stol", in English "Take a seat", deals and sends `started`
+        const start = page.getByTestId('guide-start');
+        await start.waitFor({ timeout: 15000 });
+        await start.getByRole('button', { name: 'Take a seat', exact: true }).click();
         const dealtAt = Date.now();
+        // the page's one live region; a refusal's line in it, read at once (no wait while there is none)
         const said = page.getByTestId('guide-said');
-        const refusal = page.getByTestId('guide-refusal');
-        const refused = async () => ((await refusal.first().textContent({ timeout: 1000 }).catch(() => '')) ?? '').trim();
+        const refused = async () => (await page.getByTestId('guide-refusal').allTextContents()).join(' ').trim();
+        // the deck on the board (redesign §5.8): its count now (null while it isn't up), and whether it was ever seen
+        // at 32 (the last trick's cards land at the hand result, before the finish replaces the board)
+        let deckFull = false;
+        const deckCount = async () => {
+            const counts = await page.getByTestId('guide-deck').evaluateAll((decks) => decks.map((deck) => deck.getAttribute('data-count')));
+            if (counts.includes('32')) deckFull = true;
+            return counts.length ? Number(counts[0]) : null;
+        };
         for (const step of steps) {
             const stepAt = Date.now();
-            const panel = page.locator(`[data-testid="lesson-panel"][data-lesson="${step.lesson}"]`);
-            // the step's lesson shows, and the learner is at it (the live line is said only then)
+            const move = step.move ?? null;
+            // the learner is at the step: a move's goal line shows (guide-goal, its lesson); a story beat's lines are said
+            // (guide-beat, its lesson, on the live region's visually hidden lines: attached, never visible, R35) for its
+            // hold and until the next step is reached
+            const marker = page.locator(`[data-testid="${move ? 'guide-goal' : 'guide-beat'}"][data-lesson="${step.lesson}"]`);
             await waitUntil(async () => {
                 const line = await refused();
                 if (line) throw new Error(`Škola bele refused a move before the step ${step.lesson}: "${line}"`);
-                return (await panel.count()) > 0 && ((await said.textContent({ timeout: 1000 }).catch(() => '')) ?? '').trim() !== '';
+                await deckCount();
+                return (await marker.count()) > 0 && ((await said.textContent({ timeout: 1000 }).catch(() => '')) ?? '').trim() !== '';
             }, 30000, `Škola bele reaches the step ${step.lesson}`);
-            const move = step.move ?? null;
+            const deck = await deckCount();
             if (move === null) {
-                await panel.getByRole('button', { name: 'Next', exact: true }).click();
+                // a story beat: its bubbles hold and the table moves on by itself, nothing to press (redesign §5.5)
             } else if (move.kind === 'bid') {
                 if (move.trump !== 'HERC') throw new Error(`the recording bids ${move.trump}; the harness calls Herc only`);
                 await page.getByRole('button', { name: 'Call Herc', exact: true }).click();
@@ -1259,10 +1279,15 @@ async function learnFlow(browser, run) {
             }
             const line = await refused();
             if (line) throw new Error(`Škola bele refused the step ${step.lesson}: "${line}"`);
-            report.steps.push({ lesson: step.lesson, ms: Date.now() - stepAt });
+            report.steps.push({ lesson: step.lesson, ms: Date.now() - stepAt, deck });
         }
-        await page.getByRole('heading', { level: 1, name: 'Hand 1 done', exact: true }).waitFor({ timeout: 15000 });
+        // the finish (redesign §5.9) replaces the board once the last beat has held; the board's deck read 32 before it
+        await waitUntil(async () => {
+            await deckCount();
+            return (await page.getByTestId('guide-finish').count()) > 0;
+        }, 15000, 'the finish shows after the last beat');
         report.hand1Ms = Date.now() - dealtAt;
+        if (!deckFull) throw new Error(`the deck on the board never read 32 before the finish (per step: ${report.steps.map((s) => `${s.lesson} ${s.deck}`).join(', ')})`);
         // started and hand1 are fire-and-forget: their answers may still be on the way
         await waitUntil(() => report.events.length >= 2, 5000, 'the started and hand1 counts are answered').catch(() => {});
         recording = false;

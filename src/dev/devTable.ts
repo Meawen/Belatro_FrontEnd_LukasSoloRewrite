@@ -20,6 +20,7 @@ export const LONG_NAMES: Readonly<Record<(typeof SEATS)[number], string>> = {
 };
 export const LAYOUTS = ['fit', '375x812', '812x375', '1440x900'] as const;
 export type DevLayout = (typeof LAYOUTS)[number];
+const COACHES = ['demo', 'long', 'lesson'] as const;
 
 export interface DevOptions {
     /** Whose frames the board gets. */
@@ -70,9 +71,10 @@ export interface DevOptions {
     busy: boolean;
     /**
      * coach=demo: a stand-in coach (open beta §7.2, §7.3) for the hit check and a look at the marks; coach=long: the same
-     * with a lesson taller than the room above the bid panel (it scrolls); else none.
+     * with a lesson taller than the room above the bid panel (it scrolls); coach=lesson: a stand-in for hand 1's lesson
+     * layer (Škola bele redesign §5.4–§5.8: lift, goal, bubbles, deck, Exit) for fit-check and a look; else none.
      */
-    coach: 'demo' | 'long' | null;
+    coach: (typeof COACHES)[number] | null;
     /**
      * `endReason=MADE_ROOM`: the game shown ends there, CANCELLED with this reason (capacity spec §8's cut sheet over the
      * board); null: the table as it is.
@@ -139,7 +141,7 @@ export function parseDevOptions(search: string): DevOptions {
         belot: parseBelot(q.get('belot')),
         challenge: parseChallenge(q.get('challenge')),
         busy: q.get('busy') === '1',
-        coach: q.get('coach') === 'demo' || q.get('coach') === 'long' ? (q.get('coach') as 'demo' | 'long') : null,
+        coach: (COACHES as readonly (string | null)[]).includes(q.get('coach')) ? (q.get('coach') as DevOptions['coach']) : null,
         endReason: CANCEL_REASONS.includes(q.get('endReason') as EndReason) ? (q.get('endReason') as EndReason) : null,
         guest: q.get('guest') === '1',
         refusal: REFUSALS.includes(q.get('refusal') as CapacityRefusal) ? (q.get('refusal') as CapacityRefusal) : null,
