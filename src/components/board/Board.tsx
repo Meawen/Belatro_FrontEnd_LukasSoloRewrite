@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode, type SetStateAction } from 'react';
 import { AnimatePresence, LazyMotion, domMax } from 'motion/react';
 import { hold } from '../../motion/tokens';
 import { useReducedMotion } from '../../motion/useReducedMotion';
@@ -24,7 +24,7 @@ import { Piles } from './Piles';
 import { Seats, TurnText } from './Seats';
 import { Summary } from './Summary';
 import { announce, seatName } from './announce';
-import { cardTargets, type Layout, type Targets } from './model/cardTargets';
+import { cardTargets, trickSlots, type Layout, type Target, type Targets } from './model/cardTargets';
 import { layoutFor } from './model/fit';
 import { turnOnPlate } from './yourTurn';
 import { BELOT_HOLD_MS, momentKey, momentSrLine } from './model/declarationMoment';
@@ -32,7 +32,8 @@ import {
     answerBela, challengePending, pendingUntil, pressBid, pressCard, pressChallenge, unlock, waitingForDeclarations, type ChallengeSent, type InputResult,
     type Move,
 } from './model/input';
-import { coachMove, type Coach, type CoachMove } from './coach';
+import { QUIET, coachMove, lessonLayer, type Coach, type CoachMove, type CoachVoices } from './coach';
+import { CoachLayer } from './CoachLayer';
 import { coachSpot, type CoachAt } from './coachSpot';
 import { dropLeaving, emptyStage, landTrick, settleStage, shownPiles, stepStage, sweepHeld, tableTrick, withInput, type Stage } from './stage';
 import { useBoardViewport } from './useBoardViewport';
@@ -41,6 +42,7 @@ import { useTableFocus } from './useTableFocus';
 import type { BoardState } from './model/accept';
 import type { Boja } from '../../types/game';
 import type { BoardModel, HandCardModel, Team } from './model/boardModel';
+import type { CardId } from './model/rules';
 import type { GameActions } from '../../hooks/useGameViews';
 import type { MatchHands } from '../../hooks/useMatchHands';
 import type { RematchState } from '../../hooks/useRematch';
@@ -82,6 +84,14 @@ function useStageTimers(stage: Stage, setStage: Dispatch<SetStateAction<Stage>>)
             running.clear();
         };
     }, []);
+}
+
+/** A third of the way from a hand card's place to `slot` (my trick slot), centre to centre, in board px: where a refused card turns back (Škola bele redesign §5.4). */
+function towardMySlot(card: Target, slot: Target): { dx: number; dy: number } {
+    return {
+        dx: (slot.left + slot.width / 2 - (card.left + card.width / 2)) / 3,
+        dy: (slot.top + slot.height / 2 - (card.top + card.height / 2)) / 3,
+    };
 }
 
 /** The trick region (spec §5.10): `trick-card` with `data-card` and `data-seat`, and the trick in words (§5.8). */
@@ -220,6 +230,8 @@ export interface BoardProps {
     guest?: boolean;
     /** A guest's "Igraj s ljudima" on the end sheet (open beta §6): sign up. */
     onSignUp?: () => void;
+    /** Signup is full: the end sheet's sign-up buttons name the waitlist (Ruling 6, capacity spec §8). */
+    signupFull?: boolean;
     /** A fixed size instead of the window: the dev board's layout presets. */
     viewport?: { width: number; height: number };
     /** Škola bele (open beta §7.2, §7.3): asked before every move leaves; marks cards; a panel under the HUD. Without it, a real game. */
@@ -232,7 +244,7 @@ export interface BoardProps {
  * waits for an animation: the timers only decide when finished tricks leave the table.
  */
 export function Board(props: BoardProps) {
-    const { state, me, actions, error, isConnected, hands, rematch, onLeave, guest, onSignUp, viewport, coach } = props;
+    const { state, me, actions, error, isConnected, hands, rematch, onLeave, guest, onSignUp, signupFull, viewport, coach } = props;
     const t = useT();
     const [stage, setStage] = useState(() => emptyStage(me));
     let current = stage;
@@ -289,10 +301,17 @@ export function Board(props: BoardProps) {
         mounted.current = true;
         return () => { mounted.current = false; };
     }, []);
-    const coached = (coach: Coach, move: CoachMove | null, go: () => void) => {
+    // a refused card press under the coach's slideBack (Škola bele redesign §5.4): that card slides out and back; `n`
+    // counts its refusals while it is the last card refused, so each one plays again
+    const [slide, setSlide] = useState<{ id: CardId; n: number } | null>(null);
+    const refuse = (coach: Coach, move: CoachMove, card?: CardId) => {
+        if (card !== undefined && coach.slideBack) setSlide((was) => ({ id: card, n: was?.id === card ? was.n + 1 : 1 }));
+        coach.onRefused?.(move);
+    };
+    const coached = (coach: Coach, move: CoachMove | null, go: () => void, card?: CardId) => {
         if (asking.current) return;
         if (move === null) return go();
-        if (!coach.allowed(move)) return coach.onRefused?.(move);
+        if (!coach.allowed(move)) return refuse(coach, move, card);
         if (!coach.confirm) return go();
         asking.current = true;
         // a confirm that throws becomes a rejection, so the guard always clears
@@ -309,9 +328,9 @@ export function Board(props: BoardProps) {
         const bela = !tap.move && tap.input !== local.input ? newestModel!.hand.find((held) => held.id === tap.input.belaCardId) : undefined;
         if (bela && !asking.current) {
             const plain: CoachMove = { kind: 'play', card: bela.card, bela: false };
-            if (!coach.allowed(plain) && !coach.allowed({ ...plain, bela: true })) return coach.onRefused?.(plain);
+            if (!coach.allowed(plain) && !coach.allowed({ ...plain, bela: true })) return refuse(coach, plain, id);
         }
-        coached(coach, tap.move && coachMove(tap.move), () => newest.current.card(id));
+        coached(coach, tap.move && coachMove(tap.move), () => newest.current.card(id), id);
     };
     const onBela = (declareBela: boolean) => {
         if (!coach) return presses.bela(declareBela);
@@ -376,7 +395,13 @@ export function Board(props: BoardProps) {
     // Škola bele's panel where board-fit's layout leaves room for a lesson (coachSpot): it moves only when the window does,
     // when my bid panel comes and goes (BidPanel: model.canBid), and when play opens; worked out only with a panel to place
     const where: CoachAt = model.phase === 'BIDDING' ? (model.canBid ? 'myBid' : 'bidding') : 'play';
-    const placed = Boolean(coach?.panel);
+    // Škola bele hand 1's lesson layer (redesign §7.3) replaces the panel: a goal, bubbles or the deck; hand 2 passes a panel only
+    const lesson = lessonLayer(coach);
+    const layered = lesson || coach?.exit !== undefined;
+    // who speaks where, as the lesson layer places its bubbles (Task 10c): the seats' cue and their bid chips under a
+    // bubble, read by the seats only with the lesson layer's fields (G6)
+    const [voices, setVoices] = useState<CoachVoices>(QUIET);
+    const placed = Boolean(coach?.panel) && !lesson;
     const coachAt = useMemo(() => {
         if (!placed) return undefined;
         const { left, top, width, maxHeight } = coachSpot(layout, where);
@@ -413,6 +438,8 @@ export function Board(props: BoardProps) {
     const belot = model.zvanja?.belot != null;
     const holdEnds = belot && moment && !moment.snapshot && !moment.skipped ? moment.since + BELOT_HOLD_MS : null;
     const holding = holdEnds !== null && now < holdEnds;
+    // the declaration moment shows its seat bubbles: the coach's go to the lesson strip meanwhile (redesign §7.3)
+    const momentUp = moment !== null && !moment.skipped && (waiting || holding);
     // no frame comes when play opens or the hold ends: wake then (as the 2-s lift does)
     const [wakes, wake] = useReducer((n: number) => n + 1, 0);
     const wakeAt = waiting ? model.playOpensAt! - model.skew : holding ? holdEnds : null;
@@ -422,9 +449,20 @@ export function Board(props: BoardProps) {
         return () => window.clearTimeout(timer);
     }, [wakeAt, wakes]);
     const hand = waiting ? model.hand.map((card) => (card.enabled ? { ...card, enabled: false } : card)) : model.hand;
-    // the coach's marks (open beta §7.2, §7.3), by card id
+    // the coach's marks (open beta §7.2, §7.3) and lift (Škola bele redesign §5.4), by card id: a lifted card is marked
+    // too, and with a lifted set every other card dims; marks alone (hand 2) dim nothing
     const marks = coach?.marked;
-    const marked = marks ? hand.map((card) => (marks.includes(card.id) ? { ...card, marked: true } : card)) : hand;
+    const lifts = coach?.lifted;
+    const coachedHand = marks || lifts
+        ? hand.map((card) => {
+            const lifted = lifts?.includes(card.id) ?? false;
+            const marked = lifted || (marks?.includes(card.id) ?? false);
+            const dimmed = lifts !== undefined && !lifted;
+            return marked || dimmed ? { ...card, marked, lifted, dimmed } : card;
+        })
+        : hand;
+    // the slide-back's turn: a third of the way from the card's place to my trick slot, centre to centre
+    const slid = slide && targets.cards[slide.id] ? { ...slide, ...towardMySlot(targets.cards[slide.id], trickSlots(layout).me) } : null;
     // the moment's button goes with focus on it: focus moves to my first playable card, else to the table (never <body>)
     const focus = useTableFocus();
 
@@ -435,6 +473,33 @@ export function Board(props: BoardProps) {
     const shownHands = frozen ? frozen.hands : hands;
     // the sheet keeps its rule: held during play until the banner is done (resultOpen); frozen in the window
     const sheet = frozen?.model.handComplete ? frozen : null;
+    // the end sheet rises once the game is over and nothing holds it (a live belot's moment)
+    const endOpen = model.end !== null && current.held === null && !holding;
+
+    // the felt (Škola bele redesign §5.5): a tap on it, not on a control, or Enter/Space with focus on the board itself,
+    // skips the lesson's hold. Only with the coach's onFelt; a tap in a sheet (a portal) is no tap on the felt
+    const feltTap = (event: MouseEvent<HTMLElement>) => {
+        const target = event.target as Element;
+        if (!event.currentTarget.contains(target) || target.closest('button, a[href], input, select, textarea, [role="button"]')) return;
+        coach?.onFelt?.();
+    };
+    const feltKey = (event: KeyboardEvent<HTMLElement>) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        coach?.onFelt?.();
+    };
+    // the coach hears when the menu, Bela Blok or the peek opens and closes (the lesson's holds pause): changes only
+    const paused = panel !== null;
+    const onPause = useRef(coach?.onPause);
+    onPause.current = coach?.onPause;
+    const pauseSaid = useRef(false);
+    useEffect(() => {
+        if (paused === pauseSaid.current) return;
+        pauseSaid.current = paused;
+        onPause.current?.(paused);
+    }, [paused]);
+    // a phone (LearnPage's onPhone): upright, or sideways narrower than a desktop; Exit's line is then for screen readers
+    const phone = layout.kind === 'portrait' || (layout.kind === 'landscape' && layout.viewport.width < 1024);
 
     return (
         <LazyMotion features={domMax}>
@@ -447,6 +512,8 @@ export function Board(props: BoardProps) {
                 data-phase={model.phase}
                 data-waiting={waiting || undefined}
                 style={viewport ? { width: viewport.width, height: viewport.height } : undefined}
+                onClick={coach?.onFelt ? feltTap : undefined}
+                onKeyDown={coach?.onFelt ? feltKey : undefined}
             >
                 <Arena season={model.season} burst={current.calls} instant={instant} calm={model.finished} />
                 <div className="board-stage" style={{ left: box.insets.left, top: box.insets.top, width: box.viewport.width, height: box.viewport.height }}>
@@ -454,15 +521,21 @@ export function Board(props: BoardProps) {
                         <Backs stage={current} model={model} targets={targets} reduced={reduced} />
                         {piles && <Piles counts={piles} targets={targets} myTeam={model.myTeam ?? 'A'} onTap={onPile} />}
                         <TrickRegion stage={current} model={model} targets={targets} reduced={reduced} />
-                        <Hand cards={marked} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} onPress={onCard} />
-                        <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} />
-                        {coach?.panel && (
+                        <Hand cards={coachedHand} targets={targets} deal={current.deal} entrances={current.entrances} instant={instant} reduced={reduced} slide={slid}
+                            onPress={onCard} />
+                        <Seats model={shown} targets={targets} layout={layout} instant={instant} playOpen={!waiting} names={coach?.names}
+                            voices={lesson ? voices : undefined} />
+                        {coach && layered && (
+                            <CoachLayer coach={coach} model={shown} targets={targets} layout={layout} where={where}
+                                docked={resultOpen ? 'result' : endOpen ? 'end' : null} moment={momentUp} phone={phone} reduced={reduced} onVoices={setVoices} />
+                        )}
+                        {placed && (
                             <div className="board-region board-coach">
-                                <div data-testid="coach-panel" className="board-coach__panel" style={coachAt}>{coach.panel}</div>
+                                <div data-testid="coach-panel" className="board-coach__panel" style={coachAt}>{coach?.panel}</div>
                             </div>
                         )}
                         <YourTurn shown={shown.yourTurn} hand={hand} targets={targets} layout={layout} expiresAt={shown.turn?.expiresAt ?? null} skew={shown.skew} />
-                        <BidPanel model={model} onBid={onBid} />
+                        <BidPanel model={model} onBid={onBid} ringed={coach?.liftedBids} />
                         {model.belaPrompt && targets.cards[model.belaPrompt.id] && (
                             <BelaPrompt card={model.belaPrompt} target={targets.cards[model.belaPrompt.id]} onAnswer={onBela} onDismiss={closeBela} />
                         )}
@@ -477,7 +550,7 @@ export function Board(props: BoardProps) {
                         )}
                         <Hud model={shown} instant={instant} calledBy={called?.type === 'TrumpCalled' ? called.playerId : null} calls={current.calls}
                             onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null}
-                            resultOpen={resultOpen} onMenu={() => setPanel('menu')} onBlok={layout.blok ? null : () => open('blok')} />
+                            resultOpen={resultOpen} challengeRinged={coach?.liftChallenge} onMenu={() => setPanel('menu')} onBlok={layout.blok ? null : () => open('blok')} />
                         {error && <div className="board-error"><ErrorAlert message={error} /></div>}
                     </div>
                     {layout.blok && <BlokColumn model={shown} hands={shownHands} />}
@@ -486,8 +559,8 @@ export function Board(props: BoardProps) {
                 {/* both rise once the last trick has left the table (spec §5.3.4 HandCompleted, Ended); the hand result also
                     waits for a right challenge's banner (resultOpen) */}
                 <HandResult model={sheet ? sheet.model : model} open={resultOpen} hands={sheet ? sheet.hands : hands} delta={sheet ? sheet.delta : current.handDelta}
-                    onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null} />
-                <EndSheet model={model} open={model.end !== null && current.held === null && !holding} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} />
+                    onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null} challengeRinged={coach?.liftChallenge} />
+                <EndSheet model={model} open={endOpen} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} signupFull={signupFull} refusal={rematch?.refused} />
                 <GameMenu model={model} open={panel === 'menu'} onClose={() => setPanel(null)} onBlok={layout.blok ? null : () => open('blok')} leave={coach?.leave} guest={guest} />
                 <Sheet open={panel === 'blok' && !layout.blok} onClose={() => setPanel(null)} title={t.board.blok.title} showClose data-testid="bela-blok">
                     <BlokTable model={shown} hands={shownHands} />

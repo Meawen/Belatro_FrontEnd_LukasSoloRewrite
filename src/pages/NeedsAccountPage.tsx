@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Page } from '../components/layout/Page';
 import { LanguageSection } from '../components/settings/LanguageSection';
 import { ErrorAlert } from '../components/common/ErrorAlert';
+import { CapacityNotice } from '../components/capacity/CapacityNotice';
 import { Button, EmptyState, Panel } from '../components/ui';
 import { GoogleSignIn } from '../components/auth/GoogleButton';
 import { useT } from '../i18n/t';
@@ -31,6 +32,9 @@ export function NeedsAccountPage({ area }: { area: LockedArea }) {
     const bots = useBotGame();
     const signup = useSignupStatus();
 
+    // to /signup, which comes back here after
+    const signUp = () => navigate('/signup', { state: { from: pathname + search } });
+
     const c = t.guest.needsAccount;
     const here = pathname + search;
     // P-2, S2 A-8: where /signup would show its form; with no client id, no button and no line for one (spec §2)
@@ -45,7 +49,7 @@ export function NeedsAccountPage({ area }: { area: LockedArea }) {
                         body={<>{c.what[area]} {c.unlock}</>}
                         action={
                             <>
-                                <Button onClick={() => navigate('/signup', { state: { from: here } })}>{signup === 'full' ? t.auth.waitlist.title : c.signUp}</Button>
+                                <Button onClick={signUp}>{signup === 'full' ? t.auth.waitlist.title : c.signUp}</Button>
                                 <Button variant="secondary" loading={bots.starting} onClick={() => void bots.play()}>{c.bots}</Button>
                                 {google && (
                                     <div className="w-full">
@@ -64,6 +68,10 @@ export function NeedsAccountPage({ area }: { area: LockedArea }) {
                         }
                     />
                     <ErrorAlert message={bots.error} className="mx-4 mb-6" />
+                    {/* capacity spec §8: a guest's page, so Sign up comes first while guests wait */}
+                    {bots.refusal && (
+                        <CapacityNotice refusal={bots.refusal} guest signupFull={signup === 'full'} onRetry={() => void bots.play()} onSignUp={signUp} className="mx-4 mb-6" />
+                    )}
                 </Panel>
                 {area === 'settings' && <LanguageSection />}
             </div>

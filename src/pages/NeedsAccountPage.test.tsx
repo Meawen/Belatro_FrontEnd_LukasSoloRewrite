@@ -140,6 +140,40 @@ describe('NeedsAccountPage (spec §3.3, §8)', () => {
         expect(button()).toBeEnabled()
     })
 
+    test('a bot game refused while guests wait (GUESTS_PAUSED): the guest line, Sign up carrying this page, and Try again (capacity spec §8)', async () => {
+        const user = userEvent.setup()
+        bots.startBotGame
+            .mockRejectedValueOnce(new ApiError({ message: 'Lots of players right now', status: 503, code: 'GUESTS_PAUSED' }))
+            .mockResolvedValueOnce({ gameId: 'g7', lobbyId: 'l7' })
+        const { unmount } = renderArea('friends')
+        await user.click(screen.getByRole('button', { name: 'Play against bots as a guest' }))
+        const notice = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(notice).toHaveClass('ui-banner--info')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Sign up', 'Try again'])
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByRole('heading', { name: 'The game' })).toBeInTheDocument()
+        expect(bots.startBotGame).toHaveBeenCalledTimes(2)
+        unmount()
+
+        bots.startBotGame.mockRejectedValueOnce(new ApiError({ message: 'Lots of players right now', status: 503, code: 'GUESTS_PAUSED' }))
+        const again = renderArea('friends')
+        await user.click(screen.getByRole('button', { name: 'Play against bots as a guest' }))
+        await user.click(within(await screen.findByRole('region', { name: 'Lots of players right now' })).getByRole('button', { name: 'Sign up' }))
+        expect(screen.getByRole('heading', { name: 'Sign-up form' })).toBeInTheDocument()
+        expect(screen.getByTestId('where')).toHaveTextContent('/signup {"from":"/friends"}')
+        again.unmount()
+
+        // while signup is full, the waitlist's name
+        beta.signupStatus.mockResolvedValue({ open: false })
+        bots.startBotGame.mockRejectedValueOnce(new ApiError({ message: 'Lots of players right now', status: 503, code: 'GUESTS_PAUSED' }))
+        renderArea('friends')
+        await screen.findByRole('button', { name: 'Waitlist' })
+        await user.click(screen.getByRole('button', { name: 'Play against bots as a guest' }))
+        const full = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(within(full).getAllByRole('button').map((b) => b.textContent)).toEqual(['Waitlist', 'Try again'])
+    })
+
     test("a bot game refused with ALREADY_IN_GAME, or with no answer, says so; the way back to the game is the shell's banner", async () => {
         const user = userEvent.setup()
         const button = () => screen.getByRole('button', { name: 'Play against bots as a guest' })

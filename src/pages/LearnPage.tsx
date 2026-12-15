@@ -1,175 +1,295 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useIsPresent } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import hand1 from '../guide/hand1.recording.json';
-import { stepsOf, type GuideStep, type LessonKey } from '../guide/script';
-import { useGuideReplay } from '../guide/useGuideReplay';
+import { BEAT_SEATS, holdMs, speakerOf, stepsOf, type BeatLesson, type GuideStep, type LessonKey, type MoveLesson, type RefusalKind } from '../guide/script';
+import { useGuideReplay, type GuideReplay } from '../guide/useGuideReplay';
 import { Board } from '../components/board/Board';
-import { kindOf } from '../components/board/model/fit';
-import { ErrorAlert } from '../components/common/ErrorAlert';
-import { LessonPanel } from '../components/guide/LessonPanel';
-import { PLAIN_HIGH_FIRST, TRUMP_HIGH_FIRST, cardPoints } from '../components/info/rulesData';
-import { Button } from '../components/ui/Button';
-import { Panel } from '../components/ui/Panel';
-import { useActiveGame } from '../hooks/useActiveGame';
+import type { Coach, CoachBubble } from '../components/board/coach';
+import type { CardId } from '../components/board/model/rules';
+import { BOJE, SUIT_LABEL } from '../components/game/gameView';
+import { Finish, LOW_NARROW, SHORT_LANDSCAPE, SHORT_NARROW, type FinishProps } from '../components/guide/Finish';
+import type { GuideExitProps } from '../components/guide/GuideExit';
+import { StartCard, type StartCardProps } from '../components/guide/StartCard';
+import { WhySheet } from '../components/guide/WhySheet';
+import { useMediaQuery } from '../components/layout/useMediaQuery';
+import { cx } from '../components/ui/cx';
 import { useAuth } from '../hooks/useAuth';
-import { useBotGame } from '../hooks/useBotGame';
 import { usePageTitle } from '../routing/usePageTitle';
-import { authService } from '../services/authService';
 import { preloadCardArt } from '../services/cardArt';
-import { getLang } from '../i18n/lang';
 import { useT } from '../i18n/t';
-import type { Rank } from '../types/game';
+import type { Boja } from '../types/game';
 import { reportGuideEvent } from '../services/guideEvents';
 
 // B8's recording of a real server game, in this lazy chunk (no request): read once, when the chunk loads
 const HAND1 = stepsOf(hand1);
 
-type Phase = 'intro' | 'hand' | 'end';
+type Phase = 'start' | 'hand' | 'finish';
+type T = ReturnType<typeof useT>;
 
+/** The speakers by the recording's player ids (redesign §5.6): my seat is Stipe's while he deals (§5.3). */
+const NAMES: Readonly<Record<string, string>> = { mara: 'Mara', ivo: 'Ivo', ana: 'Ana', ti: 'Stipe' };
+const nameOf = (seat: string) => NAMES[seat] ?? seat;
 /**
- * The board lays this window out for a phone, so its coach slot is short: upright (board-fit's `portrait`), or sideways
- * (`landscape`, any window 500 px tall or less) narrower than board-fit's desktops (1024). A desktop window that short
- * (1280×480 at 150 %, Ruling AA) is laid out sideways but isn't a phone: Exit's line still shows (Ruling 69).
+ * The plates (Task 10c, S5): the cast by name for the whole hand, not the recording's ids ("mara"); during the opener
+ * (§5.3) Stipe's on mine too, as he deals and then hands me the cards (my plate then says Ti, the board's own). Each one
+ * object, so the board sees no change while it holds.
  */
-const onPhone = () => {
-    const width = window.innerWidth;
-    const kind = kindOf({ width, height: window.innerHeight, dpr: window.devicePixelRatio || 1 });
-    return kind === 'portrait' || (kind === 'landscape' && width < 1024);
+const CAST: Readonly<Record<string, string>> = { mara: NAMES.mara, ivo: NAMES.ivo, ana: NAMES.ana };
+const STIPE: Readonly<Record<string, string>> = { ...CAST, [HAND1.me]: NAMES.ti };
+/**
+ * The start card's table (Task 10b, S8): the cast where the board seats them in the recording, Mara on my team, and in
+ * my seat Stipe, who deals (§5.3; 11.7a, editor 17).
+ */
+const TABLE: StartCardProps['cast'] = {
+    partner: { name: NAMES.mara, team: 'A' },
+    left: { name: NAMES.ana, team: 'B' },
+    right: { name: NAMES.ivo, team: 'B' },
+    me: { name: NAMES.ti, team: 'A' },
 };
 
-/** Exit, and the line under it that says where it goes (spec §7.1). */
-function Exit({ line, onExit }: { line: string; onExit: () => void }) {
-    const t = useT();
-    const id = useId();
-    return (
-        <div className="flex flex-col items-center gap-1 text-center">
-            <Button variant="quiet" aria-describedby={id} onClick={onExit}>{t.guide.exit.label}</Button>
-            <p id={id} className="t-footnote text-text-2">{line}</p>
-        </div>
-    );
-}
-
-/** Before the deal: the 32 cards and what each is worth, in trump and out of it (D-19 lesson 1). */
-function Intro({ onStart, exit }: { onStart: () => void; exit: { line: string; onExit: () => void } }) {
-    const t = useT();
-    const names = (ranks: readonly Rank[]) => ranks.map((rank) => t.cards.rank[rank]).join(', ');
-    return (
-        <div className="flex flex-col gap-4">
-            <h1 className="t-display">{t.titles.learn}</h1>
-            <p className="t-callout">{t.guide.intro.lead}</p>
-            <p className="t-callout">{t.guide.intro.deck}</p>
-            <table className="w-full text-sm border-collapse">
-                <caption className="t-callout pb-1 text-left font-semibold">{t.guide.intro.caption}</caption>
-                <thead>
-                    <tr className="t-callout text-left text-text-2">
-                        <th scope="col" className="py-1 pr-4">{t.guide.intro.card}</th>
-                        <th scope="col" className="py-1 pr-4">{t.guide.intro.trump}</th>
-                        <th scope="col" className="py-1">{t.guide.intro.plain}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {TRUMP_HIGH_FIRST.map((rank) => (
-                        <tr key={rank} className="border-t-2 border-edge">
-                            <th scope="row" className="py-1 pr-4 text-left font-semibold">{t.cards.rank[rank]}</th>
-                            <td className="py-1 pr-4">{cardPoints(rank, true)}</td>
-                            <td className="py-1">{cardPoints(rank, false)}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            <p className="t-callout">{t.guide.intro.trumpNote}</p>
-            <p className="t-callout">{t.guide.intro.trumpOrder(names(TRUMP_HIGH_FIRST))}</p>
-            <p className="t-callout">{t.guide.intro.plainOrder(names(PLAIN_HIGH_FIRST))}</p>
-            <p className="t-callout">{t.guide.intro.lastTrick}</p>
-            <a href="/rules#rules-cards" target="_blank" rel="noopener noreferrer" className="t-callout inline-flex min-h-11 items-center self-start font-semibold text-accent">{t.guide.rules}</a>
-            <Button block onClick={onStart}>{t.guide.intro.start}</Button>
-            <Exit {...exit} />
-        </div>
-    );
-}
-
-/** A step as the live region says it: its title, then its do line or Nastavi ("Bidding. Next"). */
-function spoken(t: ReturnType<typeof useT>, step: GuideStep): string {
-    const { title } = t.guide.lessons[step.lesson];
-    const action = step.move ? (t.guide.do as Partial<Record<LessonKey, string>>)[step.lesson] : t.guide.next;
-    return `${title}${/[.!?]$/.test(title) ? '' : '.'} ${action ?? ''}`.trim();
-}
-
-/** Hand 1 on rails: the replay on the real board, the lesson in the board's coach slot, Exit in the game menu too. */
-function GuideHand({ member, exit, onDone }: { member: boolean; exit: { line: string; onExit: () => void }; onDone: () => void }) {
-    const t = useT();
-    const r = useGuideReplay(HAND1);
-    const { done } = r;
-    useEffect(() => {
-        if (done) onDone();
-    }, [done, onDone]);
-    const leave = { label: t.guide.exit.label, note: member ? t.guide.exit.menuHome : t.guide.exit.menuStart, onLeave: exit.onExit };
-    const panel = (
-        // a fresh panel per lesson: each starts open, at the top of the slot
-        <LessonPanel key={r.step?.index ?? -1} step={r.step} ready={r.ready} refusal={r.refusal} refused={r.refused} onNext={r.next}
-            exitLine={exit.line} onExit={exit.onExit} phone={onPhone()} />
-    );
-    return (
-        <>
-            {/* one h1 per page (spec §3.9); the lesson panel names each step */}
-            <h1 className="sr-only">{t.titles.learn}</h1>
-            {/* the lesson out loud: one region for the whole hand (a panel mounted with its words says nothing), its
-                title and what to do once the learner is at it */}
-            <p data-testid="guide-said" aria-live="polite" className="sr-only">{r.ready && r.step ? spoken(t, r.step) : ''}</p>
-            <Board state={r.state} me={HAND1.me} actions={r.actions} error={null} isConnected hands={r.hands} onLeave={exit.onExit}
-                coach={{ ...r.coach, panel, leave }} />
-        </>
-    );
-}
+/** A beat's lines (t.guide.beat), in BEAT_SEATS' order; none for a move. */
+const beatLines = (t: T, lesson: LessonKey): readonly string[] => (t.guide.beat as Partial<Record<LessonKey, string[]>>)[lesson] ?? [];
 
 /**
- * The end of hand 1, the hand-2 intro: what was learned and how hand 2 differs, then hand 2 against bots in guide mode,
- * Replay, or Exit. A refused start says why and keeps the button; a game already running is offered, as a plain game.
+ * What a seat says for a refusal (§5.4): a card the rules don't allow, an allowed card or suit that isn't the smart
+ * pick (at mus that is the bid of another suit), the Kralj without bela, a challenge too early, after the foul or at
+ * padanje. None for a pass: the dealer's Dalje is disabled by the real rule.
  */
-function End({ signedOut, onAgain, exit }: { signedOut: boolean; onAgain: () => void; exit: { line: string; onExit: () => void } }) {
+function refusalLine(t: T, lesson: LessonKey, refusal: RefusalKind): string | null {
+    const { say } = t.guide;
+    switch (refusal) {
+        case 'illegal': return say.illegal[lesson as MoveLesson] ?? null;
+        case 'otherCard': return say.other[lesson as MoveLesson] ?? null;
+        case 'bid': return say.other.mus ?? null;
+        case 'bela': return say.bela;
+        case 'challengeEarly':
+        case 'challengeFoul':
+        case 'challengeNow': return say[refusal];
+        case 'pass': return null;
+    }
+}
+
+/** The board's region (Board's root), which takes focus from code only. */
+const boardIn = (root: HTMLElement | null) => root?.querySelector<HTMLElement>('section.board') ?? null;
+
+/** A line the live region says: a bubble ("Mara: …"), the goal, or a refusal; `id` marks it for the e2e harness. */
+interface Said { key: string; text: string; id?: 'guide-beat' | 'guide-refusal'; lesson?: LessonKey }
+
+/**
+ * The goal line at a move (§5.7), as coach.ts documents its markup: what to do, the smart pick's hint (not for mus),
+ * and "Zašto?". `guide-goal` with its lesson while it shows (not while it leaves), as the e2e harness waits for it.
+ */
+function GoalLine({ lesson, onWhy }: { lesson: MoveLesson; onWhy: () => void }) {
     const t = useT();
-    const navigate = useNavigate();
-    // nothing is asked before "Igraj drugo dijeljenje": the running game is looked up only after ALREADY_IN_GAME
-    const [lookUp, setLookUp] = useState(false);
-    const { gameId: running } = useActiveGame(lookUp);
-    const bots = useBotGame({ guide: true, onAlreadyInGame: () => setLookUp(true) });
-    // a visitor with no session becomes a guest first, as the landing page's Botovi (decided at click time, from storage)
-    const play = () => void bots.play(authService.isAuthenticated() ? undefined : () => authService.startGuest(getLang()));
+    const present = useIsPresent();
+    const { goal, sub } = t.guide.goal[lesson];
     return (
-        <div className="flex flex-col gap-4">
-            <h1 className="t-display">{t.guide.end.title}</h1>
-            <p className="t-callout">{t.guide.end.learned}</p>
-            <p className="t-callout">{t.guide.end.next}</p>
-            <p className="t-callout">{t.guide.end.hints}</p>
-            <p className="t-callout">{t.guide.end.after}</p>
-            {signedOut && <p className="t-callout text-text-2">{t.guide.end.guest}</p>}
-            <ErrorAlert message={bots.error} />
-            {/* with a game running, hand 2 can't start until it ends: going back to it is the main button (spec §8) */}
-            {running && <Button block onClick={() => navigate(`/game/${running}`)}>{t.shell.activeGame.action}</Button>}
-            <Button block variant={running ? 'secondary' : 'primary'} loading={bots.starting} onClick={play}>{t.guide.end.play}</Button>
-            <Button block variant="secondary" onClick={onAgain}>{t.guide.end.again}</Button>
-            <Exit {...exit} />
+        <div data-testid={present ? 'guide-goal' : undefined} data-lesson={lesson} className="board-goal">
+            <p className="board-goal__title">{goal}</p>
+            <p className="board-goal__more">
+                {sub && <span className="board-goal__sub">{sub}</span>}
+                <button type="button" className="board-goal__why" onClick={onWhy}>{t.guide.why.label}</button>
+            </p>
+        </div>
+    );
+}
+
+/** What the seats say at this moment (§5.5, §5.6), each kind oldest first. */
+interface Talk {
+    /** Every seat's bid, while the bidding lasts. */
+    bids: CoachBubble[];
+    /** A beat's lines, each after the ones before it have held, from when the beat is reached until the next step. */
+    beat: CoachBubble[];
+    /** The refusal: a new bubble each time (its key counts them). */
+    refusal: CoachBubble | null;
+}
+
+function talkOf(t: T, r: GuideReplay): Talk {
+    const { step } = r;
+    const bids = r.state.publicView.gameState !== 'BIDDING' ? [] : r.bids.map((bid, i): CoachBubble => ({
+        key: `bid:${i}`, seat: bid.playerId, name: nameOf(bid.playerId),
+        line: bid.action === 'PASS' || !bid.selectedTrump ? t.guide.bid.pass : t.guide.bid.call(SUIT_LABEL[bid.selectedTrump]),
+    }));
+    const beat: CoachBubble[] = [];
+    if (step && step.move === null) {
+        let delay = 0;
+        beatLines(t, step.lesson).forEach((line, i) => {
+            const seat = BEAT_SEATS[step.lesson as BeatLesson][i];
+            beat.push({ key: `beat:${step.index}:${i}`, seat, name: nameOf(seat), line, delay });
+            delay += holdMs(line);
+        });
+    }
+    let refusal: CoachBubble | null = null;
+    if (r.refusal) {
+        const lesson = step?.lesson ?? HAND1.steps[0].lesson;
+        const line = refusalLine(t, lesson, r.refusal);
+        const seat = speakerOf(lesson, r.refusal);
+        if (line) refusal = { key: `refusal:${r.refused}`, seat, name: nameOf(seat), line };
+    }
+    return { bids, beat, refusal };
+}
+
+/** A bubble as the live region says it: "Mara: …". */
+const spoken = (bubble: CoachBubble) => `${bubble.name}: ${bubble.line}`;
+
+/**
+ * Hand 1 on rails (redesign §5.3–§5.8): the replay on the real board, with the lesson in the board's lesson layer. At a
+ * move the allowed set lifts (cards, the four suits, or Challenge), the goal line says what to do, and a refused press
+ * slides back while a seat says why; a story beat's bubbles hold and move on by themselves (a tap on the felt skips the
+ * hold). The deck fills trick by trick, Exit beside it and in the game menu; the menu and "Zašto?" pause the table.
+ * Everything the bubbles and the goal say, the page's live region says (Ruling 69), through `said`.
+ */
+function GuideHand({ member, exit, said, onDone }: {
+    member: boolean;
+    exit: GuideExitProps;
+    /** The page's live region. */
+    said: HTMLElement | null;
+    onDone: (deck: CardId[], trump: Boja | null, score: FinishProps['score']) => void;
+}) {
+    const t = useT();
+    // a beat holds for its lines, one after another (§5.5)
+    const r = useGuideReplay(HAND1, (step: GuideStep) => beatLines(t, step.lesson).reduce((sum, line) => sum + holdMs(line), 0));
+    const { done, step, ready, deck, trump } = r;
+    // the hand's score as the recording ends it, my team's first (Task 10b, C3): the latest view's, hand 1 starting at 0–0
+    const view = r.state.publicView;
+    const mine = view.teamA.some((seat) => seat.id === HAND1.me);
+    const us = mine ? view.teamAScore : view.teamBScore;
+    const them = mine ? view.teamBScore : view.teamAScore;
+    useEffect(() => {
+        if (done) onDone(deck, trump, { us, them });
+    }, [done, onDone, deck, trump, us, them]);
+
+    // the table pauses while the game menu (the board says so) or "Zašto?" is open
+    const holds = useRef({ menu: false, why: false });
+    const holdOn = (which: 'menu' | 'why', on: boolean) => {
+        holds.current[which] = on;
+        r.setPaused(holds.current.menu || holds.current.why);
+    };
+    const [why, setWhy] = useState<MoveLesson | null>(null);
+    const openWhy = (lesson: MoveLesson) => {
+        setWhy(lesson);
+        holdOn('why', true);
+    };
+    const closeWhy = () => {
+        setWhy(null);
+        holdOn('why', false);
+    };
+
+    // the learner's move: the step reached, when it has one
+    const at = ready && step?.move ? step : null;
+    const move = at?.move ?? null;
+    const moveLesson = at ? (at.lesson as MoveLesson) : null;
+    const talk = talkOf(t, r);
+    // newest last: the board shows each seat's newest
+    const bubbles = [...talk.bids, ...talk.beat, ...(talk.refusal ? [talk.refusal] : [])];
+    const coach: Coach = {
+        ...r.coach,
+        lifted: move?.kind === 'play' ? at?.legal ?? [] : undefined,
+        liftedBids: move?.kind === 'bid' ? BOJE : undefined,
+        liftChallenge: move?.kind === 'challenge' || undefined,
+        slideBack: move !== null || undefined,
+        goal: moveLesson && <GoalLine lesson={moveLesson} onWhy={() => openWhy(moveLesson)} />,
+        // the cast's plates all hand; Stipe's on mine from the hand's first render until his line has held (§5.3)
+        names: step === null || (step.lesson === HAND1.steps[0].lesson && ready) ? STIPE : CAST,
+        bubbles,
+        deck: { cards: deck, trump },
+        exit: { label: t.guide.exit.label, line: exit.line, short: member ? t.guide.exit.to.home : t.guide.exit.to.start, onExit: exit.onExit },
+        onFelt: r.skip,
+        onPause: (paused) => holdOn('menu', paused),
+        leave: { label: t.guide.exit.label, note: member ? t.guide.exit.menuHome : t.guide.exit.menuStart, onLeave: exit.onExit },
+    };
+
+    // what the live region says now (each line a node of its own, so a new one is said): the deal, the bids, a beat's
+    // lines at once as it is reached, the goal once the learner is at a move, and the refusal
+    const lines: Said[] = [];
+    if (step === null) lines.push({ key: 'dealing', text: t.guide.dealing });
+    for (const bubble of talk.bids) lines.push({ key: bubble.key, text: spoken(bubble) });
+    for (const bubble of talk.beat) lines.push({ key: bubble.key, text: spoken(bubble), id: 'guide-beat', lesson: step?.lesson });
+    if (at && moveLesson) {
+        const { goal, sub } = t.guide.goal[moveLesson];
+        lines.push({ key: `goal:${at.index}`, text: sub ? `${goal} ${sub}` : goal });
+    }
+    if (talk.refusal) lines.push({ key: talk.refusal.key, text: spoken(talk.refusal), id: 'guide-refusal' });
+
+    // focus: on the board region as the hand starts (Enter or Space there skips a hold); at each move, if it is on the
+    // board (or nowhere), on the first lifted card, ringed suit or Challenge (§6)
+    const root = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        boardIn(root.current)?.focus();
+    }, []);
+    // and back on the board region whenever it falls to <body> during the hand (final review M1, §6, US-22): my bid panel
+    // or the card I played goes with focus on it, and a key on <body> skips nothing. Read as the board's nodes come and
+    // go; the lesson's page only, so a real game's board keeps its own focus as it was (G6)
+    useEffect(() => {
+        const board = boardIn(root.current);
+        if (!board || typeof MutationObserver === 'undefined') return;
+        const observer = new MutationObserver(() => {
+            if (document.activeElement === null || document.activeElement === document.body) board.focus();
+        });
+        observer.observe(board, { childList: true, subtree: true });
+        return () => observer.disconnect();
+    }, []);
+    const moveIndex = at?.index ?? null;
+    useEffect(() => {
+        if (moveIndex === null) return;
+        const board = boardIn(root.current);
+        const active = document.activeElement;
+        // the hand result is a sheet over the board (a portal): focus there is on the board too
+        const onBoard = !active || active === document.body || board?.contains(active) || active.closest('[data-testid="hand-result"]') !== null;
+        if (!onBoard) return;
+        const first = board?.querySelector<HTMLElement>('[data-testid="hand-card"][data-lifted]:enabled, .board-bid__suit[data-marked]:enabled')
+            ?? document.querySelector<HTMLElement>('[data-testid="hand-result"] button[data-marked]:enabled');
+        first?.focus();
+    }, [moveIndex]);
+
+    return (
+        <div ref={root} className="contents">
+            {/* one h1 per page (spec §3.9) */}
+            <h1 className="sr-only">{t.titles.learn}</h1>
+            <Board state={r.state} me={HAND1.me} actions={r.actions} error={null} isConnected hands={r.hands} onLeave={exit.onExit} coach={coach} />
+            <WhySheet lesson={why} open={why !== null} onClose={closeWhy} />
+            {said && createPortal(
+                lines.map((line) => <p key={line.key} data-testid={line.id} data-lesson={line.lesson}>{line.text}</p>),
+                said,
+            )}
         </div>
     );
 }
 
 /**
- * Škola bele (/learn, open beta §7): signed in or out, outside the shell, on the felt. The intro before the deal, hand 1
- * replayed from B8's recording on the real board, then the end of hand 1. Until the learner starts hand 2, the page sends
- * the server only its two counts (spec §9: `started` at the deal, `hand1` at hand 1's end; no token, every answer ignored).
- * Exit goes Home for a member, to the start page for a guest or a visitor.
+ * Škola bele (/learn, open beta §7, redesign §5): signed in or out, outside the shell, on the felt. The start card at
+ * its table, hand 1 replayed from B8's recording on the real board, then the finish with the full deck, the score the
+ * recording ends on, Stipe back with the coffee, and hand 2 (Task 10b). Until the learner starts hand 2, the page sends
+ * the server only its two counts (spec §9: `started` at "Sjedni za stol", `hand1` when the finish shows; no token, every
+ * answer ignored). Exit goes Home for a member, to the start page for a guest or a visitor. One polite live region, for
+ * the whole page, says the lesson (Ruling 69).
  */
 export function LearnPage() {
     const t = useT();
     const navigate = useNavigate();
     const { isAuthenticated, isGuest } = useAuth();
     const member = isAuthenticated && !isGuest;
-    const [phase, setPhase] = useState<Phase>('intro');
-    // spec §9 (S15): this run's counts. A run starts at "Deal the cards" and ends at the next one, so each count goes once
+    const [phase, setPhase] = useState<Phase>('start');
+    // hand 1's deck, trump and score, for the finish
+    const [kept, setKept] = useState<Pick<FinishProps, 'deck' | 'trump' | 'score'>>({ deck: [], trump: null, score: { us: 0, them: 0 } });
+    const [said, setSaid] = useState<HTMLElement | null>(null);
+    // a short landscape window (Task 10b, M1): the finish's two columns and the tighter start card take its whole height;
+    // a phone too short for the finish's roomier one column keeps 8 px of felt above and under it (fix round 1, I1), and
+    // one under 640 tall none (11.7a, editor 10)
+    const short = useMediaQuery(SHORT_LANDSCAPE);
+    const shortNarrow = useMediaQuery(SHORT_NARROW);
+    const lowNarrow = useMediaQuery(LOW_NARROW);
+    let felt = 'p-4';
+    if (short) felt = 'px-2 py-0';
+    else if (phase === 'finish' && lowNarrow) felt = 'px-4 py-0';
+    else if (phase === 'finish' && shortNarrow) felt = 'px-4 py-2';
+    // spec §9 (S15): this run's counts. A run starts at "Sjedni za stol" and ends at the next one, so each count goes once
     const run = useRef<{ hand1: boolean } | null>(null);
     usePageTitle(t.titles.learn);
 
-    // spec §3.6: the card art decoded once, before the deal (from the CDN, no request to the server)
+    // spec §3.6: the card art decoded once, while the start card shows (from the CDN, no request to the server)
     useEffect(() => {
         void preloadCardArt();
     }, []);
@@ -181,22 +301,29 @@ export function LearnPage() {
         void reportGuideEvent('started');
         setPhase('hand');
     };
-    const handDone = () => {
+    const handDone = (deck: CardId[], trump: Boja | null, score: FinishProps['score']) => {
         if (run.current && !run.current.hand1) {
             run.current.hand1 = true;
             void reportGuideEvent('hand1');
         }
-        setPhase('end');
+        setKept({ deck, trump, score });
+        setPhase('finish');
     };
 
-    if (phase === 'hand') return <GuideHand member={member} exit={exit} onDone={handDone} />;
     return (
-        <div className="felt flex min-h-dvh items-center justify-center p-4 text-text">
-            <Panel padding="lg" className="w-full max-w-md">
-                {phase === 'intro'
-                    ? <Intro onStart={deal} exit={exit} />
-                    : <End signedOut={!isAuthenticated} onAgain={() => setPhase('intro')} exit={exit} />}
-            </Panel>
-        </div>
+        <>
+            {phase === 'hand' ? (
+                <GuideHand member={member} exit={exit} said={said} onDone={handDone} />
+            ) : (
+                <div className={cx('felt flex min-h-dvh items-center justify-center text-text', felt)}>
+                    {phase === 'start'
+                        ? <StartCard onStart={deal} exit={exit} cast={TABLE} compact={short} />
+                        : <Finish {...kept} speaker={NAMES.ti} signedOut={!isAuthenticated} onAgain={() => setPhase('start')} exit={exit} />}
+                </div>
+            )}
+            <div ref={setSaid} data-testid="guide-said" aria-live="polite" className="sr-only" />
+            {/* Stipe's line as the finish shows (C8): one node for as long as it stays, so it is said once */}
+            {phase === 'finish' && said && createPortal(<p>{`${NAMES.ti}: ${t.guide.finish.coffee}`}</p>, said)}
+        </>
     );
 }

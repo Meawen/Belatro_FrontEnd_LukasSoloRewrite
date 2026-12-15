@@ -54,6 +54,8 @@ export interface HudProps {
     challengeFrozen: boolean;
     /** The hand-result sheet is open: Challenge sits there, not here. */
     resultOpen: boolean;
+    /** Škola bele's coach (`liftChallenge`): Challenge carries the marked ring. */
+    challengeRinged?: boolean;
     onMenu: () => void;
     /** Phones: "Blok" opens Bela Blok as a sheet; null where it is a column. */
     onBlok: (() => void) | null;
@@ -64,7 +66,7 @@ export interface HudProps {
  * the trump badge, whose inner `trump` element holds exactly the suit name and exists only once trump
  * is called ("Bidding" and the season word sit outside it); Challenge while playing; Blok (phones); the menu.
  */
-export function Hud({ model, instant, calledBy, calls, onChallenge, challengePending, challengeFrozen, resultOpen, onMenu, onBlok }: HudProps) {
+export function Hud({ model, instant, calledBy, calls, onChallenge, challengePending, challengeFrozen, resultOpen, challengeRinged, onMenu, onBlok }: HudProps) {
     const t = useT();
     const reduced = useReducedMotion();
     const badge = useRef<HTMLSpanElement>(null);
@@ -105,7 +107,7 @@ export function Hud({ model, instant, calledBy, calls, onChallenge, challengePen
                 )}
                 {/* nothing waits for the hold (§5.3.5 rule 5): while the last trick is held the window is already open */}
                 {model.challenge !== 'hidden' && (model.playing || (model.handComplete && !resultOpen)) && (
-                    <Challenge place="hud" state={model.challenge} pending={challengePending} frozen={challengeFrozen} onChallenge={onChallenge} />
+                    <Challenge place="hud" state={model.challenge} pending={challengePending} frozen={challengeFrozen} ringed={challengeRinged} onChallenge={onChallenge} />
                 )}
             </div>
             <div className="board-hud__group">

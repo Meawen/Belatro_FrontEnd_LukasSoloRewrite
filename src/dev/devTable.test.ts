@@ -10,8 +10,17 @@ describe('the dev board’s data (spec §4.17)', () => {
         expect(parseDevOptions('')).toEqual({
             seat: 'alice', seed: 7, trump: 'HERC', hands: 2, scores: null, at: null, chaos: false, layout: 'fit',
             reduced: false, effects: null, controls: true, skip: false, play: false, speed: 1, names: false, fixture: null,
-            bots: [], live: false, t: 0, belot: null, challenge: null, busy: false, coach: null,
+            bots: [], live: false, t: 0, belot: null, challenge: null, busy: false, coach: null, endReason: null, guest: false,
+            refusal: null,
         })
+        expect(parseDevOptions('?endReason=MADE_ROOM&guest=1')).toMatchObject({ endReason: 'MADE_ROOM', guest: true })
+        expect(parseDevOptions('?refusal=guestsPaused').refusal).toBe('guestsPaused')
+        expect(parseDevOptions('?refusal=newGamesPaused').refusal).toBe('newGamesPaused')
+        // the SPA's names, not the wire codes
+        expect(parseDevOptions('?refusal=GUESTS_PAUSED').refusal).toBeNull()
+        expect(parseDevOptions('?endReason=CUT&guest=yes')).toMatchObject({ endReason: null, guest: false })
+        // a belot is a played-out end, not a cancel: belot= makes one
+        expect(parseDevOptions('?endReason=BELOT').endReason).toBeNull()
         expect(parseDevOptions('?fixture=recorded-k3f9q').fixture).toBe('recorded-k3f9q')
         expect(parseDevOptions('?coach=demo').coach).toBe('demo')
         expect(parseDevOptions('?coach=long').coach).toBe('long')
@@ -19,6 +28,11 @@ describe('the dev board’s data (spec §4.17)', () => {
         expect(parseDevOptions('?seat=carol&at=window-open&layout=812x375&motion=reduce&effects=off&chaos=1&controls=0&skip=1&play=1&speed=2&scores=990,900&trump=KARA'))
             .toMatchObject({ seat: 'carol', at: 'window-open', layout: '812x375', reduced: true, effects: 'off', chaos: true, controls: false, skip: true, play: true, speed: 2, scores: [990, 900], trump: 'KARA' })
         expect(parseDevOptions('?seat=eve&layout=1x1&effects=sparkly')).toMatchObject({ seat: 'alice', layout: 'fit', effects: 'full' })
+    })
+
+    test('coach=lesson parses', () => {
+        expect(parseDevOptions('?coach=lesson').coach).toBe('lesson')
+        expect(parseDevOptions('?coach=lessons').coach).toBeNull()
     })
 
     test('bots=bob,dave: those seats carry the server’s bot flag in every frame, public and private; nothing else changes (casual bots spec §7)', () => {

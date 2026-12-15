@@ -19,9 +19,10 @@ export type GamePhase =
 
 /**
  * Why a game ended other than by being played out (R-20, R-25): PublicGameView.endReason. BELOT: a
- * player was dealt all eight of a suit, which wins the game at the trump call (gameplay rules spec §3).
+ * player was dealt all eight of a suit, which wins the game at the trump call (gameplay rules spec §3). MADE_ROOM: a
+ * guest's bot game ended (CANCELLED) to make room for an account's (capacity spec §5).
  */
-export type EndReason = 'FORFEIT' | 'ABANDONED' | 'DECLINED' | 'CANCELLED' | 'BELOT';
+export type EndReason = 'FORFEIT' | 'ABANDONED' | 'DECLINED' | 'CANCELLED' | 'BELOT' | 'MADE_ROOM';
 
 export interface GameCard {
     boja: Boja;
@@ -179,10 +180,17 @@ export interface QueueStatusDTO {
     queueSize: number;
     mmr: number;
     matchId?: string;
+    /** Matchmaking's last pass tried to form a match and the capacity gate refused it (capacity spec §8): the place is
+     *  kept within the queue's 10 minutes. Only an IN_QUEUE frame carries true; an older backend sends none. */
+    paused?: boolean;
 }
 
-/** Frames on /topic/games/{id}/rematch (RematchSocketController, R-45). */
+/**
+ * Frames on /topic/games/{id}/rematch (RematchSocketController, R-45). REFUSED: the capacity gate refused the new
+ * game, GUESTS_PAUSED or NEW_GAMES_PAUSED (capacity spec §8; utils/capacity reads it), and the votes are cleared.
+ */
 export type RematchFrame =
     | { type: 'VOTE'; accepted: string[] }
     | { type: 'START'; newGameId: string }
-    | { type: 'CANCEL'; by: string };
+    | { type: 'CANCEL'; by: string }
+    | { type: 'REFUSED'; code: string };

@@ -63,9 +63,10 @@ describe('Škola bele loads on demand (open beta §7, §10)', () => {
         const imports = staticImports()
         // the check itself, so it can't pass by matching nothing
         expect(imports).toContainEqual(['src/pages/LearnPage.tsx', 'src/guide/hand1.recording.json'])
-        expect(imports).toContainEqual(['src/pages/LearnPage.tsx', 'src/components/guide/LessonPanel'])
+        expect(imports).toContainEqual(['src/pages/LearnPage.tsx', 'src/components/guide/Finish'])
         expect(imports.filter(([, target]) => target.endsWith('hand1.recording.json')).map(([path]) => path)).toEqual(['src/pages/LearnPage.tsx'])
-        const guide = ['src/pages/LearnPage', 'src/guide/useGuideReplay', 'src/guide/script', 'src/components/guide/LessonPanel']
+        const guide = ['src/pages/LearnPage', 'src/guide/useGuideReplay', 'src/guide/script', 'src/components/guide/StartCard', 'src/components/guide/Finish',
+            'src/components/guide/WhySheet', 'src/components/guide/GuideExit']
         const outside = imports.filter(([path, target]) => guide.includes(target.replace(/\.tsx?$/, '')) && !insideGuide(path))
         expect(outside).toEqual([])
     })
@@ -85,11 +86,11 @@ describe('Škola bele loads on demand (open beta §7, §10)', () => {
         expect(connected.map(([path]) => path)).toEqual(['src/pages/GamePage.tsx'])
     })
 
-    test('/learn shows the first frame while its chunk loads, then the intro', async () => {
+    test('/learn shows the first frame while its chunk loads, then the start card', async () => {
         window.history.pushState({}, '', '/learn')
         render(<App />)
         expect(screen.getByText('Shuffling…')).toBeInTheDocument()
-        expect(await screen.findByRole('heading', { level: 1, name: 'Bela school' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'BELA SCHOOL' })).toBeInTheDocument()
         expect(screen.queryByText('Shuffling…')).not.toBeInTheDocument()
         expect(document.title).toBe('Bela school · Stiglja')
     })
@@ -104,11 +105,11 @@ describe('Škola bele loads on demand (open beta §7, §10)', () => {
         vi.stubGlobal('fetch', fetch)
         window.history.pushState({}, '', '/learn')
         render(<App />)
-        expect(await screen.findByRole('heading', { level: 1, name: 'Bela school' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'BELA SCHOOL' })).toBeInTheDocument()
         vi.useFakeTimers()
         await playHand1()
-        expect(screen.getByRole('heading', { level: 1, name: 'Hand 1 done' })).toBeInTheDocument()
-        // the only two requests: the start at the deal and hand 1's end (spec §9), with no token
+        expect(screen.getByRole('heading', { level: 1, name: 'THE DECK IS YOURS.' })).toBeInTheDocument()
+        // the only two requests: the start at "Take a seat" and hand 1's finish (spec §9), with no token
         const json = { 'Content-Type': 'application/json' }
         expect(fetch.mock.calls.map(([url, init]) => [url, init.method, init.body, init.headers])).toEqual([
             [expect.stringMatching(/\/api\/public\/guide-events$/), 'POST', '{"event":"started"}', json],

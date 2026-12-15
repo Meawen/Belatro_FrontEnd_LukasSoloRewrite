@@ -25,7 +25,7 @@ afterEach(() => {
 const table = playTable()
 const ended = (overrides: Partial<PublicGameView>) => stateOf(privateFor(view(overrides), false))
 const rematch = (overrides: Partial<RematchState> = {}): RematchState => ({
-    votes: 0, voted: false, cancelledBy: null, expired: false, playAgain: vi.fn(), leave: vi.fn(), ...overrides,
+    votes: 0, voted: false, cancelledBy: null, expired: false, refused: null, playAgain: vi.fn(), leave: vi.fn(), ...overrides,
 })
 /** The structured moves as the server would have stored them by this fan-out. */
 function storedHands(fanOuts: readonly FanOut[], upTo: number): MatchHands {
@@ -51,6 +51,7 @@ describe('Board: the end of the game (GameTable cases, R-20, R-25, R-31)', () =>
         ['ABANDONED by both teams', { endReason: 'ABANDONED', forfeitTeamId: null }, 'Everyone left — the game was abandoned (no result)'],
         ['DECLINED', { endReason: 'DECLINED', forfeitTeamId: null }, "A player declined — you're back in the queue"],
         ['CANCELLED', { endReason: 'CANCELLED', forfeitTeamId: null }, 'The game was cancelled'],
+        ['MADE_ROOM', { endReason: 'MADE_ROOM', forfeitTeamId: null }, "The server is full and players with an account go first, so this game has ended. With an account, that won't happen to you."],
     ] as const)('an end by %s says why', (_label, ending, sentence) => {
         renderBoard({ state: ended({ gameState: 'CANCELLED', ...ending }) })
         expect(screen.getByTestId('end-reason').textContent).toBe(sentence)
@@ -189,6 +190,163 @@ describe('Board: Play again after the game (GameTable cases, R-45)', () => {
         } finally {
             setLang('en')
         }
+    })
+})
+
+describe('Board: a game cut to make room, and a refused rematch (capacity spec §8)', () => {
+    const cut = () => ended({ gameState: 'CANCELLED', endReason: 'MADE_ROOM', forfeitTeamId: null })
+    const buttons = () => within(document.querySelector<HTMLElement>('.board-end')!).getAllByRole('button').map((button) => button.textContent)
+    const primaries = () => [...document.querySelectorAll('.board-end .ui-btn--primary')].map((button) => button.textContent)
+
+    test("a guest's cut game: Trebalo nam je tvoje mjesto., why, then Registriraj se and Natrag; no Play again (hr)", async () => {
+        setLang('hr')
+        try {
+            const user = userEvent.setup()
+            const onSignUp = vi.fn()
+            const { props } = renderBoard({ state: cut(), rematch: rematch(), guest: true, onSignUp })
+            const sheet = screen.getByRole('region', { name: 'Trebalo nam je tvoje mjesto.' })
+            expect(within(sheet).getByRole('heading', { name: 'Trebalo nam je tvoje mjesto.' })).toBeInTheDocument()
+            expect(screen.getByTestId('end-reason').textContent)
+                .toBe('Server je pun, a prednost imaju igrači s računom, pa je ova partija završila. S računom ti se to neće dogoditi.')
+            expect(buttons()).toEqual(['Registriraj se', 'Natrag'])
+            expect(primaries()).toEqual(['Registriraj se'])
+            expect(screen.queryByRole('button', { name: 'Ajmo još jednu!' })).not.toBeInTheDocument()
+            expect(screen.queryByRole('link', { name: 'Detalji partije' })).not.toBeInTheDocument()
+            await user.click(screen.getByRole('button', { name: 'Registriraj se' }))
+            expect(onSignUp).toHaveBeenCalledTimes(1)
+            await user.click(screen.getByRole('button', { name: 'Natrag' }))
+            expect(props.onLeave).toHaveBeenCalledTimes(1)
+            cleanup()
+
+            // signup is full: the main button names the waitlist and still goes to sign-up (Ruling 6)
+            renderBoard({ state: cut(), guest: true, onSignUp, signupFull: true })
+            expect(buttons()).toEqual(['Red za stol', 'Natrag'])
+            expect(primaries()).toEqual(['Red za stol'])
+        } finally {
+            setLang('en')
+        }
+    })
+
+    test('the cut sheet in English: We needed your seat., Sign up and Back', () => {
+        renderBoard({ state: cut(), guest: true, onSignUp: vi.fn() })
+        expect(screen.getByRole('heading', { name: 'We needed your seat.' })).toBeInTheDocument()
+        expect(buttons()).toEqual(['Sign up', 'Back'])
+    })
+
+    test("a guest's refused Play again: the guest line under Play again, with Sign up; Play again itself is the retry (a new vote)", async () => {
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const user = userEvent.setup()
+        const onSignUp = vi.fn()
+        const state = rematch({ refused: 'guestsPaused' })
+        renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: state, guest: true, onSignUp })
+        const area = document.querySelector<HTMLElement>('.board-end__rematch')!
+        const notice = within(area).getByRole('region', { name: 'Lots of players right now' })
+        const playAgain = within(area).getByRole('button', { name: 'Play again' })
+        // under Play again, which is on again: the server cleared the votes
+        expect(playAgain.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(playAgain).toBeEnabled()
+        expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up'])
+        // the notice takes focus inside the sheet, which is a region, not a trap
+        expect(notice.parentElement).toHaveFocus()
+        // and leaves the sheet's body where it is: in a short window the result line stays in view
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+        expect(focus.mock.contexts.at(-1)).toBe(notice.parentElement)
+        await user.click(within(notice).getByRole('button', { name: 'Sign up' }))
+        expect(onSignUp).toHaveBeenCalledTimes(1)
+        await user.click(playAgain)
+        expect(state.playAgain).toHaveBeenCalledTimes(1)
+    })
+
+    test("signup full: the refused guest's line offers Red za stol; new games paused reads the same for a member, with no button of its own", () => {
+        renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'guestsPaused' }), guest: true, onSignUp: vi.fn(), signupFull: true })
+        expect(within(screen.getByRole('region', { name: 'Lots of players right now' })).getAllByRole('button').map((button) => button.textContent))
+            .toEqual(['Waitlist'])
+        cleanup()
+        renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'newGamesPaused' }) })
+        const notice = within(document.querySelector<HTMLElement>('.board-end__rematch')!).getByRole('region', { name: 'New games are paused for a moment' })
+        expect(within(notice).queryAllByRole('button')).toEqual([])
+    })
+
+    test('a refused rematch has one button per action: Play again is the retry, and a guest has one way to sign up', async () => {
+        const user = userEvent.setup()
+        const finished = () => ended({ gameState: 'COMPLETED', winnerTeamId: 'B' })
+        const count = (name: string) => screen.queryAllByRole('button', { name }).length
+        // a guest while guests wait: Play again and Back, then the line's own Sign up (the main button); no Try again, no
+        // Play with people (it signs up too)
+        const onSignUp = vi.fn()
+        const state = rematch({ refused: 'guestsPaused' })
+        const { props } = renderBoard({ state: finished(), rematch: state, guest: true, onSignUp })
+        expect(buttons()).toEqual(['Play again', 'Back', 'Sign up'])
+        expect(count('Play again')).toBe(1)
+        expect(count('Sign up')).toBe(1)
+        expect(count('Try again')).toBe(0)
+        expect(count('Play with people')).toBe(0)
+        expect(primaries()).toEqual(['Sign up'])
+        await user.click(screen.getByRole('button', { name: 'Play again' }))
+        expect(state.playAgain).toHaveBeenCalledTimes(1)
+        await user.click(screen.getByRole('button', { name: 'Sign up' }))
+        expect(onSignUp).toHaveBeenCalledTimes(1)
+        await user.click(screen.getByRole('button', { name: 'Back' }))
+        expect(props.onLeave).toHaveBeenCalledTimes(1)
+        cleanup()
+
+        // a member while new games are paused: Play again (the main button) and Home, then the line's words alone
+        renderBoard({ state: finished(), rematch: rematch({ refused: 'newGamesPaused' }) })
+        expect(screen.getByRole('region', { name: 'New games are paused for a moment' }))
+            .toHaveTextContent('The server is busy. Games already running carry on. Try again in a few minutes.')
+        expect(buttons()).toEqual(['Play again', 'Home'])
+        expect(primaries()).toEqual(['Play again'])
+        expect(count('Try again')).toBe(0)
+        cleanup()
+
+        // a guest while new games are paused: the line has no sign-up of its own, so Play with people stays
+        renderBoard({ state: finished(), rematch: rematch({ refused: 'newGamesPaused' }), guest: true, onSignUp })
+        expect(buttons()).toEqual(['Play again', 'Play with people', 'Back'])
+        expect(primaries()).toEqual(['Play again'])
+    })
+
+    test("in Croatian: Ajmo još jednu! and Natrag, then Puno je igrača's Registriraj se; no Pokušaj ponovno, no Igraj s ljudima", () => {
+        setLang('hr')
+        try {
+            renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'guestsPaused' }), guest: true, onSignUp: vi.fn() })
+            expect(buttons()).toEqual(['Ajmo još jednu!', 'Natrag', 'Registriraj se'])
+            cleanup()
+            renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'guestsPaused' }), guest: true, onSignUp: vi.fn(), signupFull: true })
+            expect(buttons()).toEqual(['Ajmo još jednu!', 'Natrag', 'Red za stol'])
+        } finally {
+            setLang('en')
+        }
+    })
+
+    test("a refused rematch leaves one primary button: the guest line's Registriraj se, and Ajmo još jednu! goes secondary (hr)", () => {
+        setLang('hr')
+        try {
+            const finished = () => ended({ gameState: 'COMPLETED', winnerTeamId: 'B' })
+            renderBoard({ state: finished(), rematch: rematch({ refused: 'guestsPaused' }), guest: true, onSignUp: vi.fn() })
+            const notice = screen.getByRole('region', { name: 'Puno je igrača' })
+            expect(primaries()).toEqual(['Registriraj se'])
+            expect(within(notice).getByRole('button', { name: 'Registriraj se' })).toHaveClass('ui-btn--primary')
+            expect(screen.getByRole('button', { name: 'Ajmo još jednu!' })).toHaveClass('ui-btn--secondary')
+            cleanup()
+
+            // a line without a main button of its own leaves Play again the one (Doma's Igraj odmah beside its banner, mockup 3)
+            renderBoard({ state: finished(), rematch: rematch({ refused: 'newGamesPaused' }) })
+            expect(screen.getByRole('region', { name: 'Nove partije su na kratkoj pauzi' })).toBeInTheDocument()
+            expect(primaries()).toEqual(['Ajmo još jednu!'])
+            cleanup()
+            renderBoard({ state: finished(), rematch: rematch({ refused: 'newGamesPaused' }), guest: true, onSignUp: vi.fn() })
+            expect(primaries()).toEqual(['Ajmo još jednu!'])
+        } finally {
+            setLang('en')
+        }
+    })
+
+    test('no refusal line once the rematch is off: someone left, or the two minutes passed', () => {
+        renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'newGamesPaused', cancelledBy: 'bob' }) })
+        expect(screen.queryByRole('region', { name: 'New games are paused for a moment' })).not.toBeInTheDocument()
+        cleanup()
+        renderBoard({ state: ended({ gameState: 'COMPLETED', winnerTeamId: 'B' }), rematch: rematch({ refused: 'newGamesPaused', expired: true }) })
+        expect(screen.queryByRole('region', { name: 'New games are paused for a moment' })).not.toBeInTheDocument()
     })
 })
 

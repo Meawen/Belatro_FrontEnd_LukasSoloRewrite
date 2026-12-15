@@ -216,18 +216,16 @@ describe('the catalogs (spec §1.2)', () => {
     test('the §1.4 words S13 shows', () => {
         expect(hr.titles.learn).toBe('Škola bele')
         expect(en.titles.learn).toBe('Bela school')
-        expect(hr.guide.lessons.mus.title).toBe('Mus! Moraš zvati.')
-        expect(en.guide.lessons.mus.title).toBe('You must call trump.')
-        expect(hr.guide.lessons.padanje.title).toBe('Pad! Pali ste.')
-        expect(en.guide.lessons.padanje.title).toBe('Fell! You fell.')
-        expect(hr.guide.lessons.lastTrick.title).toBe('Zadnji štih')
-        expect(hr.guide.do.challenge).toContain('Prijavi prekršaj')
+        expect(hr.guide.goal.mus.goal).toBe('Mus! Moraš zvati adut.')
+        expect(en.guide.goal.mus.goal).toBe('Mus! You must call trump.')
+        expect(hr.guide.goal.lastTrick.goal).toBe('Zadnji štih.')
+        // the challenge by the board's own name
+        expect(hr.guide.goal.challenge.goal).toContain(hr.board.challenge.button)
         expect(hr.guide.exit.label).toBe('Izađi')
         expect(en.guide.exit.label).toBe('Exit')
-        // a lesson-only stop's button is not "Dalje", which is the bid's Pass (§1.4)
-        expect(hr.guide.next).toBe('Nastavi')
-        expect(hr.guide.next).not.toBe(hr.board.pass)
-        expect(en.guide.next).toBe('Next')
+        // "Dalje" is the bid's Pass only: a seat's pass says it (§1.4); hand 1 has no "Nastavi" (redesign §5.11)
+        expect(hr.guide.bid.pass).toBe(`${hr.board.pass}.`)
+        expect(hr.guide.start.action).toBe('Sjedni za stol')
     })
 
     test('the words S14 shows (spec §7.3, §7.4, Ruling 9)', () => {
@@ -247,12 +245,11 @@ describe('the catalogs (spec §1.2)', () => {
     })
 
     test("Ruling 70: the challenge at padanje has its own line, and bela says you call it yourself", () => {
-        expect(en.guide.refuse.challengeNow).toBe('Right time: in a real game you\'d challenge now, within 10 seconds. Read this first, then press "Next".')
-        expect(hr.guide.refuse.challengeNow).toBe('Točno na vrijeme: u pravoj igri sad bi bio trenutak za prijavu, u roku od 10 sekundi. Prvo pročitaj ovo, pa pritisni „Nastavi”.')
-        expect(hr.guide.refuse.challengeNow).toContain(hr.guide.refuse.readFirst)
-        expect(en.guide.refuse.challengeNow).toContain(en.guide.refuse.readFirst)
-        expect(en.guide.lessons.bela.body).toContain('but you have to call it yourself.')
-        expect(en.guide.lessons.bela.body).not.toContain("doesn't count it for you")
+        expect(en.guide.say.challengeNow).toBe('Right on time! First see what happened.')
+        expect(hr.guide.say.challengeNow).toBe('Baš na vrijeme! Prvo vidi što je bilo.')
+        expect(en.guide.say.challengeNow).not.toBe(en.guide.say.challengeFoul)
+        expect(en.guide.why.text.bela).toContain('You call it yourself')
+        expect(en.guide.why.text.bela).not.toContain("doesn't count it for you")
     })
 
     test("Ruling 71's Croatian for hand 2, found by its text", () => {
@@ -261,45 +258,80 @@ describe('the catalogs (spec §1.2)', () => {
         expect(hr.guide.hand2.why.overTrump).toBe('Prvi je bačen adut, a ti možeš nadjačati najjači adut na stolu, pa moraš baciti jači adut.')
         expect(hr.guide.hand2.why.overCut('Karo')).toBe('Nemaš nijedan Karo, pa moraš rezati adutom, i to jačim od svakog aduta koji je već u štihu, jer imaš jači.')
         expect(hr.guide.hand2.why.followTrump).toBe('Prvi je bačen adut, a ti imaš adut, pa moraš odgovoriti adutom. Ovdje smiješ baciti bilo koji svoj adut.')
-        expect(hr.guide.end.after).toBe('Škola bele završava s tim dijeljenjem, a zatim biraš kako dalje.')
         expect(hr.guide.hand2.tipMust).toMatch(/^Svi ostali su rekli „Dalje”, pa zoveš ti: /)
         expect(en.guide.hand2.tipMust).toMatch(/^Everyone else passed, so you call: /)
-        // bela as EN says it since Ruling 70: you call it yourself, within the live-trick budget
-        expect(hr.guide.lessons.bela.body).toContain('ali belu moraš zvati ti.')
-        expect(hr.guide.lessons.bela.body.length).toBeLessThanOrEqual(140)
+        // bela as EN says it since Ruling 70: you call it yourself
+        expect(hr.guide.why.text.bela).toContain('Belu zoveš ti')
     })
 
     test("Ruling 69's corrections to Škola bele's copy: the 152/162 count, and the Croatian found by its text", () => {
-        expect(en.guide.intro.lastTrick).toBe("The last trick is worth 10 more: a hand's cards are worth 152, and 162 with the last trick.")
-        expect(hr.guide.intro.lastTrick).toBe('Zadnji štih vrijedi još 10: karte jednog dijeljenja vrijede 152 boda, a sa zadnjim štihom 162.')
-        expect(hr.guide.intro.deck).toMatch(/^Bela se igra s 32 karte: /)
-        expect(hr.guide.intro.trumpNote).toContain('na početku dijeljenja; ona tuče sve ostale boje.')
-        expect(hr.guide.lessons.dalje.body).toContain('a Ivo i Ana igraju protiv vas')
-        expect(hr.guide.lessons.dalje.body).toContain('Redom, počevši od igrača nakon djelitelja,')
-        expect(hr.guide.lessons.dalje.body).toContain('pa si na redu na kraju.')
-        expect(hr.guide.lessons.mus.body).toContain('Kad svi ostali kažu „Dalje”')
-        expect(hr.guide.lessons.mus.body).toContain('a Kralj i Baba aduta u istoj ruci čine belu')
-        expect(hr.guide.lessons.zvanja.body).toContain('Igra sama pronalazi zvanja i objavljuje ih')
-        expect(hr.guide.lessons.followSuit.body).toContain('s tvojom kartom te četiri karte čine štih')
-        expect(hr.guide.lessons.bela.body).toContain('Kralj i Baba aduta čine belu')
-        expect(hr.guide.lessons.bela.body).toContain('ali belu moraš zvati ti')
-        expect(hr.guide.lessons.followTrump.body).toContain('Kad netko otvori adutom')
-        expect(hr.guide.lessons.lead.body).toContain('As Tref je već pao')
-        expect(hr.guide.lessons.padanje.body).toContain('tvoja ih nema više')
-        expect(hr.guide.lessons.padanje.body).toContain('sva 232 boda')
-        expect(hr.guide.illegal.bela).toBe('Ivo je otvorio Hercom, a ti ga imaš: moraš odgovoriti Hercom.')
-        expect(hr.guide.illegal.followTrump).toBe('Ana je otvorila adutom, a ti imaš Herc: moraš odgovoriti adutom.')
-        expect(hr.guide.refuse.bela).toContain('inače nećeš dobiti njezinih 20 bodova')
-        expect(hr.guide.refuse.challengeEarly).toMatch(/^U pravoj igri možeš prijaviti čim/)
-        expect(hr.guide.refuse.challengeFoul).toContain('točna bi prijava sad odmah završila')
-        expect(hr.guide.end.learned).toContain('zbrojiti bodove dijeljenja')
-        expect(en.guide.lessons.followSuit.body).toContain('with your card these four cards make a trick')
-        expect(en.guide.lessons.lead.body).toContain('The As Tref has been played, so')
+        // the 152/162 count, now in the last trick's "Zašto?" (redesign §5.10)
+        expect(en.guide.why.text.lastTrick).toContain("a hand's cards are worth 152, and 162 with the last trick.")
+        expect(hr.guide.why.text.lastTrick).toContain('karte jednog dijeljenja vrijede 152 boda, a sa zadnjim štihom 162.')
+        expect(hr.guide.why.text.mus).toContain('Redom, počevši od igrača nakon djelitelja,')
+        expect(hr.guide.why.text.mus).toContain('Kad svi ostali kažu „Dalje”')
+        expect(hr.guide.why.text.followTrump).toContain('Kad netko otvori adutom')
+        expect(hr.guide.why.text.lead).toContain('As Tref je već pao')
+        expect(hr.guide.why.text.challenge).toContain('sva 232 boda')
+        expect(en.guide.why.text.lead).toContain('The As Tref has been played, so')
         // every "smiješ" says what you may do, and no "Smiješ i nju"
         for (const [path, value] of leaves(hr.guide)) {
             if (typeof value !== 'string') continue
             expect(value, path).not.toMatch(/smiješ bilo/i)
             expect(value, path).not.toContain('Smiješ i nju')
         }
+    })
+
+    test("the capacity lines, word for word (capacity spec §8's drafts; the owner reviews them on screenshots)", () => {
+        expect(hr.capacity).toEqual({
+            guestsTitle: 'Puno je igrača',
+            guestsBody: 'Dok je gužva, prednost imaju igrači s računom. Registriraj se i igraj odmah, ili pokušaj za par minuta.',
+            guestsBodyFull: 'Dok je gužva, prednost imaju igrači s računom. Upiši se u red za stol ili pokušaj za par minuta.',
+            pausedTitle: 'Nove partije su na kratkoj pauzi',
+            pausedBody: 'Server je zauzet. Partije koje traju igraju se do kraja. Pokušaj za par minuta.',
+            queuePaused: 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.',
+            cutTitle: 'Trebalo nam je tvoje mjesto.',
+            cutBody: 'Server je pun, a prednost imaju igrači s računom, pa je ova partija završila. S računom ti se to neće dogoditi.',
+        })
+        expect(en.capacity).toEqual({
+            guestsTitle: 'Lots of players right now',
+            guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
+            guestsBodyFull: "Players with an account go first while it's busy. Join the waitlist for a seat, or try again in a few minutes.",
+            pausedTitle: 'New games are paused for a moment',
+            pausedBody: 'The server is busy. Games already running carry on. Try again in a few minutes.',
+            queuePaused: 'New games are paused for a moment. Your place in the queue is kept for up to 10 minutes.',
+            cutTitle: 'We needed your seat.',
+            cutBody: "The server is full and players with an account go first, so this game has ended. With an account, that won't happen to you.",
+        })
+        // the site's own verb (§1.4), as the guest notice's button says it
+        expect(hr.capacity.guestsBody).toContain(hr.guest.needsAccount.signUp)
+        // and the waitlist's own name where the button is the waitlist (the owner's line, 2026-12-13)
+        expect(hr.capacity.guestsBodyFull.toLowerCase()).toContain(hr.auth.waitlist.title.toLowerCase())
+        expect(en.capacity.guestsBodyFull).toContain(en.auth.waitlist.submit)
+        const codes = (c: typeof en) => [c.errors.codes.GUESTS_PAUSED, c.errors.codes.NEW_GAMES_PAUSED, c.errors.codes.CAPACITY_LIMITS_INVALID]
+        expect(codes(hr)).toEqual([
+            'Puno je igrača. Pokušaj za par minuta.',
+            'Nove partije su na kratkoj pauzi. Pokušaj za par minuta.',
+            'Ta se ograničenja ne slažu. Provjeri ih i spremi ponovno.',
+        ])
+        expect(codes(en)).toEqual([
+            'Lots of players right now. Try again in a few minutes.',
+            'New games are paused for a moment. Try again in a few minutes.',
+            "Those limits don't fit together. Check them and save again.",
+        ])
+    })
+
+    test("/admin's New games: the given title, switch and lead (capacity spec §6, mockup 4)", () => {
+        expect(hr.admin.capacity.title).toBe('Nove partije')
+        expect(en.admin.capacity.title).toBe('New games')
+        expect(hr.admin.capacity.newGames).toEqual({ OPEN: 'Otvoreno', ACCOUNTS_ONLY: 'Samo računi', PAUSED: 'Pauza' })
+        expect(en.admin.capacity.newGames).toEqual({ OPEN: 'Open', ACCOUNTS_ONLY: 'Accounts only', PAUSED: 'Paused' })
+        expect(en.admin.capacity.lead).toBe('Running games always finish. "Accounts only" stops new guest games; "Paused" stops every new game.')
+        // the lead names the switch's own words, and says what capacity.pausedBody says of running games
+        for (const c of [en, hr]) {
+            expect(c.admin.capacity.lead).toContain(c.admin.capacity.newGames.ACCOUNTS_ONLY)
+            expect(c.admin.capacity.lead).toContain(c.admin.capacity.newGames.PAUSED)
+        }
+        expect(hr.admin.capacity.lead).toContain('Partije koje traju')
     })
 })

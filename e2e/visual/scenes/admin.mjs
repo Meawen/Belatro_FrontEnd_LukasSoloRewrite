@@ -42,7 +42,18 @@ const BETA = {
     },
 };
 
+/**
+ * GET /admin/capacity (capacity spec §6; B7's CapacityStatusDTO): New games on a quiet day, the page's first section. The
+ * limits are the spec's defaults (§4.3: ceiling 5, guest share 3; table cap and CPU levels the placeholders until R1).
+ * capacity.mjs shows a busy moment.
+ */
+const CAPACITY = {
+    newGames: 'OPEN', botGames: 2, guestGames: 1, tables: 1, load: 'NORMAL', latenessMs: 12, guestGamesCutToday: 0, autoPausesToday: 0,
+    botGameCeiling: 5, guestShare: 3, tableCap: 5, cpuLowerMs: 250, cpuHigherMs: 1000,
+};
+
 const DATA = {
+    'GET /admin/capacity': { json: CAPACITY },
     'GET /admin/beta': { json: BETA },
     'GET /admin/users': {
         json: [
@@ -63,7 +74,7 @@ async function askToDelete(page) {
 }
 
 export default [
-    // the real numbers (Active Lobbies = the open lobbies, X-7) and the users
+    // New games on a quiet day (capacity spec §6), the real numbers (Active Lobbies = the open lobbies, X-7) and the users
     { name: 'admin', path: '/admin', viewports: BOTH, user: ADMIN, api: ['admin.json', DATA] },
     // Delete asks in a sheet: what goes and what remains (R-40)
     { name: 'admin-delete', path: '/admin', viewports: BOTH, user: ADMIN, api: ['admin.json', DATA], setup: askToDelete },

@@ -221,6 +221,16 @@
     font-weight: 400;
     font-variant-numeric: tabular-nums;
 }
+/* numerals set in a line of body type on a phone (the finish's points, R77): 20 px, line-height 1, so the line keeps
+   its height */
+@utility t-score-sm {
+    font-family: var(--font-pix);
+    font-size: 1.25rem;
+    line-height: 1;
+    letter-spacing: 0;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
 @utility t-headline {
     font-family: var(--font-sys);
     font-size: 1.0625rem;

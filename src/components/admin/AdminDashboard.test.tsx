@@ -10,6 +10,8 @@ vi.mock('./AdminStats', () => ({ AdminStats: () => <div>stats panel</div> }))
 vi.mock('./UserManagement', () => ({ UserManagement: () => <div>user management</div> }))
 // spec §2.2 (US-17): the signup cap and the waitlist; its own test is BetaPanel.test
 vi.mock('./BetaPanel', () => ({ BetaPanel: () => <div>beta panel</div> }))
+// capacity spec §6: New games, above the signup cap; its own test is CapacityPanel.test
+vi.mock('./CapacityPanel', () => ({ CapacityPanel: () => <div>capacity panel</div> }))
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -22,6 +24,8 @@ describe('AdminDashboard gate (the live /admin gate)', () => {
         // the signup cap first (spec §2.2, US-17)
         const beta = screen.getByText('beta panel')
         expect(beta.compareDocumentPosition(screen.getByText('stats panel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        // New games above it (capacity spec §6)
+        expect(screen.getByText('capacity panel').compareDocumentPosition(beta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         // X-7: the fake System Status (always "Operational") is gone; the page's h1 is AdminPage's "Admin"
         expect(screen.queryByText(/Operational|System Status/)).not.toBeInTheDocument()
         expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
@@ -33,6 +37,7 @@ describe('AdminDashboard gate (the live /admin gate)', () => {
         expect(screen.getByText('Access Denied')).toBeInTheDocument()
         expect(screen.queryByText('stats panel')).not.toBeInTheDocument()
         expect(screen.queryByText('beta panel')).not.toBeInTheDocument()
+        expect(screen.queryByText('capacity panel')).not.toBeInTheDocument()
         // the denial must come from /user/me, not from the role-less auth user
         expect(vi.mocked(useMe)).toHaveBeenCalled()
     })

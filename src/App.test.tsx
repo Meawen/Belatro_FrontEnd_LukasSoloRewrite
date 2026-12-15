@@ -208,7 +208,7 @@ describe('Rules (R-41)', () => {
         renderAt('/dashboard')
         await userEvent.setup().click(screen.getByRole('button', { name: 'Bela school' }))
         // its own chunk (S13): the page comes once the chunk has loaded
-        expect(await screen.findByRole('heading', { level: 1, name: 'Bela school' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'BELA SCHOOL' })).toBeInTheDocument()
         expect(window.location.pathname).toBe('/learn')
     })
 
@@ -220,7 +220,7 @@ describe('Rules (R-41)', () => {
             auth.isAuthenticated = signedIn
             renderAt('/rules')
             await user.click(screen.getByRole('link', { name: 'Rather learn by playing? Try Bela school ›' }))
-            expect(await screen.findByRole('heading', { level: 1, name: 'Bela school' }), signedIn ? 'signed in' : 'signed out').toBeInTheDocument()
+            expect(await screen.findByRole('heading', { level: 1, name: 'BELA SCHOOL' }), signedIn ? 'signed in' : 'signed out').toBeInTheDocument()
             expect(window.location.pathname).toBe('/learn')
             cleanup()
         }
@@ -404,7 +404,7 @@ describe('The landing page and Doma (spec §4, §5)', () => {
         expect(screen.getByRole('heading', { level: 1, name: 'Belot for four, online.' })).toBeInTheDocument()
         await user.click(screen.getByRole('button', { name: 'Teach me' }))
         // Škola bele (spec §7.1), signed out too
-        expect(await screen.findByRole('heading', { level: 1, name: 'Bela school' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'BELA SCHOOL' })).toBeInTheDocument()
         expect(window.location.pathname).toBe('/learn')
         cleanup()
 

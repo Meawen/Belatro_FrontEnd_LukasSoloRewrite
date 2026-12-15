@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { WaitlistConfirmPage } from './WaitlistConfirmPage'
@@ -142,6 +142,39 @@ describe('WaitlistConfirmPage (/waitlist/confirm, spec §2.2)', () => {
         } finally {
             active.mockRestore()
         }
+    })
+
+    test('a bot game refused while guests wait (GUESTS_PAUSED): the guest line with Try again, after confirming or on a dead link (capacity spec §8)', async () => {
+        beta.confirmWaitlist.mockResolvedValue(undefined)
+        localStorage.setItem('authToken', 'tok-g')
+        localStorage.setItem('user', JSON.stringify({ id: 'g1', username: 'gost_4821', guest: true }))
+        bots.startBotGame
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+            .mockResolvedValueOnce({ gameId: 'g7', lobbyId: 'l7' })
+        const { container, unmount } = renderAt('/waitlist/confirm?token=tok-w')
+        const user = userEvent.setup()
+        await user.click(screen.getByRole('button', { name: 'Confirm my place' }))
+        await user.click(await screen.findByRole('button', { name: 'Play against bots as a guest' }))
+        const notice = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(notice).toHaveClass('ui-banner--info')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        // this page is the waitlist's own: the place is taken, so no button back to it; Try again is the way on
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        expect(container.querySelectorAll('.ui-btn--primary')).toHaveLength(1)
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByText('at /game/g7')).toBeInTheDocument()
+        expect(bots.startBotGame).toHaveBeenCalledTimes(2)
+        unmount()
+
+        // a dead link: Join the waitlist again stays the one main button
+        bots.startBotGame.mockRejectedValueOnce(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+        const dead = renderAt('/waitlist/confirm')
+        await user.click(screen.getByRole('button', { name: 'Play against bots as a guest' }))
+        const deadNotice = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(within(deadNotice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        const primary = dead.container.querySelectorAll('.ui-btn--primary')
+        expect(primary).toHaveLength(1)
+        expect(primary[0]).toHaveTextContent('Join the waitlist again')
     })
 
     // Ruling 81: joining twice sends a new mail and voids the first one's link
