@@ -52,7 +52,7 @@ function targetOf(move) {
 const there = async (page, selector) => (await page.locator(selector).count()) > 0;
 
 /** A pointer's press on `button` (a Locator), at the first point (across its middle, then higher and lower) that hits it. */
-async function press(page, button) {
+export async function press(page, button) {
     const point = await button.evaluate((element) => {
         const box = element.getBoundingClientRect();
         for (const at of [0.5, 0.35, 0.2, 0.65]) {
@@ -82,7 +82,7 @@ const runTo = (page, selector, what) => runUntil(page, () => there(page, selecto
  * (guide-goal), or a beat's lines are said (guide-beat, on the live region's hidden lines). With no lesson, up to the
  * finish. The beats on the way hold and move on as the clock runs.
  */
-async function playTo(page, lang, lesson = null) {
+export async function playTo(page, lang, lesson = null) {
     await page.clock.setSystemTime(FROZEN_TIME);
     const start = page.getByTestId('guide-start').getByRole('button', { name: START[lang], exact: true });
     await start.waitFor();
@@ -115,7 +115,7 @@ const pressMove = (page, lesson) => press(page, page.locator(targetOf(STEPS.find
  * The moment drawn, the page's clock stops: nothing timed moves on before the shot. It stops a little ahead of the
  * page's last Date (pauseAt can't go back, and the page reads Date on); every moment holds far longer than that.
  */
-async function freeze(page) {
+export async function freeze(page) {
     await page.waitForTimeout(DRAW_MS);
     const now = await page.evaluate(() => Date.now());
     await page.clock.pauseAt(now + PAUSE_AHEAD_MS);

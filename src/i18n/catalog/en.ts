@@ -918,11 +918,67 @@ export const en = {
             rankColumn: 'Rank',
         },
     },
-    // Admin (/admin): the permission check, the statistics and the user management
+    // Admin (/admin): the permission check, New games, the signup cap, the statistics and the user management
     admin: {
         checking: 'Checking permissions...',
         denied: 'Access Denied',
         deniedBody: "You don't have permission to access the admin panel.",
+        // New games, the page's first section (CapacityPanel, capacity spec §6; GET /admin/capacity from B7): the switch,
+        // what's running against each limit, the load, today's cuts and automatic pauses, and the limits
+        capacity: {
+            title: 'New games',
+            loading: 'Loading the running games...',
+            loadFailed: "Couldn't load the running games",
+            // under Refresh when a later read fails: the section keeps the last numbers it had
+            refreshFailed: "Couldn't refresh the running games. The numbers below may be out of date.",
+            // under the title, above the switch
+            lead: 'Running games always finish. "Accounts only" stops new guest games; "Paused" stops every new game.',
+            // the switch's three positions, keyed by the wire's NewGames (its group is named by the title); a press saves
+            newGames: {
+                OPEN: 'Open',
+                ACCOUNTS_ONLY: 'Accounts only',
+                PAUSED: 'Paused',
+            },
+            // under the switch while a press is being saved (a press meanwhile is dropped)
+            switchSaving: 'Saving…',
+            // under the switch: a network or server failure (the switch stays where the server has it)
+            switchFailed: "That change wasn't saved. Try again.",
+            // the six tiles: bot games against the ceiling ("4 / 5"), guests' games against their share, tables playing
+            // against the cap, the load (its level under this label), and today's cuts and automatic pauses (Zagreb days)
+            tile: {
+                botGames: 'Bot games now',
+                guestGames: 'Held by guests',
+                tables: 'Tables playing',
+                // the load tile's label, with the server's smoothed lateness ready-formatted ("12")
+                load: (ms: string) => `CPU: ${ms} ms late`,
+                cutToday: 'Guest games cut today',
+                autoPausesToday: 'Automatic pauses today',
+            },
+            // the load tile's value, keyed by the wire's LoadLevel
+            level: {
+                NORMAL: 'Normal',
+                LOWER: 'Lower level',
+                HIGHER: 'Higher level',
+            },
+            // the limits form's five fields, keyed by the wire's names
+            limits: {
+                botGameCeiling: 'Bot games at once',
+                guestShare: 'Of those, guests',
+                tableCap: 'Tables playing at once',
+                cpuLowerMs: 'Lower CPU level (ms late)',
+                cpuHigherMs: 'Higher CPU level (ms late)',
+            },
+            // under the five fields
+            limitsHelper: "They take effect at once and stay after a restart. Each is at least 1, except the guests' share, which can be 0. The guests' share can't be more than the bot games at once, and the lower CPU level must be below the higher one. A CPU level is how many ms late the server runs its own work: above the lower level new guest games pause, and above the higher level every new game does.",
+            // the guests' share when it isn't a whole number, 0 or more; nothing is sent
+            wholeNumber: 'Type a whole number.',
+            // any other limit when it isn't a whole number, 1 or more (the server's minimum); nothing is sent
+            atLeastOne: 'Type a whole number, 1 or more.',
+            save: 'Save limits',
+            saved: 'Limits saved.',
+            // a network or server failure; the server's refusal of a bad set is errors.codes.CAPACITY_LIMITS_INVALID
+            saveFailed: "The limits weren't saved. Try again.",
+        },
         // the statistics (AdminStats)
         stats: {
             loading: 'Loading statistics...',
@@ -1609,6 +1665,28 @@ export const en = {
             continue: 'Continue this game',
         },
     },
+    // the capacity brakes (capacity spec §8): a new game the server won't start now, and a guest's game it ended to
+    // make room. Shown in the site's banner and end sheet, never as an error; the buttons are guest.needsAccount.signUp
+    // (auth.waitlist.title while signup is full), common.retry and common.back
+    capacity: {
+        // a guest refused (GUESTS_PAUSED): the banner where a bot game starts: the landing's Bots door, with Sign up and
+        // Try again; a guest's Play again, in the end sheet, with Sign up only
+        guestsTitle: 'Lots of players right now',
+        guestsBody: "Players with an account go first while it's busy. Sign up and you can play right away, or try again in a few minutes.",
+        // the same refusal with no Sign up to offer: signup is full (the button is the waitlist) or the page has no
+        // sign-up button (the waitlist pages). The owner's line (2026-12-13)
+        guestsBodyFull: "Players with an account go first while it's busy. Join the waitlist for a seat, or try again in a few minutes.",
+        // anyone refused (NEW_GAMES_PAUSED): the banner on Doma's Play now and a host's Start at a table, with Try again;
+        // on Play again, in the end sheet, with no button (Play again is the retry)
+        pausedTitle: 'New games are paused for a moment',
+        pausedBody: 'The server is busy. Games already running carry on. Try again in a few minutes.',
+        // Ranked: the line under the queue status while matchmaking is paused (QueueStatusDTO.paused)
+        queuePaused: 'New games are paused for a moment. Your place in the queue is kept for up to 10 minutes.',
+        // a guest's game ended to make room for an account's (endReason MADE_ROOM): the end sheet's title and its
+        // reason line, with Sign up and Back
+        cutTitle: 'We needed your seat.',
+        cutBody: "The server is full and players with an account go first, so this game has ended. With an account, that won't happen to you.",
+    },
     // relative times ("5 minutes ago"), wherever a time is shown
     time: {
         justNow: 'just now',
@@ -1670,6 +1748,9 @@ export const en = {
             BOT_NOT_DELETABLE: "Bot accounts can't be deleted.",
             // the admin's signup cap (BetaPanel): the server's refusal and the field's own check
             CAP_INVALID: 'The signup cap must be a whole number, 0 or more. Leave it empty for no cap.',
+            // the admin's New games limits (capacity spec §6): a guest share over the ceiling, a lower CPU level not
+            // below the higher one, or a zero or negative number; nothing is saved
+            CAPACITY_LIMITS_INVALID: "Those limits don't fit together. Check them and save again.",
             // B9's guide count route (POST /api/public/guide-events): never shown, since the counts fail silently (S15); here so every code has a line (Ruling 4)
             GUIDE_EVENT_INVALID: "The server didn't recognise this Bela school event, so nothing was recorded.",
             // friends
@@ -1703,6 +1784,12 @@ export const en = {
             NO_SEAT_TO_FILL: "There's no empty seat for a bot.",
             // the one-click bot game (spec §6)
             ALREADY_IN_GAME: 'You already have a game in progress. Go back to it first.',
+            // the capacity gate's 503 on a new game's start (capacity spec §8). The pages that start games never show
+            // these: they read capacityRefusal first and word it themselves (CapacityNotice's capacity.* on a bot game
+            // and a host's Start, Škola bele's table.botsUnavailable). Only a route without that check, whose error goes
+            // through localiseApiError, shows them; every code has a line (Ruling 4)
+            GUESTS_PAUSED: 'Lots of players right now. Try again in a few minutes.',
+            NEW_GAMES_PAUSED: 'New games are paused for a moment. Try again in a few minutes.',
             // ranked (the queue, a found match, match history)
             EMAIL_NOT_VERIFIED: 'Verify your email to play ranked. Open your confirmation link if you have one, or ask for a new one, then try again.',
             ALREADY_QUEUED: "You're already in the queue.",

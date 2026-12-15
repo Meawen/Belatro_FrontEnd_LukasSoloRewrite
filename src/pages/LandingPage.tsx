@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button } from '../components/ui';
 import { ErrorAlert } from '../components/common/ErrorAlert';
+import { CapacityNotice } from '../components/capacity/CapacityNotice';
 import { Footer } from '../components/layout/Footer';
 import { LangSwitch } from '../components/layout/LangSwitch';
 import { Wordmark } from '../components/layout/Wordmark';
@@ -101,6 +102,10 @@ export function LandingPage() {
                                     {t.landing.bots.action}
                                 </Button>
                                 <ErrorAlert message={bots.error} />
+                                {/* capacity spec §8: under the button, where "bots unavailable" shows */}
+                                {bots.refusal && (
+                                    <CapacityNotice refusal={bots.refusal} guest signupFull={signup === 'full'} onRetry={playBots} onSignUp={() => navigate('/signup')} />
+                                )}
                             </LandingDoor>
                         </li>
                         <li>

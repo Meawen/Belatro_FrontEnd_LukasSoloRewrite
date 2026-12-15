@@ -230,6 +230,8 @@ export interface BoardProps {
     guest?: boolean;
     /** A guest's "Igraj s ljudima" on the end sheet (open beta §6): sign up. */
     onSignUp?: () => void;
+    /** Signup is full: the end sheet's sign-up buttons name the waitlist (Ruling 6, capacity spec §8). */
+    signupFull?: boolean;
     /** A fixed size instead of the window: the dev board's layout presets. */
     viewport?: { width: number; height: number };
     /** Škola bele (open beta §7.2, §7.3): asked before every move leaves; marks cards; a panel under the HUD. Without it, a real game. */
@@ -242,7 +244,7 @@ export interface BoardProps {
  * waits for an animation: the timers only decide when finished tricks leave the table.
  */
 export function Board(props: BoardProps) {
-    const { state, me, actions, error, isConnected, hands, rematch, onLeave, guest, onSignUp, viewport, coach } = props;
+    const { state, me, actions, error, isConnected, hands, rematch, onLeave, guest, onSignUp, signupFull, viewport, coach } = props;
     const t = useT();
     const [stage, setStage] = useState(() => emptyStage(me));
     let current = stage;
@@ -558,7 +560,7 @@ export function Board(props: BoardProps) {
                     waits for a right challenge's banner (resultOpen) */}
                 <HandResult model={sheet ? sheet.model : model} open={resultOpen} hands={sheet ? sheet.hands : hands} delta={sheet ? sheet.delta : current.handDelta}
                     onChallenge={onChallenge} challengePending={challengeWaiting} challengeFrozen={frozen !== null} challengeRinged={coach?.liftChallenge} />
-                <EndSheet model={model} open={endOpen} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} />
+                <EndSheet model={model} open={endOpen} rematch={rematch} onLeave={onLeave} guest={guest} onSignUp={onSignUp} signupFull={signupFull} refusal={rematch?.refused} />
                 <GameMenu model={model} open={panel === 'menu'} onClose={() => setPanel(null)} onBlok={layout.blok ? null : () => open('blok')} leave={coach?.leave} guest={guest} />
                 <Sheet open={panel === 'blok' && !layout.blok} onClose={() => setPanel(null)} title={t.board.blok.title} showClose data-testid="bela-blok">
                     <BlokTable model={shown} hands={shownHands} />

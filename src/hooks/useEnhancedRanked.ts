@@ -47,7 +47,8 @@ export function useRankedQueueState() {
         // A Leave is in flight or just answered: frames already on their way would undo it
         if (manualStateOverrideRef.current) return;
 
-        // Always update queueStatus for display purposes
+        // Always update queueStatus for display purposes; the whole frame, so its paused flag (QueueStatus's line,
+        // capacity spec §8) holds until the next frame says otherwise
         setQueueStatus(status);
 
         if (status.state === 'IN_QUEUE') {

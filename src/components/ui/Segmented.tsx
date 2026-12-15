@@ -12,13 +12,15 @@ export interface SegmentedProps<T extends string> {
     options: SegmentedOption<T>[];
     value: T;
     onChange: (value: T) => void;
+    /** A change is being saved: the group is aria-busy (its caller says so in words). */
+    busy?: boolean;
     className?: string;
 }
 
 /** A segmented control (spec §3.7): a notched track of aria-pressed buttons. */
-export function Segmented<T extends string>({ label, options, value, onChange, className }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ label, options, value, onChange, busy = false, className }: SegmentedProps<T>) {
     return (
-        <div role="group" aria-label={label} className={cx('ui-seg', className)}>
+        <div role="group" aria-label={label} aria-busy={busy || undefined} className={cx('ui-seg', className)}>
             {options.map((option) => (
                 <button
                     key={option.value}

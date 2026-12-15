@@ -120,6 +120,33 @@ describe('/dev/board (spec §4.17)', () => {
         expect(document.querySelectorAll('[data-testid="hand-card"][data-marked]')).toHaveLength(3)
     })
 
+    test('endReason=MADE_ROOM&guest=1: the game in hand ends cut to make room, and a guest sees the cut sheet (capacity spec §8)', () => {
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&endReason=MADE_ROOM&guest=1')
+        const sheet = screen.getByRole('region', { name: 'We needed your seat.' })
+        expect(within(sheet).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up', 'Back'])
+        cleanup()
+        // a member's end sheet: the way out is Doma
+        open('?seat=carol&at=play:bob:PIK-BABA&controls=0&skip=1&endReason=MADE_ROOM')
+        expect(within(screen.getByRole('region', { name: 'We needed your seat.' })).getByRole('button', { name: 'Home' })).toBeInTheDocument()
+    })
+
+    test('refusal=guestsPaused&guest=1 at a finished game: the end sheet with the refused rematch and the guest line (capacity spec §8)', () => {
+        open('?seat=carol&scores=990,900&at=game-over&controls=0&skip=1&refusal=guestsPaused&guest=1')
+        const notice = screen.getByRole('region', { name: 'Lots of players right now' })
+        const area = document.querySelector<HTMLElement>('.board-end__rematch')!
+        expect(area).toContainElement(notice)
+        // Play again is the retry, so the line carries only the guest's Sign up
+        expect(within(notice).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sign up'])
+        // as after the REFUSED frame (useRematch): the server cleared the votes, so Play again is on again
+        expect(screen.getByTestId('rematch-votes').textContent).toBe('0/4 want to play again')
+        expect(within(area).getByRole('button', { name: 'Play again' })).toBeEnabled()
+        cleanup()
+        // without it, the same end has no line
+        open('?seat=carol&scores=990,900&at=game-over&controls=0&skip=1&guest=1')
+        expect(within(document.querySelector<HTMLElement>('.board-end__rematch')!).getByRole('button', { name: 'Play again' })).toBeInTheDocument()
+        expect(screen.queryByRole('region', { name: 'Lots of players right now' })).not.toBeInTheDocument()
+    })
+
     test.each([['en', en], ['hr', hr]] as const)('coach=lesson (%s): a stand-in lesson layer, for fit-check: lifted cards, the longest goal, two bubbles, a 12-card deck and Exit, no panel, in the page\'s language (Škola bele redesign §5.4–§5.8; Task 10d: fit-check\'s en runs measure the English goal)', (lang, copy) => {
         setLang(lang)
         try {

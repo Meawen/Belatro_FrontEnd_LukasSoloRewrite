@@ -6,6 +6,7 @@ import { Button, IconButton, PixelIcon } from '../components/ui';
 import { useOpenLobbies } from '../hooks/useLobby';
 import { useT } from '../i18n/t';
 import { ErrorAlert } from '../components/common/ErrorAlert';
+import { CapacityNotice } from '../components/capacity/CapacityNotice';
 import { useBotGame } from '../hooks/useBotGame';
 
 /**
@@ -46,6 +47,8 @@ export function LobbiesPage() {
                             <Button variant="secondary" leftIcon={<PixelIcon name="robot" />} loading={bots.starting} onClick={() => void bots.play()}>{t.tables.emptyBots}</Button>
                         </div>
                         <ErrorAlert message={bots.error} />
+                        {/* capacity spec §8: the Birtija is a member's, so no sign-up */}
+                        {bots.refusal && <CapacityNotice refusal={bots.refusal} guest={false} onRetry={() => void bots.play()} />}
                     </div>
                 }
             />

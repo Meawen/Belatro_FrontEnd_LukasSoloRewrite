@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGameWebSocket } from './useGameWebSocket';
 import type { RematchFrame } from '../types/game';
+import type { CapacityRefusal } from '../types/capacity';
+import { capacityRefusal } from '../utils/capacity';
 
 /** How long the game-over screen waits for a rematch to start; the server keeps votes 2 minutes. */
 const REMATCH_WINDOW_MS = 2 * 60 * 1000;
@@ -10,12 +12,17 @@ const REMATCH_WINDOW_MS = 2 * 60 * 1000;
 export interface RematchState {
     /** How many of the four want a rematch, from the latest VOTE frame. */
     votes: number;
-    /** My vote went out: Play again is off until the outcome (a START, a CANCEL, or the two minutes) (R29). */
+    /** My vote went out: Play again is off until the outcome (a START, a CANCEL, a REFUSED, or the two minutes) (R29). */
     voted: boolean;
     /** Who declined: there will be no rematch. */
     cancelledBy: string | null;
     /** Two minutes passed without a START. */
     expired: boolean;
+    /**
+     * Why the server wouldn't start the new game (a REFUSED frame, capacity spec §8); it cleared the votes, so mine may
+     * go out again. The next Play again clears it.
+     */
+    refused: CapacityRefusal | null;
     /** Vote for a rematch (Play again), once: a second vote started a second rematch with bots at the table (R29). */
     playAgain: () => void;
     /** Decline the rematch for everyone, then go to `to`: the game page's way out (open beta §6). */
@@ -35,12 +42,21 @@ export function useRematch(gameId: string, offered: boolean): RematchState {
     const [voted, setVoted] = useState(false);
     const [cancelledBy, setCancelledBy] = useState<string | null>(null);
     const [expired, setExpired] = useState(false);
+    const [refused, setRefused] = useState<CapacityRefusal | null>(null);
 
     const { subscribeToRematch, unsubscribeFromRematch, voteRematch, declineRematch } = useGameWebSocket({
         onRematchUpdate: (frame: RematchFrame) => {
             if (frame.type === 'VOTE') setVotes(frame.accepted.length);
             else if (frame.type === 'START') navigate(`/game/${frame.newGameId}`, { replace: true });
             else if (frame.type === 'CANCEL') setCancelledBy(frame.by);
+            else if (frame.type === 'REFUSED') {
+                // the gate said no and the server dropped every vote (RematchService): Play again is on again. A code
+                // this SPA doesn't know yet (a later gate) still says why, with the paused line
+                setRefused(capacityRefusal(frame.code) ?? 'newGamesPaused');
+                setVotes(0);
+                sent.current = false;
+                setVoted(false);
+            }
         },
     });
 
@@ -62,6 +78,7 @@ export function useRematch(gameId: string, offered: boolean): RematchState {
         if (sent.current || !voteRematch(gameId)) return;
         sent.current = true;
         setVoted(true);
+        setRefused(null);
     }, [gameId, voteRematch]);
 
     const leave = useCallback((to: string) => {
@@ -69,5 +86,5 @@ export function useRematch(gameId: string, offered: boolean): RematchState {
         navigate(to);
     }, [gameId, declineRematch, navigate]);
 
-    return { votes, voted, cancelledBy, expired, playAgain, leave };
+    return { votes, voted, cancelledBy, expired, refused, playAgain, leave };
 }

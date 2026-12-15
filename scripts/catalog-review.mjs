@@ -73,6 +73,7 @@ export const SAMPLES = {
     'rank.ladder.placing': [[1], [2], [5], [11], [21], [22]],
     'rank.ladder.players': [[1], [2], [5], [11], [21], [22]],
     'admin.users.found': [[1], [2], [5], [11], [21], [22]],
+    'admin.capacity.tile.load': [['12'], ['250']],
     'cards.card': [['As', 'Herc'], ['10', 'Karo']],
     'cards.heldAllEight': [['ivo', 'Pik']],
     'game.end.wins': [['A'], ['B']],

@@ -8,10 +8,10 @@
 
 const PLAYER = { id: 'u1', username: 'ana_k' };
 const BOTH = ['1440x900', '375x812'];
-const STATUS = '/user/queue/ranked/status';
+export const STATUS = '/user/queue/ranked/status';
 const MATCH_FOUND = '/user/queue/match-found';
 
-const IN_QUEUE = { state: 'IN_QUEUE', estWaitSeconds: 45, queueSize: 3, mmr: 1234 };
+export const IN_QUEUE = { state: 'IN_QUEUE', estWaitSeconds: 45, queueSize: 3, mmr: 1234 };
 const MATCH = {
     id: '6ad0a1b2c3d4e5f607182930',
     teamA: [{ id: 'u1', username: 'ana_k' }, { id: 'u4', username: 'dino_p' }],
@@ -27,8 +27,11 @@ function parseFrame(text) {
     return { command, headers };
 }
 
-/** A fake game server on this page: `frames` maps a destination to the body it sends once subscribed. */
-async function fakeServer(page, frames = {}) {
+/**
+ * A fake game server on this page: `frames` maps a destination to the body it sends once subscribed. `retry` is the
+ * banner's Retry in the scene's language (capacity.mjs and hr.mjs reuse this).
+ */
+export async function fakeServer(page, frames = {}, retry = 'Retry') {
     await page.route('**/ws/info**', (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ websocket: true, origins: ['*:*'], cookie_needed: false, entropy: 1 }) }),
     );
@@ -50,7 +53,7 @@ async function fakeServer(page, frames = {}) {
             }
         });
     });
-    await page.getByRole('button', { name: 'Retry' }).click();
+    await page.getByRole('button', { name: retry }).click();
 }
 
 /** The socket stays connecting: /ws/info never answers. */

@@ -1,14 +1,15 @@
 import React from 'react';
 import { AdminStats } from './AdminStats';
 import { BetaPanel } from './BetaPanel';
+import { CapacityPanel } from './CapacityPanel';
 import { UserManagement } from './UserManagement';
 import { useMe } from '../../hooks/useUser';
 import { ErrorState, Loader, Panel } from '../ui';
 import { useT } from '../../i18n/t';
 
 /**
- * /admin (spec §4.14): only for ROLE_ADMIN per GET /user/me; the signup cap and the waitlist (open beta §2.2), the real
- * statistics and the user management.
+ * /admin (spec §4.14): only for ROLE_ADMIN per GET /user/me; New games (capacity spec §6), the signup cap and the
+ * waitlist (open beta §2.2), the real statistics and the user management.
  */
 export const AdminDashboard: React.FC = () => {
     // Roles come only from GET /user/me; the stored login user never carried them.
@@ -31,6 +32,7 @@ export const AdminDashboard: React.FC = () => {
 
     return (
         <div className="flex flex-col gap-8">
+            <CapacityPanel />
             <BetaPanel />
             <AdminStats />
             <UserManagement />

@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { WaitlistForm, type WaitlistFormProps } from './WaitlistForm'
@@ -135,6 +135,36 @@ describe('WaitlistForm, "Red za stol" (spec §2.2)', () => {
         await user.click(await screen.findByRole('button', { name: 'Return to your game' }))
         expect(screen.getByText('at /game/g1')).toBeInTheDocument()
         expect(active).toHaveBeenCalledTimes(1)
+    })
+
+    test('a bot game refused while guests wait (GUESTS_PAUSED): the guest line with Try again, under the form and after joining (capacity spec §8)', async () => {
+        bots.startBotGame
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'Lots of players right now', code: 'GUESTS_PAUSED' }))
+            .mockResolvedValueOnce({ gameId: 'g7', lobbyId: 'l7' })
+        beta.joinWaitlist.mockResolvedValue(undefined)
+        const user = userEvent.setup()
+        renderWaitlist()
+        await user.click(screen.getByRole('button', { name: 'Play against bots as a guest' }))
+        const notice = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(notice).toHaveClass('ui-banner--info')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        // this is the waitlist's own form: no button back to it; Try again is the way on
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        expect(screen.getByLabelText('Email')).toBeInTheDocument()
+
+        // after joining, the same
+        await user.type(screen.getByLabelText('Email'), 'ana@example.com')
+        await user.click(screen.getByRole('button', { name: 'Join the waitlist' }))
+        await screen.findByRole('heading', { level: 1, name: 'Check your inbox' })
+        await user.click(screen.getByRole('button', { name: 'Play against bots as a guest' }))
+        const joined = await screen.findByRole('region', { name: 'Lots of players right now' })
+        expect(within(joined).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        await user.click(within(joined).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByText('at /game/g7')).toBeInTheDocument()
+        expect(bots.startBotGame).toHaveBeenCalledTimes(3)
+        // a guest made once, at the first try
+        expect(authService.startGuest).toHaveBeenCalledTimes(1)
     })
 
     test('the notice sits above the form, and the typed address is kept', () => {

@@ -174,6 +174,36 @@ describe('Doma (spec §5, option B)', () => {
         expect(userService.getActiveGame).toHaveBeenCalledTimes(2)
     })
 
+    test('Play now refused while new games are paused (NEW_GAMES_PAUSED): the paused banner in Against bots, and Try again plays again (capacity spec §8)', async () => {
+        const user = userEvent.setup()
+        bots.startBotGame
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'New games are paused', code: 'NEW_GAMES_PAUSED' }))
+            .mockResolvedValueOnce({ gameId: 'g7', lobbyId: 'l7' })
+        const { unmount } = renderHome()
+        await settle()
+        await user.click(screen.getByRole('button', { name: 'Play now' }))
+        const half = screen.getByRole('region', { name: 'Against bots' })
+        const notice = await within(half).findByRole('region', { name: 'New games are paused for a moment' })
+        expect(notice).toHaveClass('ui-banner--info')
+        expect(notice).toHaveTextContent('The server is busy. Games already running carry on. Try again in a few minutes.')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        // an account: no sign-up, Try again alone
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        expect(screen.getByRole('button', { name: 'Play now' })).toBeEnabled()
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByText('at /game/g7')).toBeInTheDocument()
+        expect(bots.startBotGame).toHaveBeenCalledTimes(2)
+        unmount()
+
+        setLang('hr')
+        bots.startBotGame.mockRejectedValueOnce(new ApiError({ status: 503, message: 'New games are paused', code: 'NEW_GAMES_PAUSED' }))
+        renderHome()
+        await settle()
+        await user.click(screen.getByRole('button', { name: 'Igraj odmah' }))
+        const hr = await screen.findByRole('region', { name: 'Nove partije su na kratkoj pauzi' })
+        expect(within(hr).getAllByRole('button').map((b) => b.textContent)).toEqual(['Pokušaj ponovno'])
+    })
+
     test('Play now refused by the limit (429) or with no answer: the line, and Play now again (spec §8)', async () => {
         const user = userEvent.setup()
         bots.startBotGame

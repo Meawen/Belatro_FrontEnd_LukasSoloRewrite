@@ -198,7 +198,8 @@ export function Finish({ deck, trump, score, speaker, signedOut, onAgain, exit }
                     {split && stipe}
                     <p className="t-callout">{t.guide.finish.tap}</p>
                     {signedOut && <p className="t-callout text-text-2">{t.guide.finish.guest}</p>}
-                    <ErrorAlert message={bots.error} />
+                    {/* capacity spec §8: a refused hand 2 keeps the bots-away line; Play hand 2 is its Try again */}
+                    <ErrorAlert message={bots.refusal ? t.table.botsUnavailable : bots.error} />
                     {/* with a game running, hand 2 can't start until it ends: going back to it is the main button (spec §8) */}
                     {running && <Button block onClick={() => navigate(`/game/${running}`)}>{t.shell.activeGame.action}</Button>}
                     <Button block variant={running ? 'secondary' : 'primary'} loading={bots.starting} onClick={play}>{t.guide.finish.play}</Button>

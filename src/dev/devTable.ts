@@ -6,8 +6,9 @@ import {
 } from '../test/fixtures/views/table';
 import type { Frame } from '../components/board/model/accept';
 import type { TableEffects } from '../settings/tableEffects';
-import type { Boja, GameCard, PlayerPublicInfo, PublicGameView } from '../types/game';
+import type { Boja, EndReason, GameCard, PlayerPublicInfo, PublicGameView } from '../types/game';
 import type { HandDTO, TrickDTO } from '../types/match';
+import type { CapacityRefusal } from '../types/capacity';
 
 export const SEATS = ['alice', 'bob', 'carol', 'dave'] as const;
 /** names=long: every seat named by the longest username the backend allows (20 of [A-Za-z0-9_čćšžđČĆŠŽĐ]): wide letters, and Croatian ones in both cases (dave). */
@@ -74,12 +75,28 @@ export interface DevOptions {
      * layer (Škola bele redesign §5.4–§5.8: lift, goal, bubbles, deck, Exit) for fit-check and a look; else none.
      */
     coach: (typeof COACHES)[number] | null;
+    /**
+     * `endReason=MADE_ROOM`: the game shown ends there, CANCELLED with this reason (capacity spec §8's cut sheet over the
+     * board); null: the table as it is.
+     */
+    endReason: EndReason | null;
+    /** guest=1: the board is a guest's (the end sheet's guest buttons: Sign up, Back; no Match details). */
+    guest: boolean;
+    /**
+     * `refusal=guestsPaused` or `newGamesPaused`: the rematch was refused (capacity spec §8's line under Play again, the
+     * votes cleared as a REFUSED frame leaves them). It shows at an end a rematch follows: `scores=990,900&at=game-over`;
+     * null: no refusal.
+     */
+    refusal: CapacityRefusal | null;
 }
 
 const one = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value as T) ? (value as T) : fallback;
 
 const BOJE = ['HERC', 'KARA', 'PIK', 'TREF'] as const;
+/** The ends of a CANCELLED game (a belot ends a played-out game: belot= makes one). */
+const CANCEL_REASONS: readonly EndReason[] = ['FORFEIT', 'ABANDONED', 'DECLINED', 'CANCELLED', 'MADE_ROOM'];
+const REFUSALS: readonly CapacityRefusal[] = ['guestsPaused', 'newGamesPaused'];
 const isSeat = (id: string): boolean => (SEATS as readonly string[]).includes(id);
 
 /** `bob:PIK`: a seat and a suit, else null. */
@@ -97,7 +114,7 @@ function parseChallenge(value: string | null): ChallengeOption | null {
     return { by, after: when, foul: outcome === 'right' };
 }
 
-/** `/dev/board?seat=carol&at=window-open&layout=375x812&effects=off&motion=reduce&chaos=1&controls=0&skip=1&play=1&speed=2&seed=7&trump=KARA&hands=2&scores=990,900&names=long&bots=bob,dave&live=1&t=700&belot=bob:PIK&challenge=dave:2:right&busy=1&coach=demo` */
+/** `/dev/board?seat=carol&at=window-open&layout=375x812&effects=off&motion=reduce&chaos=1&controls=0&skip=1&play=1&speed=2&seed=7&trump=KARA&hands=2&scores=990,900&names=long&bots=bob,dave&live=1&t=700&belot=bob:PIK&challenge=dave:2:right&busy=1&coach=demo&endReason=MADE_ROOM&guest=1&refusal=guestsPaused` */
 export function parseDevOptions(search: string): DevOptions {
     const q = new URLSearchParams(search);
     const scores = (q.get('scores') ?? '').split(',').map(Number);
@@ -125,6 +142,9 @@ export function parseDevOptions(search: string): DevOptions {
         challenge: parseChallenge(q.get('challenge')),
         busy: q.get('busy') === '1',
         coach: (COACHES as readonly (string | null)[]).includes(q.get('coach')) ? (q.get('coach') as DevOptions['coach']) : null,
+        endReason: CANCEL_REASONS.includes(q.get('endReason') as EndReason) ? (q.get('endReason') as EndReason) : null,
+        guest: q.get('guest') === '1',
+        refusal: REFUSALS.includes(q.get('refusal') as CapacityRefusal) ? (q.get('refusal') as CapacityRefusal) : null,
     };
 }
 

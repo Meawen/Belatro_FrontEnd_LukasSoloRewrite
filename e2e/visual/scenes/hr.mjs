@@ -2,20 +2,23 @@
 // 1440×900. Every scene says `lang: 'hr'` (the harness seeds stiglja:lang with it; the other scene files are English,
 // but for learn.mjs, Škola bele's, which is Croatian with an English set). Most reuse another area's scene, its fixtures
 // and its path, under an `hr-` name; the open beta's own pages (the landing page, the waitlist, a guest's locked page, a
-// friend's table link) are new here. Škola bele's scenes are learn.mjs's. The scene format is documented at the top of
+// friend's table link) are new here, and so are the capacity brakes' refusals there, Škola bele's hand 2 among them
+// (capacity spec §8). Škola bele's own scenes are learn.mjs's. The scene format is documented at the top of
 // e2e/visual.mjs. Selectors are the Croatian catalog's words (src/i18n/catalog/hr.ts).
 import board from './board.mjs';
 import bots from './bots.mjs';
+import capacity, {
+    END_3X, GUEST, GUESTS_PAUSED, NEW_GAMES_PAUSED, door, guestMe, hand2Refused, madeGuest, queuedPaused, refusedOn, signup,
+} from './capacity.mjs';
 import home from './home.mjs';
 import lobby from './lobby.mjs';
 import shell from './shell.mjs';
 
 const BOTH = ['1440x900', '375x812'];
-// a guest (POST /api/auth/guest stores user.guest true; the server names it gost_ and four digits)
-const GUEST = { id: 'g1', username: 'gost_4821', guest: true };
+// the guest, GET /api/auth/signup-status, a guest's own questions and a visitor made a guest are capacity.mjs's
 
-/** GET /api/auth/signup-status (spec §2.2): open, or full (the waitlist). */
-const signup = (open) => ({ 'GET /api/auth/signup-status': { json: { open } } });
+/** The landing page's Botovi door. */
+const botsDoor = door('Botovi');
 
 /** Another area's scene in Croatian at both viewports, under its own name; `extra` overrides. */
 function hr(scenes, from, name, extra = {}) {
@@ -23,6 +26,12 @@ function hr(scenes, from, name, extra = {}) {
     if (!scene) throw new Error(`hr.mjs: no scene ${from}`);
     return { ...scene, name, viewports: BOTH, lang: 'hr', ...extra };
 }
+
+/** A capacity end-sheet scene and its "-3x" copy in Croatian, at their own sizes (board-end's board-fit windows). */
+const hrEnd = (from, name) => ['', END_3X.suffix].map((suffix) => {
+    const scene = capacity.find((candidate) => candidate.name === `${from}${suffix}`);
+    return hr(capacity, `${from}${suffix}`, `${name}${suffix}`, { viewports: scene?.viewports });
+});
 
 const doma = home.find((scene) => scene.name === 'home');
 // bots.mjs's host with two bots (her own answers, GET /user/me …, and the room's), reseated below
@@ -69,15 +78,7 @@ export default [
         viewports: BOTH,
         lang: 'hr',
         user: GUEST,
-        api: [signup(true), {
-            'GET /user/me': {
-                json: {
-                    id: GUEST.id, username: GUEST.username, email: null, pendingEmail: null, emailVerified: false, roles: ['ROLE_USER'],
-                    deletionRequested: false, guest: true,
-                },
-            },
-            'GET /user/me/active-game': { status: 204 },
-        }],
+        api: [signup(true), guestMe],
     },
     // a friend's table link with no session (spec §3.2): ProtectedRoute sends /lobby/x to /login, the guest door first
     {
@@ -92,4 +93,51 @@ export default [
     },
     // Not found, signed out: the public frame with the language switch, the way to the landing page
     hr(shell, 'shell-404-signed-out', 'hr-404-signed-out'),
+
+    // The capacity brakes (capacity spec §8; capacity.mjs has the English). A visitor's Botovi refused while guests wait:
+    // made a guest, the door says "Puno je igrača" with Registriraj se and Pokušaj ponovno; the guest's name above the doors
+    {
+        name: 'hr-landing-guests-paused', path: '/', viewports: BOTH, lang: 'hr', user: null,
+        api: [signup(true), madeGuest, { 'POST /lobbies/bot-game': GUESTS_PAUSED }],
+        setup: refusedOn('Igraj odmah', 'Puno je igrača', botsDoor),
+    },
+    // the same while signup is full: the main button is the waitlist's, "Red za stol"
+    {
+        name: 'hr-landing-guests-paused-full', path: '/', viewports: BOTH, lang: 'hr', user: null,
+        api: [signup(false), madeGuest, { 'POST /lobbies/bot-game': GUESTS_PAUSED }],
+        setup: refusedOn('Igraj odmah', 'Puno je igrača', botsDoor),
+    },
+    // the waitlist (/signup while full): its bot game refused; the guest line with Pokušaj ponovno only (the page is the
+    // waitlist, so no Red za stol)
+    {
+        name: 'hr-waitlist-guests-paused', path: '/signup', viewports: BOTH, lang: 'hr', user: null, fullPage: true,
+        api: [signup(false), madeGuest, { 'POST /lobbies/bot-game': GUESTS_PAUSED }],
+        setup: refusedOn('Igraj protiv botova kao gost', 'Puno je igrača'),
+    },
+    // Škola bele's hand 2 refused (new games paused): the bots-away line, Igraj drugo dijeljenje still there to try again
+    {
+        name: 'hr-guide-hand2-refused', path: '/learn', viewports: BOTH, lang: 'hr', user: null, fullPage: true,
+        api: [{ 'POST /api/public/guide-events': { status: 204 } }, madeGuest, { 'POST /lobbies/bot-game': NEW_GAMES_PAUSED }],
+        setup: hand2Refused('hr', { play: 'Igraj drugo dijeljenje', botsAway: 'Botovi trenutno nisu dostupni.' }),
+    },
+    // Doma's Igraj odmah refused while new games are paused: the banner in Protiv botova, with Pokušaj ponovno
+    hr(capacity, 'capacity-doma-paused', 'hr-doma-paused', { setup: refusedOn('Igraj odmah', 'Nove partije su na kratkoj pauzi') }),
+    // the host's Počni partiju at a full table (three bots) refused: the same banner above the table, host only
+    hr(capacity, 'capacity-table-paused', 'hr-table-paused', { setup: refusedOn('Počni partiju', 'Nove partije su na kratkoj pauzi') }),
+    // queued while matchmaking is paused: the line under the queue status
+    hr(capacity, 'capacity-ranked-paused', 'hr-ranked-paused', {
+        setup: queuedPaused('Prekini potragu', 'Nove partije su na kratkoj pauzi. Tvoje mjesto u redu čuva se do 10 minuta.', 'Pokušaj odmah'),
+    }),
+    // a guest's game cut to make room mid-hand: "Trebalo nam je tvoje mjesto.", why, Registriraj se and Natrag
+    ...hrEnd('capacity-cut', 'hr-cut'),
+    // a guest's Ajmo još jednu! refused while guests wait: Ajmo još jednu! (the retry) and Natrag, then Puno je igrača with
+    // Registriraj se, the main button (no Pokušaj ponovno, no Igraj s ljudima)
+    ...hrEnd('capacity-rematch-refused', 'hr-rematch-refused'),
+    // a member's Ajmo još jednu! refused while new games are paused: Ajmo još jednu! stays the main button (the retry),
+    // then the way home, the paused notice's words and the match's details
+    ...hrEnd('capacity-rematch-paused', 'hr-rematch-paused'),
+    // /admin's Nove partije at a busy moment: Samo računi, the tiles, the limits and their footnote (a phone: the tiles)
+    hr(capacity, 'capacity-admin', 'hr-admin-capacity'),
+    // the same on a phone, scrolled to the limits and their footnote
+    hr(capacity, 'capacity-admin-limits', 'hr-admin-capacity-limits', { viewports: ['375x812'] }),
 ];

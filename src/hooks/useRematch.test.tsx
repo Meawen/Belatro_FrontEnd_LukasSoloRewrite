@@ -97,6 +97,43 @@ describe('useRematch (R-45)', () => {
         expect(result.current.cancelledBy).toBe('bob')
     })
 
+    // capacity spec §8: the gate refused the new game and the server cleared the votes, so mine can go out again
+    test('REFUSED after my vote: why, my vote is off, the count is cleared; the next Play again sends a vote and clears why', () => {
+        const { result } = renderHook(() => useRematch('g1', true))
+        expect(result.current.refused).toBeNull()
+        act(() => result.current.playAgain())
+        act(() => ws.options.onRematchUpdate?.({ type: 'VOTE', accepted: ['carol', 'bot-1', 'bot-2', 'bot-3'] }))
+        act(() => ws.options.onRematchUpdate?.({ type: 'REFUSED', code: 'NEW_GAMES_PAUSED' }))
+        expect(result.current.refused).toBe('newGamesPaused')
+        expect(result.current.voted).toBe(false)
+        expect(result.current.votes).toBe(0)
+        act(() => result.current.playAgain())
+        expect(ws.voteRematch).toHaveBeenCalledTimes(2)
+        expect(result.current.refused).toBeNull()
+        expect(result.current.voted).toBe(true)
+        act(() => ws.options.onRematchUpdate?.({ type: 'REFUSED', code: 'GUESTS_PAUSED' }))
+        expect(result.current.refused).toBe('guestsPaused')
+    })
+
+    test("REFUSED with a code the SPA doesn't know still says why: the paused line, as for NEW_GAMES_PAUSED", () => {
+        const { result } = renderHook(() => useRematch('g1', true))
+        act(() => result.current.playAgain())
+        act(() => ws.options.onRematchUpdate?.({ type: 'REFUSED', code: 'SOME_LATER_GATE' }))
+        expect(result.current.refused).toBe('newGamesPaused')
+        expect(result.current.voted).toBe(false)
+        expect(result.current.votes).toBe(0)
+    })
+
+    test('a vote the socket could not send after a refusal keeps the refusal on show', () => {
+        const { result } = renderHook(() => useRematch('g1', true))
+        act(() => result.current.playAgain())
+        act(() => ws.options.onRematchUpdate?.({ type: 'REFUSED', code: 'GUESTS_PAUSED' }))
+        ws.voteRematch.mockReturnValueOnce(false)
+        act(() => result.current.playAgain())
+        expect(result.current.refused).toBe('guestsPaused')
+        expect(result.current.voted).toBe(false)
+    })
+
     test('two minutes without a START: expired', () => {
         vi.useFakeTimers()
         const { result } = renderHook(() => useRematch('g1', true))

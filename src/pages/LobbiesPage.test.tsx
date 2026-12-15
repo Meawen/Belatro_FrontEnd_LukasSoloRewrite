@@ -169,6 +169,26 @@ describe('the empty Birtija (spec §8)', () => {
         expect(bots.startBotGame).toHaveBeenCalledTimes(4)
     })
 
+    test('a bot game refused while new games are paused (NEW_GAMES_PAUSED): the paused banner, and Try again plays again (capacity spec §8)', async () => {
+        const user = userEvent.setup()
+        noTables()
+        bots.startBotGame
+            .mockRejectedValueOnce(new ApiError({ status: 503, message: 'New games are paused', code: 'NEW_GAMES_PAUSED' }))
+            .mockResolvedValueOnce({ gameId: 'g7', lobbyId: 'l7' })
+        renderAt('/lobbies')
+        const state = await emptyState()
+        await user.click(within(state).getByRole('button', { name: 'Play against bots' }))
+        const notice = await within(state).findByRole('region', { name: 'New games are paused for a moment' })
+        expect(notice).toHaveClass('ui-banner--info')
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        // a member's page: no sign-up
+        expect(within(notice).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+        expect(within(state).getByRole('button', { name: 'Play against bots' })).toBeEnabled()
+        await user.click(within(notice).getByRole('button', { name: 'Try again' }))
+        expect(await screen.findByText('game page g7')).toBeInTheDocument()
+        expect(bots.startBotGame).toHaveBeenCalledTimes(2)
+    })
+
     test("?create=private also fills the name; ?create=1 and the header's Create table don't", async () => {
         for (const [path, name] of [['/lobbies?create=private', "ana's table"], ['/lobbies?create=1', '']] as const) {
             const { unmount } = renderAt(path)
