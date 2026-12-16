@@ -666,7 +666,7 @@ describe('Rulings R18–R20: the goal fits its room, nothing overlaps, Exit\'s 4
             <div className="board-goal">
                 <p className="board-goal__title">Nemaš Karo? Reži adutom.</p>
                 <p className="board-goal__more">
-                    <span className="board-goal__sub">Čuvaj belu.</span>
+                    <span className="board-goal__sub">Štih je tvoj.</span>
                     <button type="button" className="board-goal__why">Zašto?</button>
                 </p>
             </div>
@@ -1627,7 +1627,7 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
     const LINE_PX: Record<string, number> = {
         "Može, ali imaš tri Herca, i Kralja i Babu.": 236.9, // hr other.mus
         "Može, ali Ivo nosi štih. Daj mu 9, ne vrijedi ništa.": 291.7, // hr other.followSuit
-        "Može, ali Kralja i Babu čuvaj za belu.": 221.0, // hr other.mustTrump
+        "Može, ali bela je malo kasnije. Daj 7.": 217.6, // hr other.mustTrump
         "Može, ali 10 Tref je sad najjači Tref.": 213.0, // hr other.lead
         "Može i Baba, ali sad baci Kralja i zovi belu.": 257.0, // hr other.bela
         "Može, ali štih nosi Ana. Daj joj manje: Dečka.": 270.9, // hr other.followAfterCut
@@ -1639,7 +1639,7 @@ describe('Task 10c: who\'s speaking, one bubble form, Exit\'s destination in one
         "Imaš Pik, moraš na Pik.": 140.6, // hr illegal.followPik
         "You can, but you've three Herc, Kralj and Baba too.": 310.9, // en other.mus
         "Allowed, but Ivo takes it. Give him the 9, it's worth 0.": 320.2, // en other.followSuit
-        "Allowed, but keep Kralj and Baba for bela.": 254.4, // en other.mustTrump
+        "Allowed, but bela comes later. Play the 7.": 249.3, // en other.mustTrump
         "Allowed, but the 10 is the top Tref now.": 237.2, // en other.lead
         "The Baba's fine too, but play the Kralj and call bela.": 313.4, // en other.bela
         "Allowed, but Ana takes it. Give her less: the Decko.": 310.0, // en other.followAfterCut
@@ -2138,11 +2138,11 @@ describe('Task 10d: the lesson layer\'s placement and scale on the real board (e
      */
     const CALLOUT_PX: Record<string, number> = {
         "Može, ali imaš tri Herca, i Kralja i Babu.": 264.0, "Može, ali Ivo nosi štih. Daj mu 9, ne vrijedi ništa.": 325.1,
-        "Može, ali Kralja i Babu čuvaj za belu.": 246.6, "Može, ali 10 Tref je sad najjači Tref.": 237.3, "Može i Baba, ali sad baci Kralja i zovi belu.": 286.5,
+        "Može, ali bela je malo kasnije. Daj 7.": 242.6, "Može, ali 10 Tref je sad najjači Tref.": 237.3, "Može i Baba, ali sad baci Kralja i zovi belu.": 286.5,
         "Može, ali štih nosi Ana. Daj joj manje: Dečka.": 302.4, "E, ne može! Imaš Tref.": 150.0, "Nemaš Karo, moraš rezati Hercom.": 238.2,
         "Ivo je otvorio Hercom, a ti imaš Herc.": 251.2, "Imaš Tref, iako sam ja rezala.": 195.5, "Otvorila sam adutom, a ti imaš Herc.": 247.6,
         "Imaš Pik, moraš na Pik.": 157.1, "You can, but you've three Herc, Kralj and Baba too.": 347.4, "Allowed, but Ivo takes it. Give him the 9, it's worth 0.": 357.0,
-        "Allowed, but keep Kralj and Baba for bela.": 284.2, "Allowed, but the 10 is the top Tref now.": 264.8, "The Baba's fine too, but play the Kralj and call bela.": 349.7,
+        "Allowed, but bela comes later. Play the 7.": 278.4, "Allowed, but the 10 is the top Tref now.": 264.8, "The Baba's fine too, but play the Kralj and call bela.": 349.7,
         "Allowed, but Ana takes it. Give her less: the Decko.": 346.1, "Nope! You have a Tref.": 153.3, "No Karo, so you must trump with a Herc.": 276.5,
         "Ivo led Herc, and you have Herc.": 221.1, "You have Tref, even though I trumped.": 259.4, "I led trump, and you have a Herc.": 225.1, "You have a Pik, so Pik it is.": 179.5,
     }
@@ -2671,7 +2671,7 @@ describe('Task 11.7c: the goal reads whole on the felt; the bubbles speak from t
     const inPlay = () => skola({ gameState: 'PLAYING', currentTrick: { leadPlayerId: 'ti', trump: 'HERC', plays: {} }, currentPlayerId: 'ti' }, true, HAND)
     const voice = (key: string, seat: string, line: string): CoachBubble => ({ key, seat, name: NAMES[seat], line })
     /** A goal as LearnPage builds it (coach.ts): its title, its sub-line and "Zašto?". */
-    const goalOf = (title: string, sub = 'Čuvaj belu.') => (
+    const goalOf = (title: string, sub = 'Štih je tvoj.') => (
         <div className="board-goal">
             <p className="board-goal__title">{title}</p>
             <p className="board-goal__more"><span className="board-goal__sub">{sub}</span><button type="button" className="board-goal__why">Zašto?</button></p>

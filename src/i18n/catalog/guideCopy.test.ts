@@ -133,6 +133,19 @@ describe("Škola bele's lesson copy (redesign spec §5.4, §5.5, §5.10, §5.11)
         expect(hr.guide.say.illegal.followSuit).toMatch(/^E, ne može!/)
     })
 
+    test("mustTrump never advises keeping Kralj and Baba for bela: bela counts with the first of them, and the 7 is only the hand's pace (owner, 2026-12-16)", () => {
+        expect(hr.guide.goal.mustTrump).toEqual({ goal: 'Nemaš Karo? Reži adutom.', sub: 'Štih je tvoj.' })
+        expect(en.guide.goal.mustTrump).toEqual({ goal: 'No Karo? Trump it.', sub: "It's your trick." })
+        expect(hr.guide.say.other.mustTrump).toBe('Može, ali bela je malo kasnije. Daj 7.')
+        expect(en.guide.say.other.mustTrump).toBe('Allowed, but bela comes later. Play the 7.')
+        expect(hr.guide.why.text.mustTrump).toContain('a dobar bi bio i Kralj: belu zoveš već s njim, ne čekaš Babu, i odmah vrijedi 20 bodova.')
+        expect(en.guide.why.text.mustTrump).toContain('and the Kralj would be a good choice: you call bela as you play it, no need to wait for the Baba, and it counts 20 at once.')
+        for (const c of [hr, en]) {
+            const lines = [c.guide.goal.mustTrump.sub, c.guide.say.other.mustTrump, c.guide.why.text.mustTrump]
+            for (const line of lines) expect(line).not.toMatch(/čuvaj|keep|save/i)
+        }
+    })
+
     test('ruling R1: the dalje beat is Stipe\'s line alone, and Ivo\'s "Dalje." is his bid, the board\'s Pass', () => {
         expect(hr.guide.beat.dalje).toEqual(['Idem po kavu. Igraj ti.'])
         expect(en.guide.beat.dalje).toEqual(['Off for a coffee. You play.'])
