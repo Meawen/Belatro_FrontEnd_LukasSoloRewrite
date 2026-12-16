@@ -28,7 +28,7 @@ describe('the headers Cloudflare Pages sends (public/_headers)', () => {
                 '  X-Frame-Options: DENY',
                 "  Content-Security-Policy: frame-ancestors 'none'",
                 '  X-Content-Type-Options: nosniff',
-                '  Referrer-Policy: no-referrer',
+                '  Referrer-Policy: strict-origin-when-cross-origin',
             ]],
         ])
     })

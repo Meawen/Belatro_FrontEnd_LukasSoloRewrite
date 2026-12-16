@@ -36,7 +36,7 @@ describe('vite.config and Google sign-in', () => {
             'X-Frame-Options': 'DENY',
             'Content-Security-Policy': "frame-ancestors 'none'",
             'X-Content-Type-Options': 'nosniff',
-            'Referrer-Policy': 'no-referrer',
+            'Referrer-Policy': 'strict-origin-when-cross-origin',
         })
     })
 
