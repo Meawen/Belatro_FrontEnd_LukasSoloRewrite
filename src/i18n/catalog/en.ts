@@ -1582,7 +1582,7 @@ export const en = {
         goal: {
             mus: { goal: 'Mus! You must call trump.' },
             followSuit: { goal: 'Follow suit.', sub: "Don't give away points." },
-            mustTrump: { goal: 'No Karo? Trump it.', sub: 'Save your bela.' },
+            mustTrump: { goal: 'No Karo? Trump it.', sub: "It's your trick." },
             lead: { goal: 'Your lead.', sub: "The As Tref is gone. What's top now?" },
             bela: { goal: 'Call bela.', sub: 'Trump Kralj and Baba: 20 points.' },
             followAfterCut: { goal: 'Follow suit.', sub: 'Ana trumped, the trick is hers.' },
@@ -1607,7 +1607,7 @@ export const en = {
             other: {
                 mus: "You can, but you've three Herc, Kralj and Baba too.",
                 followSuit: "Allowed, but Ivo takes it. Give him the 9, it's worth 0.",
-                mustTrump: 'Allowed, but keep Kralj and Baba for bela.',
+                mustTrump: 'Allowed, but bela comes later. Play the 7.',
                 lead: 'Allowed, but the 10 is the top Tref now.',
                 bela: "The Baba's fine too, but play the Kralj and call bela.",
                 followAfterCut: 'Allowed, but Ana takes it. Give her less: the Decko.',
@@ -1642,7 +1642,7 @@ export const en = {
             text: {
                 mus: "In turn from the player after the dealer, each calls a trump suit or passes. When everyone else passes, the dealer must call trump: that's mus. The team that calls trump must end the hand with more points, so call the suit you hold most of.",
                 followSuit: "Three cards of one suit in a row are a declaration worth 20, four are worth 50, and only the team with the best declaration scores. You must follow the suit that was led, with a higher card if you can. You can't beat the As, so don't give away points: 9 Tref is worth nothing outside trump.",
-                mustTrump: "When you can't follow the suit that was led, you must trump, higher than any trump already in the trick if you can. Nobody has trumped here yet, so any Herc will do: play the 7 and keep the Kralj and Baba for bela.",
+                mustTrump: "When you can't follow the suit that was led, you must trump, higher than any trump already in the trick if you can. Nobody has trumped here yet, so any Herc will do, and the Kralj would be a good choice: you call bela as you play it, no need to wait for the Baba, and it counts 20 at once. Still, play the 7: we'll call bela a bit later in this hand.",
                 lead: 'Even the smallest trump beats every other suit, so the trick was yours. Whoever takes a trick leads the next and may play any card. The As Tref has been played, so 10 Tref is now the top Tref left.',
                 bela: 'Kralj and Baba of trump in one hand are bela, worth 20. You call it yourself as you play the first of the two: choose Play + Bela. Ivo led Decko Herc, the top trump, so any Herc will do.',
                 followAfterCut: "Even after someone trumps, you must follow the suit that was led if you hold it. But you needn't play higher then: the trump takes the trick anyway. Give Ana less: Decko Tref, worth 2.",

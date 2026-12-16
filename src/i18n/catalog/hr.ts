@@ -1169,7 +1169,7 @@ export const hr = {
         goal: {
             mus: { goal: 'Mus! Moraš zvati adut.' },
             followSuit: { goal: 'Odgovori na boju.', sub: 'Ne daj im bodove.' },
-            mustTrump: { goal: 'Nemaš Karo? Reži adutom.', sub: 'Čuvaj belu.' },
+            mustTrump: { goal: 'Nemaš Karo? Reži adutom.', sub: 'Štih je tvoj.' },
             lead: { goal: 'Ti otvaraš.', sub: 'As Tref je pao. Što je sad najjače?' },
             bela: { goal: 'Zovi belu.', sub: 'Kralj i Baba aduta: 20 bodova.' },
             followAfterCut: { goal: 'Odgovori na boju.', sub: 'Ana je rezala, štih je njezin.' },
@@ -1191,7 +1191,7 @@ export const hr = {
             other: {
                 mus: 'Može, ali imaš tri Herca, i Kralja i Babu.',
                 followSuit: 'Može, ali Ivo nosi štih. Daj mu 9, ne vrijedi ništa.',
-                mustTrump: 'Može, ali Kralja i Babu čuvaj za belu.',
+                mustTrump: 'Može, ali bela je malo kasnije. Daj 7.',
                 lead: 'Može, ali 10 Tref je sad najjači Tref.',
                 bela: 'Može i Baba, ali sad baci Kralja i zovi belu.',
                 followAfterCut: 'Može, ali štih nosi Ana. Daj joj manje: Dečka.',
@@ -1220,7 +1220,7 @@ export const hr = {
             text: {
                 mus: 'Redom, počevši od igrača nakon djelitelja, svatko zove adut ili kaže „Dalje”. Kad svi ostali kažu „Dalje”, djelitelj mora zvati adut: to je mus. Ekipa koja zove adut mora na kraju imati više bodova od druge, pa zovi boju koje imaš najviše.',
                 followSuit: 'Tri karte iste boje zaredom su zvanje od 20, četiri od 50, a piše samo ekipa s najjačim zvanjem. Na otvorenu boju moraš odgovoriti, i to jačom kartom ako možeš. Asa ne možeš nadjačati, pa ne daj bodove: 9 Tref izvan aduta ne vrijedi ništa.',
-                mustTrump: 'Kad nemaš otvorenu boju, moraš rezati adutom, i to jačim od aduta koji je već u štihu, ako možeš. Ovdje još nitko nije rezao, pa smiješ baciti bilo koji Herc: daj 7, a Kralja i Babu čuvaj za belu.',
+                mustTrump: 'Kad nemaš otvorenu boju, moraš rezati adutom, i to jačim od aduta koji je već u štihu, ako možeš. Ovdje još nitko nije rezao, pa smiješ baciti bilo koji Herc, a dobar bi bio i Kralj: belu zoveš već s njim, ne čekaš Babu, i odmah vrijedi 20 bodova. Ipak daj 7: belu ćemo zvati malo kasnije u ovom dijeljenju.',
                 lead: 'I najmanji adut tuče svaku drugu boju, pa je štih bio tvoj. Tko odnese štih, otvara sljedeći i smije baciti bilo koju kartu. As Tref je već pao, pa je 10 Tref sad najjači Tref u igri.',
                 bela: 'Kralj i Baba aduta u istoj ruci čine belu, 20 bodova. Belu zoveš ti kad baciš prvu od te dvije karte: odaberi „Baci + bela”. Ivo je otvorio Dečkom Herc, najjačim adutom, pa smiješ baciti bilo koji Herc.',
                 followAfterCut: 'I kad je netko rezao, moraš odgovoriti na otvorenu boju ako je imaš. Ali tada ne moraš baciti jaču kartu, jer štih ionako nosi adut. Daj Ani manje: Dečka Tref, 2 boda.',
